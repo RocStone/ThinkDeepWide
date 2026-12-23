@@ -1,0 +1,30 @@
+{
+  "name": "@thinkdeepwide/cloud",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local --config wrangler.example.jsonc",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "test": "vitest run",
+    "build": "wrangler deploy --dry-run --config wrangler.example.jsonc --outdir dist",
+    "db:local": "wrangler d1 migrations apply DB --local --config wrangler.example.jsonc",
+    "release-notice": "node src/release-notice-cli.ts"
+  },
+  "dependencies": {
+    "aws4fetch": "1.0.20",
+    "zod": "4.6.5"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "4.20260702.1",
+    "@types/node": "^22.0.0",
+    "esbuild": "0.28.2",
+    "miniflare": "4.20260611.0",
+    "typescript": "5.9.3",
+    "vitest": "4.1.11",
+    "wrangler": "4.100.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

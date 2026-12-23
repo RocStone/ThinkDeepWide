@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f7f8f2" />
+    <meta name="description" content="ThinkDeepWide turns your AI conversation into a tree so you can branch, dig deep into one question at a time, and run a full coding agent locally. Free and open-source (MIT)." />
+    <meta name="tdw-subscription-api-origin" content="" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="ThinkDeepWide" />
+    <meta property="og:title" content="ThinkDeepWide — Work through your questions with AI" />
+    <meta property="og:description" content="Give every question its own branch, return to any earlier turn, and let the agent read local files, edit code, and run commands. Free and open-source under MIT." />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="zh_CN" />
+    <meta property="og:url" content="https://thinkdeepwide.com/" />
+    <meta property="og:image" content="https://thinkdeepwide.com/assets/og-share.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://thinkdeepwide.com/assets/og-share.png" />
+    <link rel="canonical" href="https://thinkdeepwide.com/" />
+    <link rel="alternate" hreflang="en" href="https://thinkdeepwide.com/" />
+    <link rel="alternate" hreflang="zh-CN" href="https://thinkdeepwide.com/zh/" />
+    <link rel="alternate" hreflang="x-default" href="https://thinkdeepwide.com/" />
+    <link rel="icon" href="/assets/app-icon.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/assets/app-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/desktop-demo.css" />
+    <script type="module" src="/app.js"></script>
+    <title>ThinkDeepWide — Work through your questions with AI</title>
+  </head>
+  <body class="homepage-page">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="/" aria-label="ThinkDeepWide"><img src="/assets/app-icon.png" alt="" width="36" height="36" /><span>ThinkDeepWide<span class="brand-period">.</span></span></a>
+        <nav class="desktop-nav" aria-label="Main navigation"><a href="#motivation">Motivation</a><a href="#demo">Watch the video</a><a href="#interactive-demo">Try the demo</a><a href="#download">Get the app</a><a href="https://github.com/RocStone/ThinkDeepWide" target="_blank" rel="noopener noreferrer">GitHub</a></nav>
+        <div class="header-actions">
+          <a class="language-button" id="language-toggle" href="/zh/" lang="zh-CN" hreflang="zh-CN" aria-label="切换到中文"><span aria-hidden="true">◎</span><span id="language-label">中文</span></a>
+          <a class="button button-small" href="#demo"><span>Watch the product demo</span><span aria-hidden="true">↗</span></a>
+          <button id="menu-toggle" class="menu-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="mobile-nav"><span></span><span></span></button>
+        </div>
+      </div>
+      <nav id="mobile-nav" class="mobile-nav container" aria-label="Mobile navigation" hidden><a href="#motivation">Motivation</a><a href="#demo">Watch the video</a><a href="#interactive-demo">Try the demo</a><a href="#download">Get the app</a><a href="https://github.com/RocStone/ThinkDeepWide" target="_blank" rel="noopener noreferrer">GitHub</a></nav>
+    </header>
+    <main id="main">
+      <section class="hero thinking-hero container" aria-labelledby="hero-title">
+        <div class="learning-card" id="motivation">
+          <div class="learning-story">
+            <p class="eyebrow"><span class="section-number">00 /</span><span>Motivation</span></p>
+            <h1 id="hero-title"><span>AI solved the problem.</span><br /><span class="learning-title-accent">But did you get any better?</span></h1>
+            <div class="learning-research">
+              <p><span>In a 2025 study of nearly 1,000 high school students, a University of Pennsylvania research team found that a standard GPT assistant improved practice performance. But </span><strong>once AI was removed</strong><span>, students scored </span><strong>17% lower</strong><span> than the control group on an independent exam.</span></p>
+              <a class="learning-source" href="https://pubmed.ncbi.nlm.nih.gov/40560616/" target="_blank" rel="noopener noreferrer"><span>Read the study</span><span aria-hidden="true">↗</span></a>
+            </div>
+            <div class="learning-concern">
+              <p><strong>What worries me</strong><span>: people hand a problem straight to AI and let it take care of it. As AI becomes more capable, it really can get the job done.</span></p>
+              <p><span>But taking this shortcut may leave our own abilities standing still: </span><strong class="learning-turn">we’ve outsourced our thinking!</strong></p>
+            </div>
+            <div class="learning-process">
+              <p class="learning-process-intro"><span>When we take on a problem, here is how we think we should approach it:</span></p>
+              <ol class="learning-steps" role="list">
+                <li><span class="learning-step-number" aria-hidden="true">1</span><strong>With AI’s support, work through the problem and ask about everything we don’t yet understand</strong></li>
+                <li><span class="learning-step-number" aria-hidden="true">2</span><strong>Work out a plan</strong></li>
+                <li><span class="learning-step-number" aria-hidden="true">3</span><strong>Hand it over to AI to carry out</strong></li>
+              </ol>
+              <p class="learning-outcome"><span>That way, AI becomes our assistant rather than a substitute for our thinking. And in the process, we also </span><strong>improve our own abilities</strong><span>.</span></p>
+            </div>
+            <p class="learning-transition"><span>So why don’t more people do this? Because </span><strong>the linear conversations common in today’s agents and chatbots were not designed around supporting deeper thinking</strong><span>. Take a look at the example below:</span></p>
+          </div>
+        </div>
+        <section class="pain-card" id="thinking-example" aria-labelledby="thinking-example-title">
+          <div class="thinking-heading">
+            <h2 id="thinking-example-title"><span>You’re chatting with AI.</span><br /><span class="hero-accent">Your head is full of questions.</span></h2>
+          </div>
+          <div class="question-approaches">
+            <article class="approach-card" aria-labelledby="approach-one-title">
+              <h3 id="approach-one-title">Scenario one: you put all your questions into one long message.</h3>
+              <div class="approach-result">
+                <p class="result-label"><span aria-hidden="true">↳</span><span>The result</span></p>
+                <p>AI sends you a long answer, too. It explains a little about each question, but none of the explanations goes deep enough.</p>
+              </div>
+            </article>
+            <article class="approach-card" aria-labelledby="approach-two-title">
+              <h3 id="approach-two-title">Scenario two: you ask one at a time, trying to understand the first question.</h3>
+              <div class="approach-result">
+                <p class="result-label"><span aria-hidden="true">↳</span><span>The result</span></p>
+                <p>After several rounds of conversation, you finally understand the first question. By then, you have completely forgotten your second and other questions.</p>
+              </div>
+            </article>
+          </div>
+        </section>
+        <div class="thinking-solution">
+          <div class="solution-copy">
+            <p class="solution-label"><span class="status-dot"></span><span>Our solution</span></p>
+            <h2>Give your conversation a tree, so you can return to any earlier exchange.</h2>
+            <div class="solution-paragraphs">
+              <p>ThinkDeepWide turns your conversation into a tree, so you can return to any earlier exchange.</p>
+              <p>This way, you can ask follow-up questions about one topic over several rounds and keep thinking it through.</p>
+              <p>Once you have worked through one question, you can click an earlier tree node, return to that exchange and ask your other questions.</p>
+            </div>
+            <a class="text-link solution-video-link" href="#demo"><span>Watch our carefully crafted demo video!</span><span aria-hidden="true">↗</span></a>
+          </div>
+          <figure class="thinking-map" aria-labelledby="thinking-map-caption">
+            <div class="tree-sketch">
+              <svg class="sketch-lines" viewBox="0 0 400 370" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <marker id="sketch-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                    <path d="M1 1 L7 4 L1 7" fill="none" stroke="currentColor" stroke-width="1.5" />
+                  </marker>
+                </defs>
+                <g class="sketch-edges">
+                  <path d="M200 72 C200 100 100 96 100 124" />
+                  <path d="M200 72 C200 100 300 96 300 124" />
+                  <path d="M100 196 C100 224 50 220 50 248" />
+                  <path d="M100 196 C100 224 150 220 150 248" />
+                  <path d="M300 196 C300 224 250 220 250 248" />
+                  <path d="M300 196 C300 224 350 220 350 248" />
+                </g>
+                <path class="sketch-return-arrow" d="M368 349 H410 Q424 349 424 335 V172 Q424 160 410 160 H393" marker-end="url(#sketch-arrow)" />
+              </svg>
+              <div class="sketch-nodes">
+                <div class="sketch-node sketch-root"><span>Your first conversation with AI</span></div>
+                <div class="sketch-node sketch-first"><span>Your first question</span></div>
+                <div class="sketch-node sketch-second"><span>Your second question</span></div>
+                <div class="sketch-node sketch-leaf"><span>Question 1.1</span></div>
+                <div class="sketch-node sketch-leaf"><span>Question 1.2</span></div>
+                <div class="sketch-node sketch-leaf"><span>Question 2.1</span></div>
+                <div class="sketch-node sketch-leaf"><span>Question 2.2</span></div>
+              </div>
+              <figcaption id="thinking-map-caption">You can click any node to go back</figcaption>
+            </div>
+          </figure>
+        </div>
+        <div class="thinking-benefits">
+          <article>
+            <span class="benefit-symbol" aria-hidden="true">↗ ↗</span>
+            <div>
+              <h2>While AI is still replying, you can ask your other questions.</h2>
+              <p>While AI answers your first question, you can open other branches for your second and third.</p>
+              <p>Different branches can reply at the same time, so you don’t have to wait.</p>
+            </div>
+          </article>
+          <article>
+            <span class="benefit-symbol" aria-hidden="true">↺</span>
+            <div>
+              <h2>You can branch out with less repeated cost.</h2>
+              <p>ThinkDeepWide optimizes context-cache reuse across branches to reduce repeated processing of the same conversation, so your wallet doesn’t go up in flames.</p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="video-section" id="demo" aria-labelledby="video-title">
+        <div class="container video-grid">
+          <div class="video-copy">
+            <p class="eyebrow"><span class="section-number">01 /</span><span>See how you can use it</span></p>
+            <h2 id="video-title">Watch our carefully crafted demo video!</h2>
+          </div>
+          <details class="video-chapter-picker" id="video-chapter-picker">
+            <summary>
+              <span>Video chapters</span>
+              <span class="chapter-count">9 chapters</span>
+              <span class="chapter-chevron" aria-hidden="true"></span>
+            </summary>
+            <nav class="video-chapters" aria-label="Video chapters">
+              <div class="chapter-group chapter-group-explore">
+                <p class="chapter-group-label">Explore &amp; branch</p>
+                <div class="chapter-tiles">
+                  <button type="button" data-video-start="0" aria-label="One answer, several questions"><span>00:00</span><span class="chapter-name">One answer, several questions</span></button>
+                  <button type="button" data-video-start="34.15" aria-label="Keep asking while AI replies"><span>00:34</span><span class="chapter-name">Keep asking while AI replies</span></button>
+                  <button type="button" data-video-start="42.35" aria-label="Return to an earlier discussion"><span>00:42</span><span class="chapter-name">Return to an earlier discussion</span></button>
+                  <button type="button" data-video-start="54.15" aria-label="Ask on parallel branches"><span>00:54</span><span class="chapter-name">Ask on parallel branches</span></button>
+                </div>
+              </div>
+              <div class="chapter-group chapter-group-overview">
+                <p class="chapter-group-label">Tree &amp; cache</p>
+                <div class="chapter-tiles">
+                  <button type="button" data-video-start="67.4" aria-label="Watch the conversation tree grow"><span>01:07</span><span class="chapter-name">Watch the conversation tree grow</span></button>
+                  <button type="button" data-video-start="77.75" aria-label="Node summaries and cached context"><span>01:17</span><span class="chapter-name">Node summaries and cached context</span></button>
+                  <button type="button" data-video-start="85.55" aria-label="See where your tokens go"><span>01:25</span><span class="chapter-name">See where your tokens go</span></button>
+                </div>
+              </div>
+              <div class="chapter-group chapter-group-synthesis">
+                <p class="chapter-group-label">Notes</p>
+                <div class="chapter-tiles">
+                  <button type="button" data-video-start="95.25" aria-label="Turn discussions into study notes"><span>01:35</span><span class="chapter-name">Turn discussions into study notes</span></button>
+                </div>
+              </div>
+              <div class="chapter-group chapter-group-summary">
+                <p class="chapter-group-label">Summary</p>
+                <div class="chapter-tiles">
+                  <button type="button" data-video-start="115" aria-label="Summary"><span>01:55</span><span class="chapter-name">Summary</span></button>
+                </div>
+              </div>
+            </nav>
+          </details>
+          <div class="video-column">
+            <div class="video-frame">
+              <div class="video-stage" id="video-stage">
+                <img class="video-poster" src="/assets/demo-poster.jpg" width="1920" height="1080" alt="ThinkDeepWide walkthrough: organizing discussions across nodes" loading="lazy" />
+                <button type="button" id="video-play" class="video-play" hidden><span class="large-play" aria-hidden="true">▶</span><span>Play the full walkthrough</span></button>
+              </div>
+            </div>
+            <p class="video-load-status" id="video-load-status" role="status" hidden></p>
+            <button type="button" id="video-retry" class="text-link video-retry" hidden>Reload video</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="walkthrough-section" id="walkthrough" aria-labelledby="walkthrough-title">
+        <div class="container video-grid">
+          <div class="video-copy">
+            <p class="eyebrow"><span class="section-number">02 /</span><span>Interactive product walkthrough</span></p>
+            <h2 id="walkthrough-title">Try it yourself: give your questions their own branches.</h2>
+          </div>
+          <div class="demo-frame">
+            <div class="demo-shell desktop-demo" id="interactive-demo">
+              <div class="demo-topbar">
+                <span class="desktop-window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="workspace-name">Understanding Looped Transformers</span>
+                <div class="demo-meta">
+                  <div id="demo-mode-switch" class="demo-mode-switch" role="group" aria-label="Demo mode" hidden>
+                    <button type="button" data-demo-mode="guided" aria-pressed="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 6 5-6 5Z" /></svg><span>Guided mode</span></button>
+                    <button type="button" data-demo-mode="explore" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v4m0 0H3v7m5-7h5v7M3 10h10" /></svg><span>Free exploration</span></button>
+                  </div>
+                  <button type="button" id="reset-demo" class="reset-demo"><span aria-hidden="true">↺</span><span>Start over</span></button>
+                </div>
+              </div>
+              <div class="demo-workspace">
+                <section class="conversation-pane" aria-label="Conversation">
+                  <div class="desktop-task-header"><span class="desktop-task-title">Understanding Looped Transformers</span></div>
+                  <div class="conversation-usage" id="conversation-usage" hidden></div>
+                  <div class="conversation-scroll" id="conversation-content" tabindex="0"></div>
+                  <div class="composer" id="demo-composer"></div>
+                </section>
+                <section class="tree-pane" aria-label="Conversation tree">
+                  <div class="desktop-tree-header"><span>Conversation tree</span><span id="tree-status"></span></div>
+                  <div class="tree-map" id="tree-map">
+                    <div id="tree-world"><svg class="tree-wires" id="tree-wires" aria-hidden="true"></svg><div id="tree-nodes"></div></div>
+                    <div class="desktop-tree-controls">
+                      <button type="button" data-zoom="out" aria-label="Zoom out">−</button><span id="tree-zoom">100%</span><button type="button" data-zoom="in" aria-label="Zoom in">+</button><button type="button" data-zoom="fit" aria-label="Fit tree">⌗</button>
+                    </div>
+                  </div>
+                </section>
+              </div>
+              <div id="demo-coach" class="demo-coach" role="note"></div>
+              <p id="demo-announcement" class="sr-only" role="status" aria-live="polite"></p>
+            </div>
+          </div>
+        </div>
+        <noscript><div class="noscript-note">The interactive walkthrough requires JavaScript. Enable JavaScript to try it, or use the video section above.</div></noscript>
+      </section>
+
+      <section class="access-section container" id="get-started" aria-labelledby="access-title">
+        <p class="eyebrow"><span class="section-number">03 /</span><span>This is an agent, not just a chatbot.</span></p>
+        <div class="access-intro agent-intro">
+          <div class="agent-contrast">
+            <p class="agent-contrast-before"><span class="agent-contrast-icon" aria-hidden="true"><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5h16a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H12l-6 4v-4a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3Z" /><path d="M9 11h10M9 15h6" /></svg></span><span>This product is not a simple chatbot.</span></p>
+            <h2 id="access-title"><span class="agent-contrast-icon agent-engine-icon" aria-hidden="true"><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="14" height="14" rx="3" /><rect x="11" y="11" width="6" height="6" rx="1" /><path d="M10 3v4M18 3v4M10 21v4M18 21v4M3 10h4M3 18h4M21 10h4M21 18h4" /></svg></span><span>This product is an agent rebuilt from the UI to the engine.</span></h2>
+          </div>
+          <p class="coding-plan-tip"><span class="plan-tip-icon" aria-hidden="true">i</span><span>Free and open-source (MIT) with no account required—connect your existing Codex or Grok account directly.</span></p>
+          <p class="agent-lead">You can ask it to read local files, edit code, run experiments and save a document of your discussions in your project.</p>
+        </div>
+        <div class="agent-capabilities">
+          <article class="agent-capability"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3h10l6 6v12H4z M14 3v6h6 M8 13h8 M8 17h6" /></svg><h3>Ask it to read your local files</h3><p>“Read those papers I saved earlier.” You can ask questions about your files, have it organize your material or write a document.</p></article>
+          <article class="agent-capability"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18v14H3z M7 9l3 3-3 3 M13 15h4" /></svg><h3>Ask it to test your ideas</h3><p>“Write and run some code based on what we just discussed.” You can see what it runs and the results, then ask it to investigate or make changes.</p></article>
+          <article class="agent-capability"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11a9 9 0 1 0-2 6 M3 11h18 M12 2c-4 5-4 13 0 18 M12 2c2 3 3 6 3 9 M17 16l4 5 M17 16h4 M17 16v5" /></svg><h3>Ask it to find sources for you</h3><p>You can ask it to search the web, read sources and analyze what it finds alongside the files in your project.</p></article>
+          <article class="agent-capability"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3v12 M17 9v12 M7 7c0 6 10 2 10 8 M4 3a3 3 0 1 0 6 0 M14 21a3 3 0 1 0 6 0" /></svg><h3>You can see what it changed</h3><p>After it edits your code, you can inspect the additions and deletions and decide which changes to keep.</p></article>
+          <article class="agent-capability"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v12H3z M8 21h8 M12 16v5 M7 8l3 2-3 2 M13 12h4" /></svg><h3>Use your remote server, too</h3><p>You can work locally or connect to a Linux host over SSH and let it run tasks in your remote environment.</p></article>
+          <article class="agent-capability"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 8h8v8H8z M10 3v5 M14 3v5 M10 16v5 M14 16v5 M3 10h5 M3 14h5 M16 10h5 M16 14h5" /></svg><h3>Connect the tools you already use</h3><p>You can use Skills to save your working methods and MCP to connect other tools and services, so it can work your way.</p></article>
+          <article class="agent-capability"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v5 M5 12h14 M5 12v5 M19 12v5 M9 2h6v5H9z M2 17h6v5H2z M16 17h6v5h-6z" /></svg><h3>Keep your different tasks moving</h3><p>You can organize tasks by project, choose models and reasoning effort, and follow the progress and results of delegated tasks.</p></article>
+          <article class="agent-capability"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8 4v6c0 5-8 10-8 10S4 17 4 12V6z M8 12l3 3 5-6" /></svg><h3>When it needs a decision, it asks you</h3><p>You connect your own model accounts. When it needs permission or a decision from you, it asks and waits for your confirmation.</p></article>
+        </div>
+      </section>
+
+      <section class="agent-access-bottom container" aria-labelledby="download-qa-title">
+        <h2 class="eyebrow" id="download-qa-title"><span class="section-number">04 /</span><span>Download / QA</span></h2>
+        <div class="agent-download" id="download">
+          <div class="download-row">
+            <div class="download-copy">
+              <h3>Download</h3>
+              <p>100% free and open-source under the MIT License. No signup, no license server, and zero telemetry by default—download and connect your existing Codex or Grok account.</p>
+              <div class="oss-pill-row"><span class="oss-pill">Free &amp; open-source (MIT)</span><span class="oss-pill">No account required</span><span class="oss-pill">Bring your own Codex / Grok</span></div>
+              <p class="release-platforms">Latest installers and checksums are published on GitHub Releases. You can also inspect the source code and build ThinkDeepWide locally on your machine.</p>
+            </div>
+            <div class="download-panel" id="release-downloads">
+              <p class="download-status" role="status">GitHub Releases · Open-source desktop build</p>
+              <ul class="download-targets">
+                <li class="download-target">
+                  <div class="download-target-copy">
+                    <h4>Desktop app (latest release)</h4>
+                    <p class="download-meta">macOS Apple silicon &amp; Linux x64 AppImage installers, release notes, and installer metadata.</p>
+                    <p class="download-signing">Local or unsigned builds can be allowed in System Settings → Privacy &amp; Security on first launch, or built directly from source.</p>
+                  </div>
+                  <div class="download-target-actions">
+                    <a class="button button-small button-green" href="https://github.com/RocStone/ThinkDeepWide/releases/latest" target="_blank" rel="noopener noreferrer"><span>Download from GitHub Releases</span><span aria-hidden="true">↗</span></a>
+                    <a class="download-source-link" href="https://github.com/RocStone/ThinkDeepWide#readme" target="_blank" rel="noopener noreferrer"><span>View source / Build from source</span><span aria-hidden="true">↗</span></a>
+                  </div>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+        <div class="faq-list" aria-labelledby="faq-title">
+          <h3 id="faq-title">QA: You might also be wondering</h3>
+          <div class="faq-items">
+            <details name="product-faq" open>
+              <summary>
+                <svg class="faq-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="3" /><path d="M9 1v5m6-5v5M9 18v5m6-5v5M1 9h5m-5 6h5m12-6h5m-5 6h5" /><rect x="10" y="10" width="4" height="4" rx="1" /></svg>
+                <span>How is this different from Codex? Isn’t it just another UI?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <div class="faq-answer">
+                <p>A conversation tree does look simple. But drawing the tree is only the first step. When you branch from the same exchange to ask several questions, a cache miss can make the model process the same earlier conversation again—and you pay for that repeated work. To address this, <strong>we have substantially reworked the agent engine to handle context and cache reuse across branches.</strong></p>
+                <p>We have also put a lot of work into the UI specifically for thinking deeply. You can give different questions their own branches, keep following one question, then return to an earlier node to explore another. We want to make it easier for you to <strong>think things through</strong>, because it makes sense to hand the execution over to AI only after you have worked out what you want to do.</p>
+                <p class="faq-founder">So ThinkDeepWide is built around one principle: <strong>you lead the thinking and make the judgments</strong>, while AI supports you with answers and explanations, then puts the ideas you have thought through into practice. Every problem you solve can be <strong>an opportunity to improve your own abilities</strong>.</p>
+                <p>The open-source engine forks track upstream updates from Codex and Grok Build so improvements can be reviewed and merged cleanly.</p>
+              </div>
+            </details>
+            <details name="product-faq">
+              <summary>
+                <svg class="faq-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3" /><path d="M4 6v6c0 4 16 4 16 0V6M4 12v6c0 4 16 4 16 0v-6" /></svg>
+                <span>Will opening more branches burn through my tokens?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <div class="faq-answer">
+                <p>There will be more usage because you are asking AI to answer more questions. But <strong>branching should not make you pay to process the same earlier conversation over and over</strong>. That is the context-cache reuse we optimize, to help keep your wallet from going up in flames.</p>
+                <p>Cache hits still <strong>depend on the model, changes to the context and the provider’s caching rules</strong>. We will not tell you that unlimited branches are free or promise a fixed percentage of savings.</p>
+              </div>
+            </details>
+            <details name="product-faq">
+              <summary>
+                <svg class="faq-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="5" r="2" /><circle cx="6" cy="19" r="2" /><circle cx="18" cy="5" r="2" /><path d="M6 7v10m0-5c7 0 12 0 12-5" /></svg>
+                <span>Can I ask another question before AI finishes replying?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <div class="faq-answer">
+                <p>Yes. While AI is still replying, you can return to an earlier node and open another branch for your second or third question. <strong>Several branches can reply at the same time</strong>, so you do not have to wait for the first one to finish.</p>
+              </div>
+            </details>
+            <details name="product-faq">
+              <summary>
+                <svg class="faq-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="6" rx="2" /><rect x="1" y="16" width="8" height="6" rx="2" /><rect x="15" y="16" width="8" height="6" rx="2" /><path d="M12 8v4M5 16v-4h14v4" /></svg>
+                <span>After I branch out, does AI still know what we discussed earlier?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <div class="faq-answer">
+                <p>When you continue from a node, the discussion leading up to it provides the history for that branch. <strong>You do not have to explain the earlier questions again each time</strong>.</p>
+                <p>You can also bring material from other branches into the current discussion <strong>through cross-node references</strong>, then pull it together into notes. That does not mean sending every branch in full with every message, or that AI can never miss anything.</p>
+              </div>
+            </details>
+            <details name="product-faq">
+              <summary>
+                <svg class="faq-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5C9 2 5 2 2 3v16c3-1 7-1 10 2 3-3 7-3 10-2V3c-3-1-7-1-10 2Zm0 0v16" /></svg>
+                <span>Is this useful if I don’t write code?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <div class="faq-answer">
+                <p>Yes. You can use it to read a paper, learn a new concept, think through a proposal or discuss material you have saved on your computer. Give your questions their own branches and <strong>keep asking about the parts you do not understand</strong>.</p>
+                <p>When you get to “Can we try this?”, you can ask it to <strong>read files, run code or write a document</strong>. It is an agent, so it can do more than chat with you.</p>
+              </div>
+            </details>
+            <details name="product-faq">
+              <summary>
+                <svg class="faq-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7" /><path d="m15 15 6 6M7 10l2 2 4-4" /></svg>
+                <span>Does a conversation tree stop AI from getting things wrong?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <div class="faq-answer">
+                <p>No. <strong>A tree does not automatically make AI’s answers correct</strong>. What it does is make it easier to ask “Why do you think that?”, “Where is the original source?” or “Can we write some code to check?”, and investigate one claim on its own. We want to help you keep using your own judgment, not become more comfortable accepting every answer.</p>
+              </div>
+            </details>
+            <details name="product-faq">
+              <summary>
+                <svg class="faq-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3" /><path d="M2 9h20M6 15h4m4 0h4" /></svg>
+                <span>I already have a Codex / Grok plan. Do I need to pay anything extra for ThinkDeepWide?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <div class="faq-answer">
+                <p>Currently, ThinkDeepWide connects to your existing Codex or Grok coding plan account. You do not need to buy another set of tokens just to switch apps. <strong>Your provider’s own usage limits still apply</strong>.</p>
+                <p>ThinkDeepWide itself is completely free and open-source (MIT License). <strong>There are no paywalls, message caps, or paid plans</strong>—just bring your own model account.</p>
+              </div>
+            </details>
+            <details name="product-faq">
+              <summary>
+                <svg class="faq-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 8 3v6c0 6-8 11-8 11S4 17 4 11V5Z" /><rect x="9" y="10" width="6" height="6" rx="1" /><path d="M10 10V8a2 2 0 0 1 4 0v2" /></svg>
+                <span>Will my files and conversations be uploaded to your servers?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <div class="faq-answer">
+                <p>ThinkDeepWide runs locally on your computer with <strong>no account server, no license server, and telemetry disabled by default</strong>. We never receive your conversation text, project files, or model credentials. Everything stays on your computer or the remote host you connect.</p>
+                <p>When you ask AI to read a file or answer a question, <strong>relevant content is sent directly to your chosen model or tool provider as part of that request</strong>. This is not a fully offline local model. Working on your computer does not mean that no data ever leaves it.</p>
+              </div>
+            </details>
+            <details name="product-faq">
+              <summary>
+                <svg class="faq-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="18" rx="3" /><path d="m6 8 4 4-4 4m8 0h4" /></svg>
+                <span>Can I use it if my project is on a server?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <div class="faq-answer">
+                <p>Yes, the desktop app supports connecting to your Linux host over SSH using standard host setup. Once connected, <strong>the project and tasks run on the host you choose</strong>; you do not have to move the whole project to your computer first.</p>
+              </div>
+            </details>
+            <details name="product-faq">
+              <summary>
+                <svg class="faq-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2H5a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M14 3h7v7m0-7-10 10" /></svg>
+                <span>Can I take my discussions with me if I stop using this product?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <div class="faq-answer">
+                <p>Yes. You can copy or export the path from the root to your current node as Markdown, or <strong>export the whole conversation tree with its branch content and relationship index</strong>.</p>
+                <p>You can also export a path as a native session for the matching Codex / Grok tool and continue using it there. <strong>Your discussions should not be stuck inside our interface</strong>.</p>
+              </div>
+            </details>
+            <details>
+              <summary>
+                <span>Where can I get builds, and can I build it myself?</span>
+                <span class="faq-plus" aria-hidden="true"></span>
+              </summary>
+              <div class="faq-answer">
+                <p>Grab the latest release binaries from GitHub Releases, or clone the repository and build locally from source. Check the repository README for current platform support and build steps.</p>
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <section id="subscription-action" class="subscription-action container" aria-labelledby="subscription-action-title" hidden>
+        <h3 id="subscription-action-title" data-subscription-action-title tabindex="-1"></h3>
+        <p data-subscription-action-message></p>
+        <button class="button button-green" type="button"></button>
+        <p class="subscription-status" data-subscription-action-status role="status" aria-live="polite" hidden></p>
+      </section>
+
+      <section id="subscription-section" class="subscription-section container" aria-labelledby="subscription-title" hidden>
+        <div class="subscription-card">
+          <div class="subscription-copy">
+            <p class="eyebrow">Optional updates</p>
+            <h2 id="subscription-title">Release &amp; security email alerts</h2>
+            <p>Completely optional—downloading ThinkDeepWide never requires an email address. Subscribe only if you want occasional notifications for new releases and security advisories.</p>
+          </div>
+          <form id="subscription-form" class="subscription-form" novalidate>
+            <label class="subscription-label" for="subscription-email">Email address</label>
+            <div class="subscription-entry">
+              <input id="subscription-email" name="email" type="email" autocomplete="email" maxlength="320" placeholder="you@example.com" required />
+              <button class="button button-green" type="submit">Subscribe</button>
+            </div>
+            <div class="subscription-honeypot" aria-hidden="true">
+              <label for="subscription-website">Website</label>
+              <input id="subscription-website" name="website" type="text" tabindex="-1" autocomplete="off" />
+            </div>
+            <label class="subscription-consent">
+              <input name="consent" type="checkbox" required />
+              <span>I agree to receive optional release and security update emails via double opt-in. See the <a href="/privacy/">Privacy Policy</a>.</span>
+            </label>
+            <p class="subscription-help">You will receive a confirmation email first. Every update includes one-click unsubscribe.</p>
+            <p class="subscription-status" data-subscription-status role="status" aria-live="polite" hidden></p>
+          </form>
+        </div>
+      </section>
+    </main>
+    <footer class="container site-footer expanded-footer">
+      <div class="footer-top">
+        <a class="brand" href="/"><span>ThinkDeepWide.</span></a>
+        <nav class="footer-links" aria-label="Links and policies">
+          <a href="https://github.com/RocStone/ThinkDeepWide/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+          <a href="/privacy/">Privacy</a>
+          <a href="https://github.com/RocStone/ThinkDeepWide" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </nav>
+      </div>
+      <div class="footer-bottom">
+        <span>© <span id="copyright-year">2026</span> ThinkDeepWide Contributors</span>
+        <a href="mailto:support@thinkdeepwide.com">support@thinkdeepwide.com</a>
+        <a href="#main"><span>Back to top</span> <span aria-hidden="true">↑</span></a>
+      </div>
+    </footer>
+    <dialog id="notes-dialog" class="notes-dialog" aria-labelledby="notes-title">
+      <div class="dialog-toolbar">
+        <span class="file-label">looped-transformer-review.md</span>
+        <button id="close-notes" class="icon-button" type="button" aria-label="Close the study notes">×</button>
+      </div>
+      <div id="notes-content"></div>
+      <div class="dialog-footer">
+        <a id="download-notes" class="button" download="thinkdeepwide-demo-notes.md"><span data-i18n="exportSample">Download Markdown</span><span aria-hidden="true">↓</span></a>
+      </div>
+    </dialog>
+  </body>
+</html>

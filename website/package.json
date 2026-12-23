@@ -1,0 +1,17 @@
+{
+  "name": "thinkdeepwide-website",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate-pages": "node scripts/generate-pages.mjs",
+    "dev": "node scripts/generate-pages.mjs && node scripts/serve.mjs",
+    "build": "node scripts/build.mjs",
+    "preview": "node scripts/serve.mjs --dist",
+    "test": "node --test scripts/demo.test.mjs scripts/demo-guided.test.mjs scripts/video-source.test.mjs scripts/site-release.test.mjs scripts/privacy-and-cleanliness.test.mjs",
+    "check": "node --check app.js && node --check info.js && node --check site-paths.js && node --check subscriptions.js && node --check video.js && node --check demo-motion.js && node --check demo-tree.js && node --check demo-guide.js && node --check demo-layout.js && node --check demo-route.js && node --check demo-memory-route.js && node --check demo-guided-state.js && node --check demo-node-interaction.js && node --check demo.js && node --check demo-data.js && node --check demo-content.js && node scripts/generate-pages.mjs --check && node scripts/check-video.mjs && node scripts/check.mjs && npm test"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

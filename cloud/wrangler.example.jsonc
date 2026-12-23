@@ -1,0 +1,35 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "thinkdeepwide-release-subscriptions",
+  "account_id": "REPLACE_WITH_YOUR_CLOUDFLARE_ACCOUNT_ID",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-06-11",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "thinkdeepwide-release-subscriptions",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "ENVIRONMENT": "production",
+    "API_ORIGIN": "https://updates.example.com",
+    "WEB_ORIGIN": "https://thinkdeepwide.example.com",
+    "ALLOWED_ORIGINS": "https://thinkdeepwide.example.com",
+    "EMAIL_MODE": "ses",
+    "AWS_REGION": "ap-southeast-1",
+    "SES_FROM_ADDRESS": "releases@example.com",
+    "SES_CONFIGURATION_SET": "REPLACE_WITH_SES_CONFIGURATION_SET",
+    "SES_FEEDBACK_TOPIC_ARN": "arn:aws:sns:ap-southeast-1:000000000000:REPLACE_WITH_SNS_TOPIC",
+    "SES_CAPACITY_MONITOR": "true",
+    "SES_DAILY_ALERT_THRESHOLD": "40000",
+    "SES_SEND_RATE_PER_SECOND": "5"
+  },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  }
+}
