@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatMarkdownCodeLanguageLabel,
   getMarkdownCodeLanguage,
   isMarkdownCodeBlock,
+  isMarkdownPlainFenceLanguage,
 } from "./markdown-code-block";
 
 describe("getMarkdownCodeLanguage", () => {
@@ -40,5 +42,33 @@ describe("isMarkdownCodeBlock", () => {
     expect(isMarkdownCodeBlock({ codeText: "mermaid", language: null })).toBe(
       false,
     );
+  });
+});
+
+describe("isMarkdownPlainFenceLanguage", () => {
+  it("treats untagged and plaintext fences as plain cards", () => {
+    expect(isMarkdownPlainFenceLanguage(null)).toBe(true);
+    expect(isMarkdownPlainFenceLanguage("text")).toBe(true);
+    expect(isMarkdownPlainFenceLanguage("plaintext")).toBe(true);
+    expect(isMarkdownPlainFenceLanguage("txt")).toBe(true);
+    expect(isMarkdownPlainFenceLanguage("plain")).toBe(true);
+  });
+
+  it("keeps programming languages on the highlighted code card", () => {
+    expect(isMarkdownPlainFenceLanguage("python")).toBe(false);
+    expect(isMarkdownPlainFenceLanguage("ts")).toBe(false);
+  });
+});
+
+describe("formatMarkdownCodeLanguageLabel", () => {
+  it("shows Codex-style title-case labels instead of uppercase fence tags", () => {
+    expect(formatMarkdownCodeLanguageLabel("python")).toBe("Python");
+    expect(formatMarkdownCodeLanguageLabel("ts")).toBe("TypeScript");
+    expect(formatMarkdownCodeLanguageLabel("js")).toBe("JavaScript");
+    expect(formatMarkdownCodeLanguageLabel("cpp")).toBe("C++");
+  });
+
+  it("capitalizes unknown language tags without uppercasing the rest", () => {
+    expect(formatMarkdownCodeLanguageLabel("graphql")).toBe("Graphql");
   });
 });

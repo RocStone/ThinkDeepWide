@@ -14,6 +14,13 @@ import {
 import type * as RunHostDaemonModule from "../src/commands/run-host-daemon.js";
 import type { HostDaemonRuntimeEnvironment } from "../src/lib/host-daemon-runtime.js";
 
+vi.mock("node:os", async (importOriginal) => {
+  const original = await importOriginal<typeof import("node:os")>();
+  const fixtureHome = `${original.tmpdir()}/thinkdeepwide-script-test-${globalThis.crypto.randomUUID()}`;
+  const homedir = () => fixtureHome;
+  return { ...original, homedir, default: { ...original, homedir } };
+});
+
 const tempDirs: string[] = [];
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(testDir, "..", "..", "..");
@@ -79,7 +86,7 @@ describe("run-host-daemon auto join", () => {
 
     const env = runHostDaemon.resolveHostDaemonRuntimeEnvironment("prod");
 
-    expect(env.BB_DATA_DIR).toBe(path.join(os.homedir(), ".bb"));
+    expect(env.BB_DATA_DIR).toBe(path.join(os.homedir(), ".thinkdeepwide"));
     expect(env.NODE_ENV).toBe("production");
   });
 
@@ -111,9 +118,10 @@ describe("run-host-daemon auto join", () => {
     );
   });
 
-  it("uses the current checkout instance when only the dev extra-host port is explicit", () => {
+  it("uses the explicitly isolated checkout when the dev extra-host port is explicit", () => {
     vi.stubEnv("BB_DATA_DIR", undefined);
     vi.stubEnv("BB_HOST_DAEMON_PORT", "39999");
+    vi.stubEnv("BB_DEV_USE_ISOLATED_DATA", "1");
     vi.stubEnv("BB_SERVER_URL", undefined);
 
     const env = runHostDaemon.resolveHostDaemonRuntimeEnvironment("dev");

@@ -20,7 +20,7 @@ const SCRIPT_OUTPUT_MAX_BYTES = 1024 * 1024;
 let resolvedBbPath: string | null = null;
 
 const BB_NOT_INJECTED_WARNING =
-  "[bb] warning: could not locate the bb CLI, so `bb` is not on PATH for this script.";
+  "[tdw] warning: could not locate the tdw CLI, so `tdw` is not on PATH for this script.";
 
 async function commandWorks(command: string, args: string[]): Promise<boolean> {
   try {
@@ -44,15 +44,15 @@ export function bbBinaryCandidates(env: NodeJS.ProcessEnv): string[] {
   }
   const fromCliDir = env.BB_CLI_DIR?.trim();
   if (fromCliDir !== undefined && fromCliDir.length > 0) {
-    pushIfAbsolute(join(fromCliDir, "bb"));
+    pushIfAbsolute(join(fromCliDir, "tdw"));
   }
   for (const entry of (env.PATH ?? "").split(delimiter)) {
     const trimmed = entry.trim();
     if (trimmed.length > 0) {
-      pushIfAbsolute(join(trimmed, "bb"));
+      pushIfAbsolute(join(trimmed, "tdw"));
     }
   }
-  candidates.push("/opt/homebrew/bin/bb", "/usr/local/bin/bb");
+  candidates.push("/opt/homebrew/bin/tdw", "/usr/local/bin/tdw");
   return candidates;
 }
 

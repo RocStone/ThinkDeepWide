@@ -22,7 +22,7 @@ Demonstrates the SDK's host-owned `ThreadChat` component and the
 ## Install
 
 ```
-bb plugin install ./examples/plugins/thread-chat-demo
+tdw plugin install ./examples/plugins/thread-chat-demo
 ```
 
 ## Try it

@@ -1756,7 +1756,8 @@ describe("turn details for an item that finishes in a later turn", () => {
     insertEvents(db, noopNotifier, events);
     const before = buildNestedPage(db, thread, LARGE_BUDGET, null).response;
     const beforeThought = before.rows.find(
-      (row) => row.kind === "system" && row.title.startsWith("Thought for"),
+      (row) =>
+        row.kind === "system" && (row.title ?? "").startsWith("Thought for"),
     );
     expect(beforeThought).toMatchObject({
       detail: "Checking",
@@ -1782,7 +1783,8 @@ describe("turn details for an item that finishes in a later turn", () => {
 
     const after = collectTurnDetailsAndChildren(db, thread).get(turnId);
     const thoughts = after?.details.filter(
-      (row) => row.kind === "system" && row.title.startsWith("Thought for"),
+      (row) =>
+        row.kind === "system" && (row.title ?? "").startsWith("Thought for"),
     );
     expect(thoughts).toEqual([
       expect.objectContaining({

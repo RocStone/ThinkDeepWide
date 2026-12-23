@@ -102,6 +102,9 @@ interface CreateRealThreadArgs {
 }
 
 interface SendAndWaitForIdleArgs {
+  execution?: RealProviderExecutionOptions & {
+    permissionMode?: "accept-edits" | "auto" | "full";
+  };
   harness: ProviderSmokeHarness;
   providerId: RealProviderId;
   text: string;
@@ -498,10 +501,12 @@ export async function sendAndWaitForIdle(args: SendAndWaitForIdleArgs) {
     ...baselineEvents.map((event) => event.seq),
   );
   await sendTextMessage(args.harness.api, args.threadId, {
-    execution: await resolveExecutionOptions({
-      harness: args.harness,
-      providerId: args.providerId,
-    }),
+    execution:
+      args.execution ??
+      (await resolveExecutionOptions({
+        harness: args.harness,
+        providerId: args.providerId,
+      })),
     text: args.text,
   });
   try {

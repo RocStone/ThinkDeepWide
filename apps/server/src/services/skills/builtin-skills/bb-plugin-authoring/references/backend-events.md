@@ -9,6 +9,8 @@ bb.events.on("thread.idle", ({ thread, lastAssistantText }) => { ... });   // la
 bb.events.on("thread.failed", ({ thread, error }) => { ... });             // error: string | null
 bb.events.on("thread.archived", ({ thread }) => { ... });
 bb.events.on("thread.deleted", ({ thread }) => { ... });
+bb.events.on("experimental_thread.turnAccepted", ({ thread, acceptedSequence, acceptedAt, requestSequence, clientRequestId, providerTurnId, providerExecutionThreadId, initiator, senderThreadId }) => { ... });
+bb.events.on("experimental_thread.turnCompleted", ({ thread, turnId, completedAt, completedSequence, status }) => { ... });
 bb.events.on("interaction.pending", ({ thread, interaction }) => { ... });
 bb.events.on("message.queued", ({ entry }) => { ... });                    // entry: ThreadQueuedMessage
 bb.events.on("message.dispatched", ({ entry }) => { ... });
@@ -44,7 +46,7 @@ BY REFERENCE:
 ```ts
 bb.events.on("turn.failed", async (event) => {
   if (event.errorInfo?.category !== "rate-limit") return;
-  if (event.attemptNumber >= 5) return;                  // cap your own retries
+  if (event.attemptNumber >= 5) return; // cap your own retries
   const resetsAt =
     event.rateLimits?.windows.find((w) => w.resetsAtMs !== null)?.resetsAtMs ??
     null;
@@ -53,7 +55,7 @@ bb.events.on("turn.failed", async (event) => {
     turnRequestId: event.requestId,
     // omit sendAt to attempt now
     ...(resetsAt === null ? {} : { sendAt: resetsAt + 15_000 }),
-    reason: "Rate limited",        // shown verbatim on the queued row
+    reason: "Rate limited", // shown verbatim on the queued row
   });
 });
 ```
@@ -75,10 +77,20 @@ thread is archived, including cascade archives (archiving a parent archives
 its children too, each with its own event). Observe-only handlers run
 fire-and-forget after the transition and can never block or veto it. `thread`
 is the same DTO `GET /api/v1/threads/:id` serves. Errors are caught, logged,
-and counted in the plugin's handler stats (`bb plugin list`).
+and counted in the plugin's handler stats (`tdw plugin list`).
 
 Lifecycle events are broadcast to all loaded plugins regardless of sidebar
 visibility.
+
+`experimental_thread.turnAccepted` fires once after a provider durably accepts
+one input. Its identity-only payload contains `thread`, `acceptedSequence`,
+`acceptedAt`, `requestSequence`, `clientRequestId`, `providerTurnId`,
+`providerExecutionThreadId`, `initiator`, and `senderThreadId`; it never
+contains the prompt. `experimental_thread.turnCompleted` fires when that root
+provider turn becomes terminal and contains `thread`, `turnId`, `completedAt`,
+`completedSequence`, and `status` (`"completed"`, `"failed"`, or
+`"interrupted"`). Both are announcements and cannot delay or veto the
+underlying transition.
 
 `thread.created` fires on row creation, so the first user message is not
 always in the timeline yet. To react to a thread's content, listen on
@@ -165,7 +177,7 @@ Auth modes:
 - `"local"` (default) — accepts no `Origin` header or a trusted BB app origin.
   A non-GET mutation must use `application/json`. Use this mode for the BB
   frontend.
-- `"token"` — requires the per-plugin token (`bb plugin token <id>`;
+- `"token"` — requires the per-plugin token (`tdw plugin token <id>`;
   `--rotate` generates a new one, invalidating the old) via the
   `x-bb-plugin-token` header or `?token=`. Right for external scripts
   and machines you control.
@@ -297,7 +309,7 @@ bb.background.schedule("sync", "*/5 * * * *", async () => {
 - Semantics differ on throw: a service throwing `NeedsConfigurationError`
   transitions the whole plugin to `needs-configuration` and stops
   restarting until the next load; a schedule throw (any error) only lands
-  in the schedule's `last_status`/`last_error` shown by `bb plugin list`.
+  in the schedule's `last_status`/`last_error` shown by `tdw plugin list`.
 - `NeedsConfigurationError` is matched **by name**, so no runtime import is
   needed: `throw Object.assign(new Error(msg), { name:
 "NeedsConfigurationError" })`. Pair it with `bb.status.needsConfiguration`
@@ -308,6 +320,6 @@ bb.background.schedule("sync", "*/5 * * * *", async () => {
 const initial = await settings.get();
 if (!initial.apiKey)
   bb.status.needsConfiguration(
-    "Set apiKey with `bb plugin config <id>`, then reload.",
+    "Set apiKey with `tdw plugin config <id>`, then reload.",
   );
 ```

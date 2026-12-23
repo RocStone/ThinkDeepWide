@@ -223,4 +223,62 @@ describe("ProjectSelector", () => {
     );
     expect(list.scrollTop).toBe(0);
   });
+
+  it("offers Codex-style local, remote, and no-project actions", () => {
+    const onCreate = vi.fn();
+    const onCreateRemote = vi.fn();
+    const onChange = vi.fn();
+    render(
+      <ProjectSelector
+        projects={[
+          { id: "proj_local", name: "ThinkDeepWide" },
+          { id: "proj_remote", name: "Demo Project", remoteLabel: "Remote Host" },
+        ]}
+        value="proj_remote"
+        onChange={onChange}
+        allowNoProject
+        createProject={{ onCreate }}
+        createRemoteProject={{ onCreate: onCreateRemote }}
+        defaultOpen
+        modal={false}
+      />,
+    );
+
+    expect(screen.getByText("Remote Host")).toBeTruthy();
+    expect(
+      screen.getByRole("option", { name: /New remote project/u }),
+    ).toBeTruthy();
+    expect(screen.getByRole("option", { name: /New project/u })).toBeTruthy();
+    expect(
+      screen.getByRole("option", { name: /Don't work in a project/u }),
+    ).toBeTruthy();
+    const remoteItem = screen.getByRole("option", {
+      name: /New remote project/u,
+    });
+    expect(remoteItem.getAttribute("aria-disabled")).toBe("false");
+    expect(remoteItem.getAttribute("data-disabled")).toBe("false");
+    fireEvent.click(remoteItem);
+    expect(onCreateRemote).toHaveBeenCalled();
+  });
+
+  it("keeps New remote project clickable when disabled is not true", () => {
+    const onCreateRemote = vi.fn();
+    render(
+      <ProjectSelector
+        projects={[{ id: "proj_local", name: "ThinkDeepWide" }]}
+        value="proj_local"
+        onChange={() => {}}
+        createRemoteProject={{ onCreate: onCreateRemote, disabled: false }}
+        defaultOpen
+        modal={false}
+      />,
+    );
+
+    const remoteItem = screen.getByRole("option", {
+      name: /New remote project/u,
+    });
+    expect(remoteItem.getAttribute("aria-disabled")).toBe("false");
+    fireEvent.click(remoteItem);
+    expect(onCreateRemote).toHaveBeenCalled();
+  });
 });

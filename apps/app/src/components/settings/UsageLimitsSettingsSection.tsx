@@ -28,8 +28,14 @@ import {
 } from "@/hooks/queries/system-queries";
 import { selectPrimaryHost, useHosts } from "@/hooks/queries/host-queries";
 import { getProviderIconInfo } from "@/lib/provider-icon";
+import { appSettingsMessage, localizeSettingsText } from "@/lib/app-i18n";
+import { useAppLocale } from "@/lib/app-locale";
 import { ProviderIconMark } from "./ProviderIconMark";
 import { cn } from "@bb/shared-ui/lib/utils";
+import {
+  filterProvidersForSettingsSurface,
+  type SettingsSurface,
+} from "./settings-surface";
 
 interface ProviderConfig {
   name: string;
@@ -41,20 +47,31 @@ interface ProviderConfig {
 }
 
 function providerConfig(
+  locale: Parameters<typeof localizeSettingsText>[0],
   providerId: string,
   info: ProviderInfo | undefined,
 ): ProviderConfig {
-  const name = info?.displayName ?? providerId;
+  const name = localizeSettingsText(
+    locale,
+    info?.displayName ?? providerId,
+  );
   return {
     providerId,
     name,
     strings: info?.strings,
     provider: info,
-    signInHint:
-      info?.strings?.signInHint ?? `Sign in to ${name}, then reload usage.`,
-    expiredHint:
+    signInHint: localizeSettingsText(
+      locale,
+      info?.strings?.signInHint ??
+        "Sign in to {name}, then reload usage.",
+      { name },
+    ),
+    expiredHint: localizeSettingsText(
+      locale,
       info?.strings?.expiredHint ??
-      `Your ${name} session expired. Sign in again, then reload usage.`,
+        "Your {name} session expired. Sign in again, then reload usage.",
+      { name },
+    ),
   };
 }
 
@@ -166,6 +183,7 @@ export interface UsageLimitsSettingsSectionContentProps {
   hosts?: readonly Host[];
   selectedHostId?: string | null;
   onSelectHost?: (hostId: string) => void;
+  settingsSurface?: SettingsSurface;
 }
 
 function UsageMachinePicker({
@@ -364,14 +382,27 @@ export function UsageLimitsSettingsSectionContent({
   hosts = [],
   selectedHostId = null,
   onSelectHost,
+  settingsSurface,
 }: UsageLimitsSettingsSectionContentProps) {
+  const locale = useAppLocale();
   const showMachinePicker = hosts.length > 1 && onSelectHost !== undefined;
+  const visibleProviders =
+    settingsSurface === undefined
+      ? providers
+      : filterProvidersForSettingsSurface(providers, settingsSurface);
   const providerById = new Map(
-    providers.map((provider) => [provider.id, provider] as const),
+    visibleProviders.map((provider) => [provider.id, provider] as const),
   );
-  const reportedProviderIds = Object.keys(usage);
+  const reportedProviderIds = (
+    settingsSurface === undefined
+      ? Object.keys(usage)
+      : filterProvidersForSettingsSurface(
+          Object.keys(usage).map((id) => ({ id })),
+          settingsSurface,
+        ).map((provider) => provider.id)
+  );
   const orderedProviderIds = [
-    ...providers
+    ...visibleProviders
       .filter((provider) => provider.maintenance.usage)
       .map((provider) => provider.id),
     ...reportedProviderIds.filter(
@@ -381,19 +412,25 @@ export function UsageLimitsSettingsSectionContent({
   const providerConfigs = orderedProviderIds
     .filter((providerId) => usage[providerId]?.status !== "not_installed")
     .map((providerId) =>
-      providerConfig(providerId, providerById.get(providerId)),
+      providerConfig(locale, providerId, providerById.get(providerId)),
     );
   const emptyMessage =
     isLoading || isProviderListLoading
-      ? "Loading providers and usage…"
+      ? appSettingsMessage(locale, "Loading providers and usage…")
       : isError || isProviderListError
-        ? "Couldn't load providers or usage right now."
-        : "No providers available.";
+        ? appSettingsMessage(
+            locale,
+            "Couldn't load providers or usage right now.",
+          )
+        : appSettingsMessage(locale, "No providers available.");
   return (
     <SettingsSection
       actionPlacement={showMachinePicker ? "responsive" : "inline"}
-      title="Usage limits"
-      description="Your provider subscription usage."
+      title={appSettingsMessage(locale, "Usage limits")}
+      description={appSettingsMessage(
+        locale,
+        "Your provider subscription usage.",
+      )}
       action={
         <div className="flex items-center gap-1">
           {showMachinePicker ? (
@@ -412,7 +449,9 @@ export function UsageLimitsSettingsSectionContent({
                 disabled={isFetching}
                 onClick={onRefresh}
                 aria-label={
-                  isFetching ? "Reloading usage data" : "Reload usage data"
+                  isFetching
+                    ? appSettingsMessage(locale, "Reloading usage data")
+                    : appSettingsMessage(locale, "Reload usage data")
                 }
               >
                 <Icon
@@ -447,7 +486,11 @@ export function UsageLimitsSettingsSectionContent({
   );
 }
 
-export function UsageLimitsSettingsSection() {
+export function UsageLimitsSettingsSection({
+  settingsSurface = "product",
+}: {
+  settingsSurface?: SettingsSurface;
+} = {}) {
   const systemConfigQuery = useSystemConfig();
   const hostsQuery = useHosts();
   const hosts = hostsQuery.data ?? [];
@@ -495,6 +538,7 @@ export function UsageLimitsSettingsSection() {
       hosts={hosts}
       selectedHostId={selectedHost?.id ?? null}
       onSelectHost={setSelectedHostId}
+      settingsSurface={settingsSurface}
     />
   );
 }

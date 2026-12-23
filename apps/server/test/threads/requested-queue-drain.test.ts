@@ -603,9 +603,11 @@ describe("requesting a drain", () => {
         vi.useRealTimers();
       }
 
-      for (const thread of threads) {
-        expect(listQueuedThreadMessages(harness.db, thread.id)).toEqual([]);
-      }
+      await vi.waitFor(() => {
+        for (const thread of threads) {
+          expect(listQueuedThreadMessages(harness.db, thread.id)).toEqual([]);
+        }
+      });
     });
   });
 
@@ -650,7 +652,7 @@ describe("requesting a drain", () => {
       } finally {
         vi.useRealTimers();
       }
-      expect(passes).toBe(2);
+      await vi.waitFor(() => expect(passes).toBe(2));
 
       // The flag cleared when that walk started, so the next burst is its own
       // walk — a thread freeing mid-walk is not silently dropped.

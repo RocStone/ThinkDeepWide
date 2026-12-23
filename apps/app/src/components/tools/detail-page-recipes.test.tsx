@@ -254,7 +254,7 @@ describe("Plugin detail recipe", () => {
     ).toBeNull();
 
     for (const item of [
-      "bb gh",
+      "tdw gh",
       "review",
       "gh_search",
       "Pull requests",

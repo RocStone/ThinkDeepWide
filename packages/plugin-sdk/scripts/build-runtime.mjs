@@ -147,7 +147,7 @@ try {
       entryPoints: [path.join(packageRoot, entry.source)],
       external: entry.external,
       format: "esm",
-      legalComments: "none",
+      legalComments: "eof",
       outfile: path.join(stagingDir, path.relative("dist", entry.output)),
       platform: "node",
       target: "node20",

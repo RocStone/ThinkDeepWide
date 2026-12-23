@@ -8,6 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it } from "vitest";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { PluginContext } from "@/components/plugin/plugin-context";
@@ -284,9 +285,11 @@ describe("useRouteStateHistoryNavigation", () => {
 
   it("redirects remounted automation edit routes without duplicate history entries", async () => {
     render(
-      <MemoryRouter initialEntries={[getAutomationsRoutePath()]}>
-        <RemountablePluginNavigationHarness />
-      </MemoryRouter>,
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={[getAutomationsRoutePath()]}>
+          <RemountablePluginNavigationHarness />
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
 
     const detailPath = getAutomationDetailRoutePath(AUTOMATION_ROUTE);
@@ -307,9 +310,11 @@ describe("useRouteStateHistoryNavigation", () => {
 
   it("keeps Automations on its plugin panel route", async () => {
     render(
-      <MemoryRouter initialEntries={["/"]}>
-        <RemountablePluginNavigationHarness />
-      </MemoryRouter>,
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={["/"]}>
+          <RemountablePluginNavigationHarness />
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
 
     const editSubPath = `${AUTOMATION_ROUTE.projectId}/${AUTOMATION_ROUTE.automationId}/edit`;

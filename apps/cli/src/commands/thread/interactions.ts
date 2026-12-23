@@ -12,6 +12,7 @@ import {
   isApprovalPendingInteraction,
   isApprovalPendingInteractionPayload,
   isApprovalPendingInteractionResolution,
+  isComputerUsePendingInteraction,
   isPluginPendingInteraction,
   isPluginPendingInteractionPayload,
   isUserQuestionPendingInteraction,
@@ -20,6 +21,7 @@ import {
   parseExtensionKind,
   PendingInteraction,
   type ApprovalPendingInteraction,
+  type ComputerUsePendingInteraction,
   type JsonValue,
   type PluginExtensionPendingInteraction,
   type PluginPendingInteraction,
@@ -155,6 +157,11 @@ function formatInteractionKind(interaction: PendingInteraction): string {
 function requireApprovalInteraction(
   interaction: PendingInteraction,
 ): ApprovalPendingInteraction {
+  if (isComputerUsePendingInteraction(interaction)) {
+    throw new Error(
+      `Interaction ${interaction.id} is a Computer Use action approval and must be resolved in the BB Desktop.`,
+    );
+  }
   if (isApprovalPendingInteraction(interaction)) {
     return interaction;
   }
@@ -314,7 +321,21 @@ function printInteraction(interaction: PendingInteraction): void {
     printApprovalInteraction(interaction);
     return;
   }
+  if (isComputerUsePendingInteraction(interaction)) {
+    printComputerUseInteraction(interaction);
+    return;
+  }
   printPluginRequestInteraction(interaction);
+}
+
+function printComputerUseInteraction(
+  interaction: ComputerUsePendingInteraction,
+): void {
+  const subject = interaction.payload.subject;
+  console.log("  Kind: computer_use");
+  console.log(`  Action: ${subject.actionId}`);
+  console.log(`  Run: ${subject.runId}`);
+  console.log(`  Proposal: ${subject.proposal.kind}`);
 }
 
 function printPluginRequestInteraction(
@@ -337,7 +358,7 @@ function printPluginRequestInteraction(
   );
   console.log(`  Data: ${JSON.stringify(interaction.payload.data)}`);
   console.log(
-    "  Answer: bb thread interactions respond <interactionId> --value '<json>'",
+    "  Answer: tdw thread interactions respond <interactionId> --value '<json>'",
   );
 }
 
@@ -638,7 +659,7 @@ function buildBinaryResolution(
     approvalInteraction.payload.subject.kind === "permission_grant"
   ) {
     throw new Error(
-      `Interaction ${interaction.id} is a permission grant; use bb thread interactions grant.`,
+      `Interaction ${interaction.id} is a permission grant; use tdw thread interactions grant.`,
     );
   }
   const decision = pickApprovalDecision(approvalInteraction, action);

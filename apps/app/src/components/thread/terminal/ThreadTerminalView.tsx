@@ -47,7 +47,7 @@ import {
 } from "./terminal-links";
 
 export const TERMINAL_FONT_FAMILY =
-  '"JetBrainsMono Nerd Font Mono", "MesloLGS NF", "Symbols Nerd Font Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace';
+  "var(--font-mono, bb-cjk, \"JetBrains Mono\", \"JetBrainsMono Nerd Font Mono\", \"PingFang SC\", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", monospace)";
 export const TERMINAL_UNICODE_VERSION = "11";
 export const TERMINAL_ALLOW_PROPOSED_API = true;
 const TERMINAL_SELECTION_DRAG_DIRECTION_THRESHOLD_PX = 4;

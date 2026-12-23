@@ -283,6 +283,20 @@ export type PluginRemoveResponse = z.infer<typeof pluginRemoveResponseSchema>;
 const pluginSettingBaseSchema = {
   label: z.string().min(1),
   description: z.string().min(1).optional(),
+  experimental_labelByLocale: z
+    .object({
+      en: z.string().min(1).optional(),
+      "zh-Hans": z.string().min(1).optional(),
+    })
+    .strict()
+    .optional(),
+  experimental_descriptionByLocale: z
+    .object({
+      en: z.string().min(1).optional(),
+      "zh-Hans": z.string().min(1).optional(),
+    })
+    .strict()
+    .optional(),
 };
 
 export const pluginSettingDescriptorSchema = z.discriminatedUnion("type", [

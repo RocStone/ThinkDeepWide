@@ -46,17 +46,7 @@ const activeGoal: ThreadTimelineGoal = {
   timeUsedSeconds: 1_238,
 };
 
-const unboundedGoal: ThreadTimelineGoal = {
-  ...activeGoal,
-  sourceSeq: 43,
-  objective:
-    "Audit the composer stack and identify the smallest set of follow-up UI fixes needed before merging.",
-  tokenBudget: null,
-  tokensUsed: 9_820,
-  timeUsedSeconds: 412,
-};
-
-function ToggleableGoalCard({
+function ControlledGoalCard({
   goal,
   initiallyExpanded = false,
 }: {
@@ -92,13 +82,10 @@ function FauxComposer() {
 export function Overview() {
   return (
     <StoryCard>
-      <StoryRow
-        label="prompt stack"
-        hint="goal card above the composer; click to expand"
-      >
+      <StoryRow label="prompt stack" hint="active Goal above the composer">
         <ResponsiveStage>
           <div className="flex flex-col gap-2">
-            <ToggleableGoalCard goal={activeGoal} />
+            <ControlledGoalCard goal={activeGoal} />
             <FauxComposer />
           </div>
         </ResponsiveStage>
@@ -108,12 +95,74 @@ export function Overview() {
         hint="full objective with token budget and elapsed time"
       >
         <ResponsiveStage>
-          <ToggleableGoalCard goal={activeGoal} initiallyExpanded />
+          <ControlledGoalCard goal={activeGoal} initiallyExpanded />
         </ResponsiveStage>
       </StoryRow>
-      <StoryRow label="no token budget" hint="unbounded goal usage summary">
+      <StoryRow
+        label="editing"
+        hint="0.41 Goal card is view and clear only"
+      >
         <ResponsiveStage>
-          <ToggleableGoalCard goal={unboundedGoal} initiallyExpanded />
+          <ControlledGoalCard goal={activeGoal} initiallyExpanded />
+        </ResponsiveStage>
+      </StoryRow>
+    </StoryCard>
+  );
+}
+
+export function Statuses() {
+  const statuses: readonly ThreadTimelineGoal["status"][] = [
+    "active",
+    "paused",
+    "blocked",
+    "usageLimited",
+    "budgetLimited",
+    "complete",
+  ];
+  return (
+    <StoryCard>
+      {statuses.map((status) => (
+        <StoryRow key={status} label={status} hint="Engine-owned Goal status">
+          <ResponsiveStage>
+            <ControlledGoalCard goal={{ ...activeGoal, status }} />
+          </ResponsiveStage>
+        </StoryRow>
+      ))}
+    </StoryCard>
+  );
+}
+
+export function Conflict() {
+  return (
+    <StoryCard>
+      <StoryRow label="external update" hint="the local draft remains editable">
+        <ResponsiveStage>
+          <ThreadGoalCard
+            goal={activeGoal}
+            isExpanded
+            onClearGoal={() => {}}
+            onToggle={() => {}}
+          />
+        </ResponsiveStage>
+      </StoryRow>
+    </StoryCard>
+  );
+}
+
+export function Create() {
+  return (
+    <StoryCard>
+      <StoryRow
+        label="create"
+        hint="temporary card; closing it removes the card"
+      >
+        <ResponsiveStage>
+          <ThreadGoalCard
+            goal={null}
+            isExpanded={false}
+            onClearGoal={() => {}}
+            onToggle={() => {}}
+          />
         </ResponsiveStage>
       </StoryRow>
     </StoryCard>

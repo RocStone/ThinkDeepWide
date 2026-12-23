@@ -69,7 +69,7 @@ routing?, allowProviderChange?, align?, disabled?, className? }`, where `routing
   preference without a composer; do not fetch and reconcile provider catalogs
   again in plugin RPC. The built-in Tasks presets and Automations editor are
   reference consumers: both persist the coherent value and use it at spawn.
-  Experimental: see `docs/api_to_audit.md`.
+  Experimental: see `docs/reference/plugin-api-audit.md`.
 
 - `experimental_PermissionModePicker` — bb's controlled permission-mode
   picker. Props:
@@ -95,7 +95,7 @@ routing?, allowProviderChange?, align?, disabled?, className? }`, where `routing
   Use it beside the provider/model picker in settings and compact execution
   forms. Do not pass a plugin-computed option list or reconstruct provider
   capabilities. Tasks presets and Automations are the reference consumers.
-  Experimental: see `docs/api_to_audit.md`.
+  Experimental: see `docs/reference/plugin-api-audit.md`.
 
 - `experimental_SourceCode` — bb's source viewer. Props:
   `{ content, path, overflow?, highlightedLines?, className? }` — `path`
@@ -127,7 +127,7 @@ className? }` —
   Highlighting uses the host's shared worker pool from React context. Thread
   panels and plugin nav panels have one; homepage and settings sections do
   not, so code there renders unhighlighted rather than broken.
-  Experimental: see `docs/api_to_audit.md`.
+  Experimental: see `docs/reference/plugin-api-audit.md`.
 
 - `Markdown` — bb's chat-message markdown renderer (same typography,
   spacing, and code styling as timeline messages). Props:
@@ -257,5 +257,5 @@ serviceTier?, executionInputSources, environment, input }`. Forward it
   ```
 
   Experimental: the `experimental_` prefix will drop once the entry in
-  `docs/api_to_audit.md` is audited. Give it real width — the control row
+  `docs/reference/plugin-api-audit.md` is audited. Give it real width — the control row
   does not fit in a ~420px column.

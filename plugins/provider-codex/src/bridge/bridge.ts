@@ -2,6 +2,10 @@
 
 import { createHash } from "node:crypto";
 import {
+  computerUseConfigArgs,
+  computerUseObservationSchema,
+} from "./computer-use-config.js";
+import {
   isStandaloneBuiltinCompactCommand,
   approvalInteractionOutcomeSchema,
   type DynamicTool,
@@ -21,9 +25,12 @@ import {
   providerMaintenanceParamsSchema,
   skillsConfigureParamsSchema,
   threadArchiveParamsSchema,
+  threadDeleteParamsSchema,
   threadDiscardParamsSchema,
   threadForkParamsSchema,
   threadGoalClearParamsSchema,
+  threadGoalSetParamsSchema,
+  threadGoalSetResultSchema,
   threadNameSetParamsSchema,
   threadResumeParamsSchema,
   threadStartParamsSchema,
@@ -44,6 +51,10 @@ import {
   type PreparedProviderCommandDispatch,
   type ProviderPostInitializeRequest,
   type ProviderRuntimeEvent,
+  experimental_providerMcpListParamsSchema as providerMcpListParamsSchema,
+  experimental_providerMcpLoginParamsSchema as providerMcpLoginParamsSchema,
+  experimental_providerMcpOperationParamsSchema as providerMcpOperationParamsSchema,
+  experimental_providerMcpTargetSchema as providerMcpTargetSchema,
   experimental_defineProviderBridge,
   type ProviderRecoveryHint,
 } from "@get-bb/plugin-sdk/provider-bridge";
@@ -89,6 +100,10 @@ import {
   getCodexProviderInstallationStatus,
   getCodexProviderUsage,
 } from "./provider-maintenance.js";
+import {
+  createProviderMcpManager,
+  type ProviderMcpManager,
+} from "./provider-mcp.js";
 
 type BbThreadResumeParams = ThreadResumeParams & { excludeTurns: boolean };
 
@@ -105,6 +120,26 @@ const codexBridgeCommandSchema = z.discriminatedUnion("method", [
   z.object({
     method: z.literal("provider/usage"),
     params: providerMaintenanceParamsSchema,
+  }),
+  z.object({
+    method: z.literal("provider/mcp/list"),
+    params: providerMcpListParamsSchema,
+  }),
+  z.object({
+    method: z.literal("provider/mcp/oauth/login"),
+    params: providerMcpLoginParamsSchema,
+  }),
+  z.object({
+    method: z.literal("provider/mcp/oauth/cancel"),
+    params: providerMcpOperationParamsSchema,
+  }),
+  z.object({
+    method: z.literal("provider/mcp/oauth/wait"),
+    params: providerMcpOperationParamsSchema,
+  }),
+  z.object({
+    method: z.literal("provider/mcp/reload"),
+    params: providerMcpTargetSchema,
   }),
   z.object({
     method: z.literal("provider/installation/status"),
@@ -145,12 +180,20 @@ const codexBridgeCommandSchema = z.discriminatedUnion("method", [
     params: threadArchiveParamsSchema,
   }),
   z.object({
+    method: z.literal("thread/delete"),
+    params: threadDeleteParamsSchema,
+  }),
+  z.object({
     method: z.literal("thread/unarchive"),
     params: threadUnarchiveParamsSchema,
   }),
   z.object({
     method: z.literal("thread/goal/clear"),
     params: threadGoalClearParamsSchema,
+  }),
+  z.object({
+    method: z.literal("thread/goal/set"),
+    params: threadGoalSetParamsSchema,
   }),
   z.object({
     method: z.literal("skills/configure"),
@@ -283,6 +326,8 @@ const CODEX_ARCHIVED_SESSION_ERROR_PATTERN =
   /\b(?:session|thread)\s+\S+\s+is archived\b/i;
 const CODEX_ALREADY_ARCHIVED_ERROR_PATTERN =
   /\bno rollout found for thread id\b/i;
+const CODEX_ALREADY_DELETED_ERROR_PATTERN =
+  /thread not found:|no rollout found for thread id/i;
 const CODEX_NOT_ARCHIVED_ERROR_PATTERN =
   /\bno archived rollout found for thread id\b/i;
 const CODEX_EMPTY_ROLLOUT_RENAME_ERROR_PATTERN = /\brollout at .+ is empty\b/i;
@@ -420,6 +465,7 @@ interface CodexBridgeSession {
   turnSettledWaiters: Map<string, Array<() => void>>;
   awaitingReplayedUsage: boolean;
   identityAnnounced: boolean;
+  codexSessionId?: string;
   pendingPreIdentityDeltas: ThreadDelta[];
   rebuildBeforeNextTurnReason: string | null;
   closing: boolean;
@@ -431,6 +477,7 @@ const sessionsByBbThreadId = new Map<string, CodexBridgeSession>();
 const maintenanceConnections = new Set<CodexAppServerConnection>();
 let modelListConnection: CodexAppServerConnection | null = null;
 let modelListConnectionPromise: Promise<CodexAppServerConnection> | null = null;
+let providerMcpManager: ProviderMcpManager | null = null;
 let sessionSerialCounter = 0;
 let configuredSkillExtraRoots: string[] | null = null;
 
@@ -456,6 +503,14 @@ function releaseSession(session: CodexBridgeSession): Promise<void> {
   if (session.releasePromise !== null) {
     return session.releasePromise;
   }
+  if (session.connection !== null) {
+    providerMcpManager?.connectionExited(
+      session.connection,
+      "Codex thread connection released",
+    );
+  } else {
+    providerMcpManager?.interruptForThread(session.bbThreadId);
+  }
   session.closing = true;
   if (sessionsByBbThreadId.get(session.bbThreadId) === session) {
     sessionsByBbThreadId.delete(session.bbThreadId);
@@ -476,6 +531,7 @@ function releaseSession(session: CodexBridgeSession): Promise<void> {
 
 const codexProviderOptionsSchema = z
   .object({
+    computerUseObservation: computerUseObservationSchema.optional(),
     memoryEnabled: z.boolean().optional(),
     providerSubagentsEnabled: z.boolean().optional(),
     additionalWorkspaceWriteRoots: z.array(z.string()).optional(),
@@ -485,6 +541,7 @@ const codexProviderOptionsSchema = z
 interface DecodedCodexOptions {
   sessionOptions: CodexSessionOptions;
   additionalWorkspaceWriteRoots: string[];
+  computerUseObservation?: z.infer<typeof computerUseObservationSchema>;
 }
 
 function decodeCodexOptions(
@@ -504,18 +561,21 @@ function decodeCodexOptions(
         : {}),
     },
     additionalWorkspaceWriteRoots: decoded.additionalWorkspaceWriteRoots ?? [],
+    computerUseObservation: decoded.computerUseObservation,
   };
 }
 
 function constructionSignature(
   cwd: string,
   sessionOptions: CodexSessionOptions,
+  observation: DecodedCodexOptions["computerUseObservation"],
 ): string {
   const permissionSettings = toCodexThreadPermissionSettings(sessionOptions);
   const poolBaseUrl = sessionOptions.envVars?.[CODEX_POOL_BASE_URL_ENV];
   const poolToken = sessionOptions.envVars?.[CODEX_POOL_AUTH_TOKEN_ENV];
   return JSON.stringify({
     cwd,
+    computerUseObservation: observation ?? null,
     reasoningLevel: sessionOptions.reasoningLevel ?? null,
     memoryEnabled: sessionOptions.memoryEnabled ?? null,
     providerSubagentsEnabled: sessionOptions.providerSubagentsEnabled ?? null,
@@ -582,17 +642,25 @@ function sendThreadDeltas(
 function announceSessionIdentity(
   session: CodexBridgeSession,
   codexThreadId: string,
+  codexSessionId?: string,
 ): void {
   if (session.codexThreadId === null) {
     session.codexThreadId = codexThreadId;
   }
-  if (session.identityAnnounced) {
+  if (
+    session.identityAnnounced &&
+    (codexSessionId === undefined || session.codexSessionId === codexSessionId)
+  ) {
     return;
   }
   session.identityAnnounced = true;
+  if (codexSessionId !== undefined) session.codexSessionId = codexSessionId;
   sendNotification(BRIDGE_NOTIFICATION_METHODS.threadIdentity, {
     threadId: session.bbThreadId,
     providerThreadId: codexThreadId,
+    ...(session.codexSessionId !== undefined
+      ? { providerSessionId: session.codexSessionId }
+      : {}),
     sessionRestorable: true,
   });
   const buffered = session.pendingPreIdentityDeltas;
@@ -601,7 +669,14 @@ function announceSessionIdentity(
 }
 
 const codexThreadStartedNotificationSchema = z
-  .object({ thread: z.object({ id: z.string().min(1) }).passthrough() })
+  .object({
+    thread: z
+      .object({
+        id: z.string().min(1),
+        sessionId: z.string().min(1).optional(),
+      })
+      .passthrough(),
+  })
   .passthrough();
 
 function toProviderRuntimeEvent(
@@ -621,6 +696,7 @@ function handleChildNotification(
   method: string,
   params: unknown,
 ): void {
+  providerMcpManager?.handleNotification(method, params);
   const session = currentSession(bbThreadId, serial);
   if (!session) {
     return;
@@ -628,7 +704,11 @@ function handleChildNotification(
   if (method === "thread/started") {
     const parsed = codexThreadStartedNotificationSchema.safeParse(params);
     if (parsed.success) {
-      announceSessionIdentity(session, parsed.data.thread.id);
+      announceSessionIdentity(
+        session,
+        parsed.data.thread.id,
+        parsed.data.thread.sessionId,
+      );
     }
   }
   const deltas = session.translator.translateEvent(
@@ -797,6 +877,7 @@ function handleChildExit(
   if (!session) {
     return;
   }
+  providerMcpManager?.interruptForThread(bbThreadId);
   session.connection = null;
 
   const openTurnIds = [...session.openCodexTurnIds];
@@ -829,6 +910,7 @@ function handleChildExit(
 }
 
 function spawnChildConnection(callbacks: {
+  configArgs?: string[];
   envVars?: Readonly<Record<string, string>>;
   recordThreadId: string | null;
   onNotification: (method: string, params: unknown) => void;
@@ -841,10 +923,14 @@ function spawnChildConnection(callbacks: {
 }): CodexAppServerConnection {
   const env = buildAppServerEnv(callbacks.envVars);
   const launch = resolveAppServerLaunch(appServerLaunchEnv(callbacks.envVars));
-  const { envVars: _envVars, ...connectionCallbacks } = callbacks;
+  const {
+    envVars: _envVars,
+    configArgs = computerUseConfigArgs(undefined, process.cwd()),
+    ...connectionCallbacks
+  } = callbacks;
   return createCodexAppServerConnection({
     command: launch.command,
-    args: launch.args,
+    args: [...launch.args, ...configArgs],
     cwd: process.cwd(),
     env,
     ...connectionCallbacks,
@@ -891,7 +977,14 @@ async function initializeChild(
 }
 
 const codexThreadIdentityResultSchema = z
-  .object({ thread: z.object({ id: z.string().min(1) }).passthrough() })
+  .object({
+    thread: z
+      .object({
+        id: z.string().min(1),
+        sessionId: z.string().min(1).optional(),
+      })
+      .passthrough(),
+  })
   .passthrough();
 
 type CodexSessionConstructionRequest =
@@ -950,6 +1043,7 @@ async function constructThreadSession(
     constructionSignature: constructionSignature(
       args.cwd,
       decoded.sessionOptions,
+      decoded.computerUseObservation,
     ),
     openCodexTurnIds: new Set(),
     turnSettledWaiters: new Map(),
@@ -984,6 +1078,7 @@ async function constructThreadSession(
 
   const connection = spawnChildConnection({
     envVars: decoded.sessionOptions.envVars,
+    configArgs: computerUseConfigArgs(decoded.computerUseObservation, args.cwd),
     recordThreadId: args.threadId,
     onNotification: (method, params) =>
       handleChildNotification(args.threadId, serial, method, params),
@@ -1047,6 +1142,7 @@ async function constructThreadSession(
         method = "thread/fork";
         const forkParams: BbThreadForkParams = {
           threadId: args.request.sourceProviderThreadId,
+          excludeTurns: true,
           ...(args.request.sourceProviderCheckpointId !== undefined
             ? {
                 lastTurnId: stripLegacyBridgeIdPrefix(
@@ -1073,7 +1169,7 @@ async function constructThreadSession(
       providerThreadId: codexThreadId,
       threadId: args.threadId,
     });
-    announceSessionIdentity(session, codexThreadId);
+    announceSessionIdentity(session, codexThreadId, result.thread.sessionId);
     return { session, codexThreadId };
   } catch (error) {
     const released = session.closing;
@@ -1237,6 +1333,60 @@ function retireModelListConnection(connection: CodexAppServerConnection): void {
   connection.kill();
 }
 
+async function createProviderMcpManagementConnection(callbacks: {
+  onNotification(method: string, params: unknown): void;
+  onExit(connection: CodexAppServerConnection): void;
+}): Promise<CodexAppServerConnection> {
+  let connection!: CodexAppServerConnection;
+  connection = spawnChildConnection({
+    recordThreadId: null,
+    onNotification: callbacks.onNotification,
+    onRequest: (_method, _params, responder) => {
+      responder.error(
+        BRIDGE_JSON_RPC_ERRORS.METHOD_NOT_FOUND,
+        "MCP management codex app-server does not serve requests",
+      );
+    },
+    onExit: () => {
+      maintenanceConnections.delete(connection);
+      callbacks.onExit(connection);
+    },
+  });
+  maintenanceConnections.add(connection);
+  try {
+    await initializeChild(connection);
+    return connection;
+  } catch (error) {
+    maintenanceConnections.delete(connection);
+    await connection.kill();
+    throw error;
+  }
+}
+
+providerMcpManager = createProviderMcpManager({
+  findSession: (threadId) => {
+    const session = sessionsByBbThreadId.get(threadId);
+    if (session === undefined) {
+      return undefined;
+    }
+    return {
+      bbThreadId: session.bbThreadId,
+      providerThreadId: session.codexThreadId,
+      connection: session.connection,
+      closing: session.closing,
+    };
+  },
+  listSessions: () =>
+    [...sessionsByBbThreadId.values()].map((session) => ({
+      bbThreadId: session.bbThreadId,
+      providerThreadId: session.codexThreadId,
+      connection: session.connection,
+      closing: session.closing,
+    })),
+  listMaintenanceConnections: () => maintenanceConnections,
+  createManagementConnection: createProviderMcpManagementConnection,
+});
+
 async function withChildForThread<T>(
   bbThreadId: string,
   fn: (connection: CodexAppServerConnection) => Promise<T>,
@@ -1266,11 +1416,13 @@ function handleInitialize(id: string | number): void {
       threadArchive: true,
       threadRename: true,
       threadGoalClear: true,
+      threadGoalSet: true,
       fork: "checkpoint",
       approvalEnforcedBy: "runtime",
       grammarVersions: [THREAD_DELTA_GRAMMAR_V3, THREAD_DELTA_GRAMMAR_V3],
       steerMode: "inject",
       skills: { configure: true },
+      mcpManagement: true,
     },
   };
   sendResult(id, result);
@@ -1337,6 +1489,9 @@ async function handleThreadConstruction(
     });
     sendResult(id, {
       providerThreadId: constructed.codexThreadId,
+      ...(constructed.session.codexSessionId !== undefined
+        ? { providerSessionId: constructed.session.codexSessionId }
+        : {}),
       sessionRestorable: true,
     });
   } catch (error) {
@@ -1361,6 +1516,7 @@ async function requireLiveSessionForTurn(
   const signature = constructionSignature(
     session.construction.cwd,
     decoded.sessionOptions,
+    decoded.computerUseObservation,
   );
   if (session.connection === null || session.connection.exited) {
     session = await rebuildThreadSession(
@@ -1466,17 +1622,18 @@ async function handleTurnStart(
         ),
         options: decoded.sessionOptions,
       });
+      const turnParams = {
+        threadId: codexThreadId,
+        input: toCodexUserInput(input),
+        approvalPolicy: permissionSettings.approvalPolicy,
+        approvalsReviewer: permissionSettings.approvalsReviewer,
+        sandboxPolicy: permissionSettings.sandboxPolicy,
+        model: decoded.sessionOptions.model ?? undefined,
+        serviceTier: toCodexServiceTier(decoded.sessionOptions.serviceTier),
+      };
       await connection.request({
         method: "turn/start",
-        params: {
-          threadId: codexThreadId,
-          input: toCodexUserInput(input),
-          approvalPolicy: permissionSettings.approvalPolicy,
-          approvalsReviewer: permissionSettings.approvalsReviewer,
-          sandboxPolicy: permissionSettings.sandboxPolicy,
-          model: decoded.sessionOptions.model ?? undefined,
-          serviceTier: toCodexServiceTier(decoded.sessionOptions.serviceTier),
-        },
+        params: turnParams,
         resultSchema: ignoredChildResultSchema,
         timeoutMs: CHILD_REQUEST_TIMEOUT_MS,
       });
@@ -1678,6 +1835,31 @@ async function handleThreadMaintenance(
   }
 }
 
+async function handleThreadGoalSet(
+  id: string | number,
+  params: z.infer<typeof threadGoalSetParamsSchema>,
+): Promise<void> {
+  try {
+    const result = await withChildForThread(params.threadId, (connection) =>
+      connection.request({
+        method: "thread/goal/set",
+        params: {
+          threadId: params.providerThreadId,
+          ...(params.objective !== undefined
+            ? { objective: params.objective }
+            : {}),
+          status: params.status,
+        },
+        resultSchema: threadGoalSetResultSchema,
+        timeoutMs: CHILD_REQUEST_TIMEOUT_MS,
+      }),
+    );
+    sendResult(id, result);
+  } catch (error) {
+    rejectWithCodexError(id, error);
+  }
+}
+
 function rejectWithCodexError(id: string | number, error: unknown): void {
   const message = describeCodexLaunchError(error);
   const recovery = archivedSessionHint(message);
@@ -1754,6 +1936,68 @@ async function handleSkillsConfigure(
   }
 }
 
+function requireProviderMcpManager(): ProviderMcpManager {
+  if (providerMcpManager === null) {
+    throw new Error("Codex MCP management is not initialized");
+  }
+  return providerMcpManager;
+}
+
+async function handleProviderMcpList(
+  id: string | number,
+  params: z.infer<typeof providerMcpListParamsSchema>,
+): Promise<void> {
+  try {
+    sendResult(id, await requireProviderMcpManager().list(params));
+  } catch (error) {
+    rejectWithCodexError(id, error);
+  }
+}
+
+async function handleProviderMcpLogin(
+  id: string | number,
+  params: z.infer<typeof providerMcpLoginParamsSchema>,
+): Promise<void> {
+  try {
+    sendResult(id, await requireProviderMcpManager().login(params));
+  } catch (error) {
+    rejectWithCodexError(id, error);
+  }
+}
+
+async function handleProviderMcpCancel(
+  id: string | number,
+  params: z.infer<typeof providerMcpOperationParamsSchema>,
+): Promise<void> {
+  try {
+    sendResult(id, await requireProviderMcpManager().cancel(params));
+  } catch (error) {
+    rejectWithCodexError(id, error);
+  }
+}
+
+async function handleProviderMcpWait(
+  id: string | number,
+  params: z.infer<typeof providerMcpOperationParamsSchema>,
+): Promise<void> {
+  try {
+    sendResult(id, await requireProviderMcpManager().wait(params));
+  } catch (error) {
+    rejectWithCodexError(id, error);
+  }
+}
+
+async function handleProviderMcpReload(
+  id: string | number,
+  params: z.infer<typeof providerMcpTargetSchema>,
+): Promise<void> {
+  try {
+    sendResult(id, await requireProviderMcpManager().reload(params));
+  } catch (error) {
+    rejectWithCodexError(id, error);
+  }
+}
+
 async function handleRequest(
   request: CodexBridgeCommand & { id: string | number },
 ): Promise<void> {
@@ -1769,6 +2013,21 @@ async function handleRequest(
       break;
     case "provider/usage":
       sendResult(request.id, await getCodexProviderUsage());
+      break;
+    case "provider/mcp/list":
+      await handleProviderMcpList(request.id, request.params);
+      break;
+    case "provider/mcp/oauth/login":
+      await handleProviderMcpLogin(request.id, request.params);
+      break;
+    case "provider/mcp/oauth/cancel":
+      await handleProviderMcpCancel(request.id, request.params);
+      break;
+    case "provider/mcp/oauth/wait":
+      await handleProviderMcpWait(request.id, request.params);
+      break;
+    case "provider/mcp/reload":
+      await handleProviderMcpReload(request.id, request.params);
       break;
     case "provider/installation/status":
       sendResult(
@@ -1848,6 +2107,20 @@ async function handleRequest(
         },
       );
       break;
+    case "thread/delete":
+      await handleThreadMaintenance(
+        request.id,
+        request.params,
+        {
+          method: "thread/delete",
+          params: { threadId: request.params.providerThreadId },
+        },
+        {
+          releaseAfter: true,
+          alreadyInRequestedState: CODEX_ALREADY_DELETED_ERROR_PATTERN,
+        },
+      );
+      break;
     case "thread/unarchive":
       await handleThreadMaintenance(
         request.id,
@@ -1864,6 +2137,9 @@ async function handleRequest(
         method: "thread/goal/clear",
         params: { threadId: request.params.providerThreadId },
       });
+      break;
+    case "thread/goal/set":
+      await handleThreadGoalSet(request.id, request.params);
       break;
     case "skills/configure":
       await handleSkillsConfigure(request.id, request.params);
@@ -1908,6 +2184,7 @@ function handleParsedMessage(parsed: unknown): void {
 export const handleLine = createBridgeLineHandler({ handleParsedMessage });
 
 function killAllChildren(): void {
+  providerMcpManager?.shutdown();
   for (const session of sessionsByBbThreadId.values()) {
     session.closing = true;
     session.connection?.kill();

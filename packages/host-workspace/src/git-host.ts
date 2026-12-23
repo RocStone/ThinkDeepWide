@@ -21,6 +21,9 @@ const GIT_UPSTREAM_LOOKUP_TIMEOUT_MS = 10_000;
 const GH_PR_VIEW_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
 const GH_PR_ACTION_TIMEOUT_MS = 60_000;
 const GH_PR_ACTION_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
+const GH_ACTIONS_RUNS_TIMEOUT_MS = 10_000;
+const GH_ACTIONS_RUNS_MAX_BUFFER_BYTES = 1_024 * 1_024;
+const GH_ACTIONS_RUN_DETAILS_MAX_BUFFER_BYTES = 64 * 1_024;
 
 const GH_PR_VIEW_JSON_FIELDS = [
   "number",
@@ -48,6 +51,43 @@ interface GetPullRequestForCurrentBranchArgs extends GitHostCliOptions {
 }
 
 type GitHostPullRequestMergeMethod = "merge" | "squash" | "rebase";
+
+export type GitHubActionsRunStatus = "queued" | "in_progress" | "completed";
+
+export type GitHubActionsRunConclusion =
+  | "action_required"
+  | "cancelled"
+  | "failure"
+  | "neutral"
+  | "skipped"
+  | "stale"
+  | "startup_failure"
+  | "success"
+  | "timed_out";
+
+/**
+ * The deliberately small, trusted subset of a GitHub Actions run. Workflow
+ * titles, event names, PR metadata, logs and every other field are untrusted
+ * text and are intentionally discarded before crossing the Host boundary.
+ */
+export interface GitHubActionsRun {
+  runId: string;
+  attempt: number;
+  status: GitHubActionsRunStatus;
+  conclusion: GitHubActionsRunConclusion | null;
+  runUrl: string;
+}
+
+interface ListGitHubActionsRunsArgs {
+  repository: string;
+  branch: string;
+  commitSha: string;
+}
+
+interface ReadGitHubActionsRunDetailsArgs {
+  repository: string;
+  runId: string;
+}
 
 export type GitHostPullRequestAction =
   | { operation: "ready" }
@@ -636,5 +676,193 @@ export async function runPullRequestActionForCurrentBranch(
     });
   } catch (error) {
     throw createGitHostCommandFailedError(ghArgs, error);
+  }
+}
+
+function normalizeActionsRunStatus(
+  value: unknown,
+): GitHubActionsRunStatus | null {
+  switch (value) {
+    case "queued":
+    case "in_progress":
+    case "completed":
+      return value;
+    default:
+      return null;
+  }
+}
+
+function normalizeActionsRunConclusion(
+  value: unknown,
+): GitHubActionsRunConclusion | null {
+  switch (value) {
+    case "action_required":
+    case "cancelled":
+    case "failure":
+    case "neutral":
+    case "skipped":
+    case "stale":
+    case "startup_failure":
+    case "success":
+    case "timed_out":
+      return value;
+    default:
+      return null;
+  }
+}
+
+function parseActionsRunPage(value: unknown): JsonObject[] | null {
+  const page = asObject(value);
+  if (!page || !Array.isArray(page.workflow_runs)) {
+    return null;
+  }
+  const runs: JsonObject[] = [];
+  for (const entry of page.workflow_runs) {
+    const run = asObject(entry);
+    if (run) runs.push(run);
+  }
+  return runs;
+}
+
+function parseGitHubActionsRun(
+  value: JsonObject,
+  args: ListGitHubActionsRunsArgs,
+): GitHubActionsRun | null {
+  const id = getNumber(value, "id");
+  const attempt = getNumber(value, "run_attempt");
+  const status = normalizeActionsRunStatus(value.status);
+  const rawConclusion = value.conclusion;
+  const conclusion =
+    rawConclusion === null
+      ? null
+      : normalizeActionsRunConclusion(rawConclusion);
+  const headBranch = getString(value, "head_branch");
+  const headSha = getString(value, "head_sha");
+  const rawUrl = getString(value, "html_url");
+  if (
+    typeof id !== "number" ||
+    !Number.isSafeInteger(id) ||
+    id <= 0 ||
+    typeof attempt !== "number" ||
+    !Number.isSafeInteger(attempt) ||
+    attempt <= 0 ||
+    !status ||
+    rawConclusion === undefined ||
+    (rawConclusion !== null && !conclusion) ||
+    headBranch !== args.branch ||
+    headSha?.toLowerCase() !== args.commitSha ||
+    rawUrl !== `https://github.com/${args.repository}/actions/runs/${id}`
+  ) {
+    return null;
+  }
+  return {
+    runId: String(id),
+    attempt,
+    status,
+    conclusion,
+    runUrl: rawUrl,
+  };
+}
+
+/**
+ * Parse the paginated `gh api --slurp` response. Invalid individual entries
+ * are excluded: only a run carrying the requested immutable identity may
+ * become product data. A malformed envelope is a lookup failure, never an
+ * implicit "no runs" result.
+ */
+export function parseGitHubActionsRuns(
+  stdout: string,
+  args: ListGitHubActionsRunsArgs,
+): GitHubActionsRun[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed)) return null;
+  const runs: GitHubActionsRun[] = [];
+  const seen = new Set<string>();
+  for (const page of parsed) {
+    const pageRuns = parseActionsRunPage(page);
+    if (!pageRuns) return null;
+    for (const run of pageRuns) {
+      const parsedRun = parseGitHubActionsRun(run, args);
+      if (!parsedRun) continue;
+      const key = `${parsedRun.runId}:${parsedRun.attempt}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        runs.push(parsedRun);
+      }
+    }
+  }
+  return runs;
+}
+
+/**
+ * Read Actions runs for an exact immutable push identity. This does not use a
+ * workspace or infer state from the current checkout, so callers cannot
+ * attribute a recent unrelated run to a Thread. Host failures are deliberately
+ * generic: stdout/stderr may contain untrusted repository text.
+ */
+export async function listGitHubActionsRuns(
+  args: ListGitHubActionsRunsArgs,
+): Promise<GitHubActionsRun[]> {
+  const endpoint = `repos/${args.repository}/actions/runs?head_sha=${args.commitSha}&branch=${encodeURIComponent(args.branch)}&per_page=100`;
+  let stdout: string;
+  try {
+    ({ stdout } = await execFileAsync(
+      "gh",
+      ["api", "--paginate", "--slurp", "--method", "GET", endpoint],
+      {
+        encoding: "utf8",
+        env: sanitizeInheritedChildProcessEnv({ env: process.env }),
+        timeout: GH_ACTIONS_RUNS_TIMEOUT_MS,
+        maxBuffer: GH_ACTIONS_RUNS_MAX_BUFFER_BYTES,
+      },
+    ));
+  } catch {
+    throw new WorkspaceError(
+      "github_actions_unavailable",
+      "GitHub Actions lookup is unavailable",
+    );
+  }
+  const runs = parseGitHubActionsRuns(stdout, args);
+  if (!runs) {
+    throw new WorkspaceError(
+      "github_actions_unavailable",
+      "GitHub Actions lookup returned an invalid response",
+    );
+  }
+  return runs;
+}
+
+/**
+ * Read the bounded job/step payload for one already-correlated Actions run.
+ *
+ * This intentionally returns unparsed GitHub text: workflow and step labels
+ * are repository-controlled content, not trusted product data. The Server
+ * establishes Thread/run ownership before it can ask the Host for this read.
+ */
+export async function readGitHubActionsRunDetails(
+  args: ReadGitHubActionsRunDetailsArgs,
+): Promise<string> {
+  try {
+    const { stdout } = await execFileAsync(
+      "gh",
+      ["run", "view", args.runId, "--repo", args.repository, "--json", "jobs"],
+      {
+        encoding: "utf8",
+        env: sanitizeInheritedChildProcessEnv({ env: process.env }),
+        timeout: GH_ACTIONS_RUNS_TIMEOUT_MS,
+        maxBuffer: GH_ACTIONS_RUN_DETAILS_MAX_BUFFER_BYTES,
+      },
+    );
+    return stdout;
+  } catch {
+    throw new WorkspaceError(
+      "github_actions_unavailable",
+      "GitHub Actions details are unavailable",
+    );
   }
 }

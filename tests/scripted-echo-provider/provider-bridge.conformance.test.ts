@@ -53,3 +53,81 @@ it("passes the canonical protocol suite", async () => {
   );
   expect(report.passed).toBe(true);
 }, 30_000);
+
+it("opens a keyed turn before acknowledging its input", () => {
+  const threadId = "scripted-echo-keyed-input-order";
+  const options = {
+    permissionMode: "full",
+    permissionScope: "full",
+    approvalReviewer: null,
+    permissionEscalation: null,
+  } as const;
+
+  handleLine(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: "thread-start",
+      method: "thread/start",
+      params: {
+        threadId,
+        cwd: workspaceDir,
+        options,
+        instructionMode: "append",
+      },
+    }),
+  );
+  const startResponse = output.messages.find(
+    (message) => message.id === "thread-start",
+  );
+  expect(startResponse).toMatchObject({
+    id: "thread-start",
+    result: { providerThreadId: expect.any(String) },
+  });
+  const providerThreadId = (
+    startResponse?.result as { providerThreadId: string }
+  ).providerThreadId;
+
+  const beforeTurnMessageCount = output.messages.length;
+  handleLine(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: "turn-start",
+      method: "turn/start",
+      params: {
+        threadId,
+        providerThreadId,
+        input: [{ type: "text", text: "hold_turn", mentions: [] }],
+        clientRequestId: "creq_23456789ab",
+        options,
+      },
+    }),
+  );
+
+  const turnDeltaMessage = output.messages
+    .slice(beforeTurnMessageCount)
+    .find((message) => message.method === "thread/delta");
+  expect(turnDeltaMessage?.params).toBeDefined();
+  const deltas = (
+    turnDeltaMessage?.params as {
+      deltas: Array<{
+        kind: string;
+        clientRequestId?: string;
+        providerTurnId?: string;
+      }>;
+    }
+  ).deltas;
+  const turnStartedIndex = deltas.findIndex(
+    (delta) => delta.kind === "turn.open",
+  );
+  const inputAcceptedIndex = deltas.findIndex(
+    (delta) => delta.kind === "input.accepted",
+  );
+
+  expect(turnStartedIndex).toBeGreaterThanOrEqual(0);
+  expect(inputAcceptedIndex).toBeGreaterThanOrEqual(0);
+  expect(turnStartedIndex).toBeLessThan(inputAcceptedIndex);
+  expect(deltas[inputAcceptedIndex]).toMatchObject({
+    clientRequestId: "creq_23456789ab",
+    providerTurnId: deltas[turnStartedIndex]?.providerTurnId,
+  });
+});

@@ -2,6 +2,9 @@ import { z } from "zod";
 import {
   activeThinkingSchema,
   callerExecutionInputSourceSchema,
+  computerUseActionSchema,
+  computerUseCapabilitySchema,
+  computerUseRunSchema,
   environmentSchema,
   hostSchema,
   jsonValueSchema,
@@ -98,6 +101,7 @@ export const createThreadRequestSchema = z
     providerId: z.string().min(1).optional(),
     origin: threadCreateOriginSchema,
     originPluginId: z.string().min(1).optional(),
+    originPluginOperationId: z.string().min(1).max(200).optional(),
     visibility: threadVisibilitySchema.optional(),
     title: z.string().min(1).optional(),
     input: z.array(promptInputSchema),
@@ -137,6 +141,16 @@ export const createThreadRequestSchema = z
         path: ["originPluginId"],
       });
     }
+    if (
+      value.origin !== "plugin" &&
+      value.originPluginOperationId !== undefined
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: 'originPluginOperationId requires origin "plugin"',
+        path: ["originPluginOperationId"],
+      });
+    }
     if (value.originKind === null && value.input.length === 0) {
       ctx.addIssue({
         code: "custom",
@@ -170,6 +184,7 @@ export const forkThreadRequestSchema = z
     environment: createThreadEnvironmentArgsSchema.optional(),
     origin: threadCreateOriginSchema.default("sdk"),
     originPluginId: z.string().min(1).optional(),
+    originPluginOperationId: z.string().min(1).max(200).optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -185,6 +200,16 @@ export const forkThreadRequestSchema = z
         code: "custom",
         message: 'originPluginId requires origin "plugin"',
         path: ["originPluginId"],
+      });
+    }
+    if (
+      value.origin !== "plugin" &&
+      value.originPluginOperationId !== undefined
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: 'originPluginOperationId requires origin "plugin"',
+        path: ["originPluginOperationId"],
       });
     }
   });
@@ -259,7 +284,7 @@ export type EditMessageResponse = z.infer<typeof editMessageResponseSchema>;
 
 /**
  * The reason a retry carries when the caller names none. Filled here at the
- * boundary so the queued row, its card and `bb thread queue list` all read the
+ * boundary so the queued row, its card and `tdw thread queue list` all read the
  * same word whether the retry came from a plugin, the CLI or the app.
  */
 export const DEFAULT_TURN_RETRY_REASON = "Retry";
@@ -369,6 +394,144 @@ export type SendQueuedMessageResponse = z.infer<
 
 export const threadListResponseSchema = z.array(threadListEntrySchema);
 export type ThreadListResponse = z.infer<typeof threadListResponseSchema>;
+
+export const threadProjectionsRequestSchema = z
+  .object({
+    threadIds: z.array(z.string().min(1)).min(1).max(200),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (new Set(value.threadIds).size !== value.threadIds.length) {
+      ctx.addIssue({
+        code: "custom",
+        message: "threadIds must not contain duplicates",
+        path: ["threadIds"],
+      });
+    }
+  });
+export type ThreadProjectionsRequest = z.infer<
+  typeof threadProjectionsRequestSchema
+>;
+
+export const threadTurnProjectionsRequestSchema = z
+  .object({
+    items: z
+      .array(
+        z
+          .object({
+            threadId: z.string().min(1),
+            turnId: z.string().min(1),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(200),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const keys = value.items.map(
+      (item) => `${item.threadId}\u0000${item.turnId}`,
+    );
+    if (new Set(keys).size !== keys.length) {
+      ctx.addIssue({
+        code: "custom",
+        message: "items must not contain duplicate Thread/Turn identities",
+        path: ["items"],
+      });
+    }
+  });
+export type ThreadTurnProjectionsRequest = z.infer<
+  typeof threadTurnProjectionsRequestSchema
+>;
+
+export const threadProjectionTokenUsageStateSchema = z.enum([
+  "unavailable",
+  "running",
+  "measured",
+  "not-eligible",
+]);
+export type ThreadProjectionTokenUsageState = z.infer<
+  typeof threadProjectionTokenUsageStateSchema
+>;
+
+export const threadProjectionTokenUsageSchema = z
+  .object({
+    state: threadProjectionTokenUsageStateSchema,
+    completedTurnCount: z.number().int().nonnegative(),
+    cachedInputTokens: z.number().int().nonnegative().nullable(),
+    uncachedInputTokens: z.number().int().nonnegative().nullable(),
+    inputTokens: z.number().int().nonnegative().nullable(),
+    outputTokens: z.number().int().nonnegative().nullable(),
+    totalTokens: z.number().int().nonnegative().nullable(),
+    latestCompletedTurnId: z.string().min(1).nullable(),
+    model: z.string().min(1).nullable(),
+  })
+  .strict();
+export type ThreadProjectionTokenUsage = z.infer<
+  typeof threadProjectionTokenUsageSchema
+>;
+
+export const threadBackendSessionSchema = z.discriminatedUnion("state", [
+  z.object({
+    state: z.literal("established"),
+    value: z.string().min(1),
+  }),
+  z.object({ state: z.literal("not-established") }),
+]);
+export type ThreadBackendSession = z.infer<typeof threadBackendSessionSchema>;
+
+const threadPromptCacheIdentitySchema = z.object({
+  state: z.literal("unavailable"),
+});
+
+export const threadPromptCacheSchema = z
+  .object({
+    group: threadPromptCacheIdentitySchema,
+    key: threadPromptCacheIdentitySchema,
+  })
+  .strict();
+export type ThreadPromptCache = z.infer<typeof threadPromptCacheSchema>;
+
+export const threadActiveTurnSchema = z
+  .object({
+    turnId: z.string().min(1),
+    acceptedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type ThreadActiveTurn = z.infer<typeof threadActiveTurnSchema>;
+
+export const threadProjectionSchema = z
+  .object({
+    thread: threadListEntrySchema,
+    providerThreadId: z.string().min(1).nullable(),
+    backendSession: threadBackendSessionSchema,
+    activeTurn: threadActiveTurnSchema.nullable(),
+    promptCache: threadPromptCacheSchema,
+    tokenUsage: threadProjectionTokenUsageSchema,
+  })
+  .strict();
+export type ThreadProjection = z.infer<typeof threadProjectionSchema>;
+
+export const threadProjectionsResponseSchema = z.array(threadProjectionSchema);
+export type ThreadProjectionsResponse = z.infer<
+  typeof threadProjectionsResponseSchema
+>;
+
+export const threadTurnProjectionSchema = z
+  .object({
+    threadId: z.string().min(1),
+    turnId: z.string().min(1),
+    tokenUsage: threadProjectionTokenUsageSchema,
+  })
+  .strict();
+export type ThreadTurnProjection = z.infer<typeof threadTurnProjectionSchema>;
+
+export const threadTurnProjectionsResponseSchema = z.array(
+  threadTurnProjectionSchema,
+);
+export type ThreadTurnProjectionsResponse = z.infer<
+  typeof threadTurnProjectionsResponseSchema
+>;
 
 export const THREAD_MENTION_RESOLVE_MAX_IDS = 32;
 
@@ -507,7 +670,7 @@ export type RespondPluginInteractionRequest = z.infer<
 /**
  * Filters for the cross-thread queue list — the replacement for the hold
  * list, and cross-thread for the same reason it was: "what is queued right
- * now" is a whole-workspace question (`bb thread queue list` with no thread, a
+ * now" is a whole-workspace question (`tdw thread queue list` with no thread, a
  * limiter plugin's own bookkeeping, a router recovering its rows after a
  * restart) that no single thread's list can answer.
  *
@@ -681,6 +844,26 @@ export type ThreadArchiveAllResponse = z.infer<
   typeof threadArchiveAllResponseSchema
 >;
 
+export const threadPushResponseSchema = z
+  .object({
+    repository: z.string().regex(/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/),
+    branch: z.string().min(1),
+    commitSha: z.string().regex(/^[a-f0-9]{40}$/),
+  })
+  .strict();
+export type ThreadPushResponse = z.infer<typeof threadPushResponseSchema>;
+
+export const threadGitHubActionsAttentionDetailsResponseSchema = z
+  .object({
+    source: z.literal("github-actions"),
+    trust: z.literal("untrusted"),
+    content: z.string().max(64 * 1024),
+  })
+  .strict();
+export type ThreadGitHubActionsAttentionDetailsResponse = z.infer<
+  typeof threadGitHubActionsAttentionDetailsResponseSchema
+>;
+
 export const threadListQuerySchema = z.object({
   projectId: z.string().min(1).optional(),
   parentThreadId: z.string().min(1).optional(),
@@ -691,6 +874,7 @@ export const threadListQuerySchema = z.object({
   hasParent: z.enum(["true", "false"]).optional(),
   originKind: threadOriginKindSchema.optional(),
   originPluginId: z.string().min(1).optional(),
+  originPluginOperationId: z.string().min(1).max(200).optional(),
   includeHidden: z.enum(["true", "false"]).optional(),
   limit: z.string().regex(/^\d+$/).optional(),
   offset: z.string().regex(/^\d+$/).optional(),
@@ -816,9 +1000,28 @@ export const threadTimelineQuerySchema = z
     beforeAnchorId: z.string().min(1),
     summaryOnly: z.enum(["true", "false"]),
     afterSequence: z.string().regex(/^\d+$/),
+    throughSequence: z
+      .string()
+      .regex(/^\d+$/)
+      .refine(
+        (value) =>
+          Number.isSafeInteger(Number(value)) &&
+          Number(value) < Number.MAX_SAFE_INTEGER,
+        "throughSequence must be a non-negative safe integer below Number.MAX_SAFE_INTEGER",
+      ),
   })
   .partial()
   .superRefine((query, context) => {
+    if (
+      query.throughSequence !== undefined &&
+      query.afterSequence !== undefined
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "throughSequence cannot be combined with afterSequence",
+        path: ["afterSequence"],
+      });
+    }
     const hasBeforeAnchorSeq = query.beforeAnchorSeq !== undefined;
     const hasBeforeAnchorId = query.beforeAnchorId !== undefined;
 
@@ -833,6 +1036,47 @@ export const threadTimelineQuerySchema = z
     });
   });
 export type ThreadTimelineQuery = z.infer<typeof threadTimelineQuerySchema>;
+
+/** Cursor-paginated metadata projection for accepted client Turns. */
+export const acceptedTurnProjectionQuerySchema = z
+  .object({
+    afterSequence: z.string().regex(/^\d+$/),
+    limit: z.string().regex(/^\d+$/),
+  })
+  .partial();
+export type AcceptedTurnProjectionQuery = z.infer<
+  typeof acceptedTurnProjectionQuerySchema
+>;
+
+export const acceptedTurnProjectionItemSchema = z
+  .object({
+    acceptedAt: z.number().int().nonnegative(),
+    acceptedSequence: z.number().int().nonnegative(),
+    completedAt: z.number().int().nonnegative().nullable(),
+    completedSequence: z.number().int().nonnegative().nullable(),
+    terminalStatus: z.enum(["completed", "failed", "interrupted"]).nullable(),
+    clientRequestId: z.string().min(1),
+    executionThreadId: z.string().min(1),
+    initiator: z.enum(["user", "agent", "system"]),
+    requestSequence: z.number().int().nonnegative(),
+    senderThreadId: z.string().min(1).nullable(),
+    turnId: z.string().min(1),
+  })
+  .strict();
+export type AcceptedTurnProjectionItem = z.infer<
+  typeof acceptedTurnProjectionItemSchema
+>;
+
+export const acceptedTurnProjectionResponseSchema = z
+  .object({
+    hasMore: z.boolean(),
+    items: z.array(acceptedTurnProjectionItemSchema),
+    nextAfterSequence: z.string().regex(/^\d+$/).nullable(),
+  })
+  .strict();
+export type AcceptedTurnProjectionResponse = z.infer<
+  typeof acceptedTurnProjectionResponseSchema
+>;
 
 export const timelineTurnSummaryDetailsQuerySchema = z.object({
   turnId: z.string().min(1),
@@ -887,6 +1131,43 @@ export type ThreadStoragePathsQuery = z.infer<
   typeof threadStoragePathsQuerySchema
 >;
 
+/**
+ * Single-directory workspace navigation. Omission lists the selected
+ * Thread's workspace root; otherwise `path` is workspace-relative.
+ */
+export const threadWorkspaceDirectoryQuerySchema = z
+  .object({
+    path: z.string().min(1).optional(),
+  })
+  .strict();
+export type ThreadWorkspaceDirectoryQuery = z.infer<
+  typeof threadWorkspaceDirectoryQuerySchema
+>;
+
+export const threadWorkspaceDirectoryEntrySchema = z
+  .object({
+    kind: z.enum(["file", "directory"]),
+    name: z.string().min(1),
+    path: z.string(),
+  })
+  .strict();
+export type ThreadWorkspaceDirectoryEntry = z.infer<
+  typeof threadWorkspaceDirectoryEntrySchema
+>;
+
+export const threadWorkspaceDirectoryResponseSchema = z
+  .object({
+    /** Workspace-relative directory; the root is the empty string. */
+    directory: z.string(),
+    /** Workspace-relative parent, or null at the workspace root. */
+    parent: z.string().nullable(),
+    entries: z.array(threadWorkspaceDirectoryEntrySchema),
+  })
+  .strict();
+export type ThreadWorkspaceDirectoryResponse = z.infer<
+  typeof threadWorkspaceDirectoryResponseSchema
+>;
+
 export const threadStorageContentQuerySchema = z.object({
   path: z.string().min(1),
 });
@@ -931,6 +1212,8 @@ export type TimelineTurnSummaryDetailsResponse = z.infer<
 
 export const threadTimelineResponseSchema = z.object({
   rows: z.array(timelineRowSchema),
+  /** Current lifecycle turn, independent of visible/paginated rows. Absent in older saved snapshots. */
+  activeTurnId: z.string().min(1).nullable().optional(),
   contextBoundarySeq: z.number().int().nonnegative().nullable(),
   activePromptMode: threadTimelineActivePromptModeSchema.nullable(),
   activeThinking: activeThinkingSchema.nullable(),
@@ -946,6 +1229,45 @@ export const threadTimelineResponseSchema = z.object({
 });
 export type ThreadTimelineResponse = z.infer<
   typeof threadTimelineResponseSchema
+>;
+
+export const threadGoalGetResponseSchema = z
+  .object({ goal: threadTimelineGoalSchema.nullable() })
+  .strict();
+export type ThreadGoalGetResponse = z.infer<typeof threadGoalGetResponseSchema>;
+
+export const threadGoalSetRequestSchema = z
+  .object({
+    objective: z.string().trim().min(1).max(4_000),
+    status: z.enum(["active", "paused"]).default("active"),
+  })
+  .strict();
+export type ThreadGoalSetRequest = z.infer<typeof threadGoalSetRequestSchema>;
+
+export const threadGoalEditRequestSchema = threadGoalSetRequestSchema
+  .pick({ objective: true })
+  .extend({ expectedSourceSeq: z.number().int().nonnegative() })
+  .strict();
+export type ThreadGoalEditRequest = z.infer<typeof threadGoalEditRequestSchema>;
+
+export const threadGoalStatusSetRequestSchema = z
+  .object({
+    expectedSourceSeq: z.number().int().nonnegative(),
+    status: z.enum(["active", "paused"]),
+  })
+  .strict();
+export type ThreadGoalStatusSetRequest = z.infer<
+  typeof threadGoalStatusSetRequestSchema
+>;
+
+export const threadGoalMutationResponseSchema = z
+  .object({
+    goal: threadTimelineGoalSchema,
+    changed: z.boolean(),
+  })
+  .strict();
+export type ThreadGoalMutationResponse = z.infer<
+  typeof threadGoalMutationResponseSchema
 >;
 
 export const threadConversationOutlineAttachmentSummarySchema = z
@@ -995,4 +1317,59 @@ export const threadStoragePathListResponseSchema =
   });
 export type ThreadStoragePathListResponse = z.infer<
   typeof threadStoragePathListResponseSchema
+>;
+
+export const threadComputerUseAuditQuerySchema = z
+  .object({
+    limit: z.string().regex(/^\d+$/u).optional(),
+    offset: z.string().regex(/^\d+$/u).optional(),
+  })
+  .strict();
+export type ThreadComputerUseAuditQuery = z.infer<
+  typeof threadComputerUseAuditQuerySchema
+>;
+
+export const threadComputerUseUserActionRequiredSchema = z
+  .object({
+    kind: z.literal("user_action_required"),
+    reason: z.literal("action-approval"),
+    interactionId: z.string().min(1),
+    actionId: z.string().min(1),
+  })
+  .strict();
+export type ThreadComputerUseUserActionRequired = z.infer<
+  typeof threadComputerUseUserActionRequiredSchema
+>;
+
+export const threadComputerUseStatusResponseSchema = z
+  .object({
+    capability: computerUseCapabilitySchema,
+    run: computerUseRunSchema.nullable(),
+    currentAction: computerUseActionSchema.nullable(),
+    userActionRequired: threadComputerUseUserActionRequiredSchema.nullable(),
+  })
+  .strict();
+export type ThreadComputerUseStatusResponse = z.infer<
+  typeof threadComputerUseStatusResponseSchema
+>;
+
+export const threadComputerUseAuditResponseSchema = z
+  .object({
+    actions: z.array(computerUseActionSchema),
+    nextOffset: z.number().int().nonnegative().nullable(),
+  })
+  .strict();
+export type ThreadComputerUseAuditResponse = z.infer<
+  typeof threadComputerUseAuditResponseSchema
+>;
+
+export const threadComputerUseControlResponseSchema = z
+  .object({
+    outcome: z.enum(["paused", "cancelled", "no-active-run"]),
+    run: computerUseRunSchema.nullable(),
+    currentAction: computerUseActionSchema.nullable(),
+  })
+  .strict();
+export type ThreadComputerUseControlResponse = z.infer<
+  typeof threadComputerUseControlResponseSchema
 >;

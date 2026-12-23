@@ -16,3 +16,6 @@
  */
 export * as monaco from "monaco-editor/editor/editor.api.js";
 import "monaco-editor/editor/editor.main.js";
+
+// File previews load this stylesheet before mounting Source or Markdown Preview.
+import "katex/dist/katex.min.css";

@@ -459,6 +459,7 @@ describe("thread.stop race semantics", () => {
       logger: { debug: () => undefined, warn: () => undefined },
       runtimeManager: harness.manager,
       threadStorageRootPath: "/tmp/bb-stop-race-thread-storage",
+      codexSessionStateHome: "/tmp/bb-stop-race-codex-session-state",
     });
     await dispatchCommand(
       threadStartCommand(harness, {

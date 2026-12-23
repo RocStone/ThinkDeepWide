@@ -366,8 +366,8 @@ describe("buildPluginProviderRegistration", () => {
         icon: undefined,
       },
       {
-        id: "acp-grok",
-        logoUrl: "/api/v1/system/providers/acp-grok/logo",
+        id: "grok",
+        logoUrl: "/api/v1/system/providers/grok/logo",
         icon: undefined,
       },
       {

@@ -3,9 +3,7 @@ import { loadViteDevConfig } from "@bb/config/vite-dev";
 import { sharedViteConfig } from "./vite.config.js";
 
 const viteDevConfig = loadViteDevConfig();
-const devWebSocketBrowserHostPortDefine = JSON.stringify(
-  viteDevConfig.serverPort,
-);
+const devWebSocketBrowserHostPortDefine = JSON.stringify(viteDevConfig.appPort);
 
 export default defineConfig({
   ...sharedViteConfig,

@@ -25,6 +25,8 @@ export interface ThreadCreateServiceRequestInput {
   model?: CreateThreadRequest["model"];
   origin: ThreadCreateOrigin | null;
   originPluginId?: CreateThreadRequest["originPluginId"];
+  /** Opaque plugin-owned idempotency/correlation key. */
+  originPluginOperationId?: CreateThreadRequest["originPluginOperationId"];
   originKind?: ThreadOriginKind | null;
   parentThreadId?: string;
   permissionMode?: CreateThreadRequest["permissionMode"];

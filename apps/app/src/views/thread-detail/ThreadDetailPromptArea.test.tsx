@@ -2,6 +2,7 @@
 
 import type {
   PendingInteraction,
+  PromptInput,
   ResolvedThreadExecutionOptions,
   ThreadQueuedMessage,
   ThreadTimelineActivePromptMode,
@@ -19,6 +20,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { TimelineWorkflowWorkRow } from "@bb/server-contract";
+import { getDefaultStore } from "jotai";
 import { createDeferredPromise } from "@bb/test-helpers";
 import {
   makeThreadQueuedMessage as makeThreadQueuedMessageFixture,
@@ -32,6 +34,10 @@ import { BbHttpError } from "@/lib/sdk";
 import type { PluginComposerHost } from "@/components/plugin/plugin-composer-host";
 import { setComposerTextEffect } from "@/lib/composer-text-effects";
 import {
+  addResponseAnnotation,
+  responseAnnotationsAtom,
+} from "@/lib/response-annotations";
+import {
   resetPluginSlotStoreForTest,
   setPluginSlotRegistrations,
 } from "@/lib/plugin-slots";
@@ -40,6 +46,7 @@ import {
   ThreadDetailPromptArea,
   type ThreadDetailSentMessageEdit,
 } from "./ThreadDetailPromptArea";
+import type { SendMessageMutationLike } from "./threadDetailMutationTypes";
 import { makePluginRegistrationSet } from "@/test/fixtures/plugins";
 
 const mocks = vi.hoisted(() => ({
@@ -47,6 +54,7 @@ const mocks = vi.hoisted(() => ({
   clearThreadGoalMutate: vi.fn(),
   createQueuedMessageMutateAsync: vi.fn(),
   defaultExecutionOptions: null as ResolvedThreadExecutionOptions | null,
+  pendingConversationSelectionSurfaceIds: new Set<string>(),
   deleteQueuedMessageMutateAsync: vi.fn(),
   navigate: vi.fn(),
   pluginComposerHost: null as PluginComposerHost | null,
@@ -77,6 +85,12 @@ const mocks = vi.hoisted(() => ({
   useThreadCreationOptions: vi.fn(),
   useThreadPromptHistory: vi.fn(),
   useThreadQueuedMessages: vi.fn(),
+}));
+
+vi.mock("@/lib/plugin-sdk-hooks", () => ({
+  isPluginThreadConversationSelectionPending: (surfaceId: string) =>
+    mocks.pendingConversationSelectionSurfaceIds.has(surfaceId),
+  usePluginThreadConversationSelectionPending: () => false,
 }));
 
 vi.mock("react-router-dom", async (importOriginal) => {
@@ -111,8 +125,10 @@ vi.mock("@/components/promptbox/FollowUpPromptBox", async () => {
         onAttachFiles: (files: File[]) => void | Promise<void>;
       };
       composer: {
+        isFollowUpSubmitting: boolean;
         message: string;
         onChangeMessage: (message: string, mentions: []) => void;
+        onModifierSubmit: () => void;
         onEscape?: () => void;
         onSubmit: () => void;
         submitTitle?: string;
@@ -166,6 +182,9 @@ vi.mock("@/components/promptbox/FollowUpPromptBox", async () => {
         </div>
         <div data-testid="submit-mode">
           {composer?.submitMode.kind}:{composer?.submitMode.reason ?? ""}
+        </div>
+        <div data-testid="composer-submitting">
+          {composer?.isFollowUpSubmitting ? "true" : "false"}
         </div>
         <div data-testid="submit-title">
           {composer?.submitTitle ?? "Submit"}
@@ -255,6 +274,9 @@ vi.mock("@/components/promptbox/FollowUpPromptBox", async () => {
             />
             <button type="button" onClick={composer.onSubmit}>
               Submit composer
+            </button>
+            <button type="button" onClick={composer.onModifierSubmit}>
+              Submit modifier
             </button>
             {composer.onEscape ? (
               <button type="button" onClick={composer.onEscape}>
@@ -432,6 +454,15 @@ vi.mock(
   () => ({
     ThreadPendingInteractionBanner: () => (
       <div data-testid="composer-stack-item">Pending interaction</div>
+    ),
+  }),
+);
+
+vi.mock(
+  "@/components/thread/computer-use/ThreadComputerUseStatusStrip",
+  () => ({
+    ThreadComputerUseStatusStrip: ({ threadId }: { threadId: string }) => (
+      <div data-testid="computer-use-status-strip">{threadId}</div>
     ),
   }),
 );
@@ -686,12 +717,15 @@ function makePluginPendingInteraction(): PendingInteraction {
 interface RenderPromptAreaOptions {
   activePromptMode?: ThreadTimelineActivePromptMode | null;
   activeWorkflows?: TimelineWorkflowWorkRow[];
+  experimentalSelectedConversationNodeId?: string;
   goal?: ThreadTimelineGoal | null;
   modelFallback?: ThreadTimelineModelFallback | null;
+  onHistoricalBranchSend?: (input: PromptInput[]) => Promise<void>;
   pendingInteractions?: readonly PendingInteraction[];
   childPendingInteractions?: readonly ChildThreadPendingAttention[];
   pendingInteractionsInitialLoading?: boolean;
   queuedMessageCount?: number;
+  sendMessage?: SendMessageMutationLike;
   sentMessageEdit?: ThreadDetailSentMessageEdit;
   thread?: ThreadWithRuntime;
 }
@@ -699,12 +733,18 @@ interface RenderPromptAreaOptions {
 function buildPromptAreaElement({
   activePromptMode = null,
   activeWorkflows = [],
+  experimentalSelectedConversationNodeId,
   goal = null,
   modelFallback = null,
+  onHistoricalBranchSend,
   pendingInteractions = [],
   childPendingInteractions = [],
   pendingInteractionsInitialLoading = false,
   queuedMessageCount = 0,
+  sendMessage = {
+    isPending: false,
+    mutateAsync: vi.fn(),
+  },
   sentMessageEdit,
   thread = makeThread(),
 }: RenderPromptAreaOptions = {}) {
@@ -718,12 +758,17 @@ function buildPromptAreaElement({
       childPendingInteractions={childPendingInteractions}
       childThreadsSection={null}
       composerFocusRequestNonce={0}
+      experimentalSelectedConversationNodeId={
+        experimentalSelectedConversationNodeId
+      }
       contextBannerMergeBase={null}
       environmentGoneStatus={null}
       goal={goal}
       modelFallback={modelFallback}
       isEnvironmentActionPending={false}
+      conversationSelectionSurfaceId="pane-1"
       onChangedFileClick={vi.fn()}
+      onHistoricalBranchSend={onHistoricalBranchSend}
       parentThreadSection={null}
       pendingInteractions={pendingInteractions}
       pendingInteractionsInitialLoading={pendingInteractionsInitialLoading}
@@ -733,10 +778,7 @@ function buildPromptAreaElement({
       pullRequest={null}
       pullRequestMergeMethod="squash"
       resolveMentionLink={() => null}
-      sendMessage={{
-        isPending: false,
-        mutateAsync: vi.fn(),
-      }}
+      sendMessage={sendMessage}
       sentMessageEdit={sentMessageEdit}
       steerActiveThreadOnEnter={false}
       thread={thread}
@@ -751,7 +793,9 @@ function renderPromptArea(options: RenderPromptAreaOptions = {}) {
 }
 
 beforeEach(() => {
+  getDefaultStore().set(responseAnnotationsAtom, []);
   mocks.defaultExecutionOptions = null;
+  mocks.pendingConversationSelectionSurfaceIds.clear();
   mocks.pluginComposerHost = null;
   mocks.promptDraft.text = "";
   mocks.promptDraft.getCurrent.mockImplementation(() => ({
@@ -769,6 +813,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  getDefaultStore().set(responseAnnotationsAtom, []);
   document
     .querySelectorAll("[data-sent-message-editor-test-host]")
     .forEach((element) => element.remove());
@@ -777,6 +822,245 @@ afterEach(() => {
 });
 
 describe("ThreadDetailPromptArea", () => {
+  it("renders the Computer Use status projection with the thread composer", () => {
+    renderPromptArea();
+
+    expect(screen.getByTestId("computer-use-status-strip").textContent).toBe(
+      "thr_1",
+    );
+  });
+
+  it("exposes the selected conversation node on the composer host", () => {
+    renderPromptArea({
+      experimentalSelectedConversationNodeId: "node_branch",
+    });
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Capture plugin host" })[0]!,
+    );
+
+    expect(
+      mocks.pluginComposerHost?.experimentalSelectedConversationNodeId,
+    ).toBe("node_branch");
+  });
+
+  it("keeps a stale historical composer from sending while a selection loads", async () => {
+    mocks.promptDraft.text = "GROK_CHILD_B_PARALLEL";
+    mocks.pendingConversationSelectionSurfaceIds.add("pane-1");
+    const onHistoricalBranchSend = vi.fn().mockResolvedValue(undefined);
+    const sendMessage = {
+      isPending: false,
+      mutateAsync: vi.fn().mockResolvedValue({}),
+    } satisfies SendMessageMutationLike;
+
+    renderPromptArea({ onHistoricalBranchSend, sendMessage });
+
+    expect(screen.getByTestId("submit-mode").textContent).toBe("ready:");
+    fireEvent.click(screen.getByRole("button", { name: "Submit composer" }));
+
+    await act(async () => {});
+    expect(onHistoricalBranchSend).not.toHaveBeenCalled();
+    expect(sendMessage.mutateAsync).not.toHaveBeenCalled();
+    expect(mocks.createQueuedMessageMutateAsync).not.toHaveBeenCalled();
+    expect(mocks.promptDraft.clearIfCurrentMatches).not.toHaveBeenCalled();
+    expect(mocks.promptDraft.text).toBe("GROK_CHILD_B_PARALLEL");
+  });
+
+  it("relays a historical send before queueing or ordinary send", async () => {
+    mocks.promptDraft.text = "Create the isolated branch.";
+    mocks.queuedMessages = [makeQueuedMessage()];
+    const onHistoricalBranchSend = vi.fn().mockResolvedValue(undefined);
+    const sendMessage = {
+      isPending: false,
+      mutateAsync: vi.fn().mockResolvedValue({}),
+    } satisfies SendMessageMutationLike;
+
+    renderPromptArea({
+      onHistoricalBranchSend,
+      sendMessage,
+      thread: makeThread({
+        runtime: {
+          displayStatus: "provisioning",
+          hostReconnectGraceExpiresAt: null,
+        },
+        status: "starting",
+      }),
+    });
+
+    expect(screen.getByTestId("submit-mode").textContent).toBe("ready:");
+    fireEvent.click(screen.getByRole("button", { name: "Submit composer" }));
+
+    await waitFor(() =>
+      expect(onHistoricalBranchSend).toHaveBeenCalledWith([
+        {
+          mentions: [],
+          text: "Create the isolated branch.",
+          type: "text",
+        },
+      ]),
+    );
+    expect(mocks.createQueuedMessageMutateAsync).not.toHaveBeenCalled();
+    expect(sendMessage.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("uses the same historical branch path for modifier submit", async () => {
+    mocks.promptDraft.text = "Continue from this historical node.";
+    const onHistoricalBranchSend = vi.fn().mockResolvedValue(undefined);
+    const sendMessage = {
+      isPending: false,
+      mutateAsync: vi.fn().mockResolvedValue({}),
+    } satisfies SendMessageMutationLike;
+
+    renderPromptArea({ onHistoricalBranchSend, sendMessage });
+    fireEvent.click(screen.getByRole("button", { name: "Submit modifier" }));
+
+    await waitFor(() =>
+      expect(onHistoricalBranchSend).toHaveBeenCalledWith([
+        {
+          mentions: [],
+          text: "Continue from this historical node.",
+          type: "text",
+        },
+      ]),
+    );
+    expect(sendMessage.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("prevents synchronous duplicate historical submissions and exposes pending state", async () => {
+    mocks.promptDraft.text = "Submit this branch once.";
+    const deferred = createDeferredPromise<void>();
+    const onHistoricalBranchSend = vi.fn(() => deferred.promise);
+
+    renderPromptArea({ onHistoricalBranchSend });
+    const submit = screen.getByRole("button", { name: "Submit composer" });
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+
+    expect(onHistoricalBranchSend).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("composer-submitting").textContent).toBe("true");
+
+    deferred.resolve();
+    await waitFor(() =>
+      expect(screen.getByTestId("composer-submitting").textContent).toBe(
+        "false",
+      ),
+    );
+  });
+
+  it("restores a failed historical draft only when later input is absent", async () => {
+    mocks.promptDraft.text = "Original historical draft";
+    mocks.promptDraft.clearIfCurrentMatches.mockImplementationOnce(() => {
+      mocks.promptDraft.text = "";
+      return true;
+    });
+    mocks.promptDraft.restoreIfEmpty.mockImplementationOnce(() => {
+      if (mocks.promptDraft.text === "") {
+        mocks.promptDraft.text = "Original historical draft";
+      }
+    });
+    const onHistoricalBranchSend = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("branch failed"));
+
+    renderPromptArea({ onHistoricalBranchSend });
+    fireEvent.click(screen.getByRole("button", { name: "Submit composer" }));
+    mocks.promptDraft.text = "Later input from the user";
+
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith("branch failed"),
+    );
+    expect(mocks.promptDraft.restoreIfEmpty).toHaveBeenCalledWith({
+      attachments: [],
+      mentions: [],
+      text: "Original historical draft",
+    });
+    expect(mocks.promptDraft.text).toBe("Later input from the user");
+  });
+
+  it("clears response annotations only after a successful historical send", async () => {
+    const store = getDefaultStore();
+    store.set(
+      responseAnnotationsAtom,
+      addResponseAnnotation([], {
+        threadId: "thr_1",
+        messageId: "msg_1",
+        quote: { exact: "quoted response", prefix: "", suffix: "" },
+        comment: "follow up",
+      }),
+    );
+    mocks.promptDraft.text = "Use the quoted response.";
+    const onHistoricalBranchSend = vi.fn().mockResolvedValue(undefined);
+
+    renderPromptArea({ onHistoricalBranchSend });
+    fireEvent.click(screen.getByRole("button", { name: "Submit composer" }));
+
+    await waitFor(() => expect(onHistoricalBranchSend).toHaveBeenCalled());
+    expect(onHistoricalBranchSend).toHaveBeenCalledWith([
+      {
+        mentions: [],
+        text: "> quoted response\nfollow up\n\n",
+        type: "text",
+      },
+      {
+        mentions: [],
+        text: "Use the quoted response.",
+        type: "text",
+      },
+    ]);
+    expect(store.get(responseAnnotationsAtom)).toEqual([]);
+  });
+
+  it("rejects historical scheduling without clearing or sending the draft", async () => {
+    mocks.promptDraft.text = "Do not schedule this branch.";
+    const onHistoricalBranchSend = vi.fn().mockResolvedValue(undefined);
+    const sendMessage = {
+      isPending: false,
+      mutateAsync: vi.fn().mockResolvedValue({}),
+    } satisfies SendMessageMutationLike;
+
+    renderPromptArea({ onHistoricalBranchSend, sendMessage });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Capture plugin host" }),
+    );
+    const submitScheduled = mocks.pluginComposerHost?.submit;
+    expect(submitScheduled).toBeDefined();
+
+    await expect(
+      submitScheduled!({ sendAt: Date.now() + 60_000 }),
+    ).rejects.toThrow("Historical branch submissions cannot be scheduled.");
+    expect(mocks.promptDraft.clearIfCurrentMatches).not.toHaveBeenCalled();
+    expect(onHistoricalBranchSend).not.toHaveBeenCalled();
+    expect(sendMessage.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("keeps the ordinary send mutation for a non-historical composer", async () => {
+    mocks.defaultExecutionOptions = {
+      model: "gpt-5",
+      permissionMode: "auto",
+      reasoningLevel: "medium",
+      serviceTier: "default",
+      source: "client/turn/requested",
+    };
+    mocks.promptDraft.text = "Send this normally.";
+    const sendMessage = {
+      isPending: false,
+      mutateAsync: vi.fn().mockResolvedValue({}),
+    } satisfies SendMessageMutationLike;
+
+    renderPromptArea({ sendMessage });
+    fireEvent.click(screen.getByRole("button", { name: "Submit composer" }));
+
+    await waitFor(() =>
+      expect(sendMessage.mutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: "thr_1",
+          input: [{ mentions: [], text: "Send this normally.", type: "text" }],
+          mode: "queue-if-active",
+        }),
+      ),
+    );
+    expect(mocks.createQueuedMessageMutateAsync).not.toHaveBeenCalled();
+  });
+
   it("shows queued work while its message details are loading", () => {
     mocks.queuedMessages = undefined;
 

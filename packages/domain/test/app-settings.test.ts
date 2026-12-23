@@ -8,7 +8,14 @@ import {
 
 describe("managedBranchPrefixSchema", () => {
   it("accepts prefixes that start a valid branch name", () => {
-    for (const prefix of ["bb/", "", "sawyer/wt-", "team/bb/", "wip_"]) {
+    for (const prefix of [
+      "thinkdeepwide/",
+      "bb/",
+      "",
+      "sawyer/wt-",
+      "team/bb/",
+      "wip_",
+    ]) {
       expect(managedBranchPrefixSchema.safeParse(prefix).success).toBe(true);
     }
   });
@@ -32,8 +39,10 @@ describe("managedBranchPrefixSchema", () => {
     }
   });
 
-  it("defaults to the bb namespace", () => {
-    expect(defaultAppSettings.managedBranchPrefix).toBe("bb/");
+  it("defaults to the ThinkDeepWide namespace", () => {
+    expect(defaultAppSettings.managedBranchPrefix).toBe("thinkdeepwide/");
+    expect(defaultAppSettings.computerUseEnabled).toBe(false);
+    expect(defaultAppSettings.steerActiveThreadOnEnter).toBe(false);
     expect(appSettingsSchema.parse(defaultAppSettings)).toEqual(
       defaultAppSettings,
     );

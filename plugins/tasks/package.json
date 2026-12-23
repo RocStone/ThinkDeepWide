@@ -1,7 +1,7 @@
 {
   "name": "bb-plugin-tasks",
   "version": "0.1.2",
-  "description": "Plan and track work in BB, delegate tasks to agents, and keep task context connected to worker threads.",
+  "description": "Plan and track work in ThinkDeepWide, delegate tasks to agents, and keep task context connected to worker threads.",
   "private": true,
   "license": "MIT",
   "homepage": "https://github.com/get-bb/bb#readme",
@@ -27,7 +27,7 @@
   },
   "bb": {
     "name": "Tasks",
-    "description": "Plan and track work in BB, delegate tasks to agents, and keep task context connected to worker threads.",
+    "description": "Plan and track work in ThinkDeepWide, delegate tasks to agents, and keep task context connected to worker threads.",
     "branding": {
       "icon": "ListTodo"
     },
@@ -49,7 +49,7 @@
     "@bb/plugin-build": "workspace:*",
     "@get-bb/plugin-sdk": "workspace:*",
     "@testing-library/react": "^16.3.2",
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.0.0",
     "@types/react": "^19.0.0",
     "jsdom": "^29.0.1",
     "react": "^19.0.0",

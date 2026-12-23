@@ -5,8 +5,8 @@ const SIGNATURE_VERSION = "v0";
 const SIGNATURE_MAX_AGE_SECONDS = 5 * 60;
 
 const CONFIGURE_HINT =
-  "Set botToken, signingSecret, and project with `bb plugin config slack-bot`, " +
-  "then `bb plugin reload slack-bot`.";
+  "Set botToken, signingSecret, and project with `tdw plugin config slack-bot`, " +
+  "then `tdw plugin reload slack-bot`.";
 
 function verifySlackSignature(args: {
   signingSecret: string;

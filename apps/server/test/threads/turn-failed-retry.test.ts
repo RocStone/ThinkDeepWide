@@ -85,6 +85,8 @@ function recordTurnFailedAnnouncements(): string[] {
     emitMessageQueued: () => {},
     emitMessageDispatched: () => {},
     emitTurnFailed: (threadId) => announced.push(threadId),
+    emitExperimentalThreadTurnAccepted: () => {},
+    emitExperimentalThreadTurnCompleted: () => {},
   });
   return announced;
 }

@@ -1,6 +1,7 @@
 import type { AiServiceRegistry } from "../ai/ai-service-registry.js";
 import type { DbConnection } from "@bb/db";
 import type {
+  AppLocale,
   DynamicTool,
   PendingInteraction,
   Thread,
@@ -12,6 +13,8 @@ import type {
 } from "@bb/host-daemon-contract";
 import {
   pluginUpdateCheckEntrySchema,
+  type ForkThreadRequest,
+  type ThreadResponse,
   type InstalledPlugin,
   type PluginApplyUpdateResult,
   type PluginRuntimeStatus,
@@ -93,6 +96,7 @@ export interface PluginServiceDeps {
    * drove this signal itself and no app had registered a listener.
    */
   requestQueueDrain?: () => void;
+  forkThread?: (request: ForkThreadRequest) => Promise<ThreadResponse>;
   /** Per-handler hook decision box; tests shrink it to exercise the timeout path. */
   pluginHookTimeoutMs?: number;
   /** Thread DTO assembly for lifecycle events + plugin-signal broadcast +
@@ -102,6 +106,91 @@ export interface PluginServiceDeps {
     "getDaemonSessionIdForHost" | "notifyPluginSignal" | "notifySystem"
   >;
   logger: ServerLogger;
+  startQuickSummaryJob?: (args: {
+    acceptedSendId: string;
+    nodeId: string;
+    pluginId: string;
+    providerTurnId: string;
+    threadId: string;
+  }) =>
+    | "pending"
+    | "running"
+    | "succeeded"
+    | "failed"
+    | "timed-out"
+    | "skipped"
+    | "cancelled";
+  cancelQuickSummaryJobsForThread?: (args: {
+    pluginId: string;
+    threadId: string;
+  }) => number;
+  cancelPluginHelperJobsForNodes?: (args: {
+    nodeIds: readonly string[];
+    pluginId: string;
+    reason: string;
+  }) => number;
+  getQuickSummaryJob?: (args: {
+    acceptedSendId: string;
+    nodeId: string;
+    pluginId: string;
+  }) => {
+    fallbackSummary: string | null;
+    model: string | null;
+    state:
+      | "pending"
+      | "running"
+      | "succeeded"
+      | "failed"
+      | "timed-out"
+      | "skipped"
+      | "cancelled";
+    summary: string | null;
+    usage: {
+      cachedInputTokens: number | null;
+      inputTokens: number | null;
+      outputTokens: number | null;
+      totalTokens: number | null;
+    };
+  } | null;
+  startFinalEnrichmentJob?: (args: {
+    acceptedSendId: string;
+    completedSequence: number;
+    nodeId: string;
+    pluginId: string;
+    providerTurnId: string;
+    threadId: string;
+  }) =>
+    | "pending"
+    | "running"
+    | "succeeded"
+    | "failed"
+    | "timed-out"
+    | "skipped"
+    | "cancelled";
+  getFinalEnrichmentJob?: (args: {
+    acceptedSendId: string;
+    nodeId: string;
+    pluginId: string;
+  }) => {
+    detail: string | null;
+    labelCandidates: string[];
+    model: string | null;
+    state:
+      | "pending"
+      | "running"
+      | "succeeded"
+      | "failed"
+      | "timed-out"
+      | "skipped"
+      | "cancelled";
+    summary: string | null;
+    usage: {
+      cachedInputTokens: number | null;
+      inputTokens: number | null;
+      outputTokens: number | null;
+      totalTokens: number | null;
+    };
+  } | null;
   telemetry: TelemetryService;
   pendingInteractions?: Pick<
     import("../interactions/pending-interactions.js").PendingInteractionLifecycle,
@@ -184,6 +273,7 @@ export interface PluginMentionProviderContribution {
   pluginId: string;
   id: string;
   label: string;
+  experimentalLabelByLocale?: Readonly<Partial<Record<AppLocale, string>>>;
   triggers: readonly PluginMentionTrigger[];
 }
 
@@ -198,6 +288,7 @@ export interface PluginMentionSearchGroup {
   pluginId: string;
   providerId: string;
   label: string;
+  experimentalLabelByLocale?: Readonly<Partial<Record<AppLocale, string>>>;
   items: PluginMentionSearchItem[];
 }
 
@@ -226,6 +317,24 @@ export interface PluginThreadEventEmitter {
    * and only when a plugin is listening.
    */
   emitTurnFailed(threadId: string): void;
+  emitExperimentalThreadTurnAccepted(args: {
+    thread: Thread;
+    acceptedSequence: number;
+    acceptedAt: number;
+    requestSequence: number;
+    clientRequestId: string;
+    providerTurnId: string;
+    providerExecutionThreadId: string;
+    initiator: "user" | "agent" | "system";
+    senderThreadId: string | null;
+  }): void;
+  emitExperimentalThreadTurnCompleted(args: {
+    thread: Thread;
+    turnId: string;
+    completedAt: number;
+    completedSequence: number;
+    status: "completed" | "failed" | "interrupted";
+  }): void;
 }
 
 export type PluginWireLookup<T> =

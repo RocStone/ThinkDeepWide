@@ -201,6 +201,17 @@ function createFakeWorkspace(
       commitSha: "commit-1",
       commitSubject: "commit",
     })),
+    push: vi.fn(async () => ({
+      repository: "acme/bb",
+      branch: "main",
+      commitSha: "abcdefabcdefabcdefabcdefabcdefabcdefabcd",
+    })),
+    squashMergeInto: vi.fn(async () => ({
+      merged: true,
+      commitSha: "commit-1",
+      commitSubject: "squash",
+      targetBranch: "main",
+    })),
     reset: vi.fn(async () => undefined),
     setLocalStateFingerprint(value: GetLocalStateFingerprintResult) {
       localStateFingerprint = value;
@@ -240,6 +251,11 @@ function createFakeRuntime() {
   const pendingTurnStartThreadIds = new Set<string>();
   return {
     ensureProvider: vi.fn(async (_args: EnsureProviderArgs) => undefined),
+    providerMcpList: vi.fn(async () => ({ supported: false as const })),
+    providerMcpLogin: vi.fn(async () => ({ supported: false as const })),
+    providerMcpCancel: vi.fn(async () => ({ supported: false as const })),
+    providerMcpWait: vi.fn(async () => ({ supported: false as const })),
+    providerMcpReload: vi.fn(async () => ({ supported: false as const })),
     startThread: vi.fn(async (_args: StartThreadArgs) => ({
       providerThreadId: "provider-1",
     })),
@@ -258,8 +274,22 @@ function createFakeRuntime() {
       providerCheckpointId: null,
     })),
     clearThreadGoal: vi.fn(async () => ({ cleared: true })),
+    setThreadGoal: vi.fn(async () => ({
+      goal: {
+        threadId: "provider-1",
+        objective: "goal",
+        status: "active" as const,
+        tokenBudget: null,
+        tokensUsed: 0,
+        timeUsedSeconds: 0,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      confirmed: true,
+    })),
     renameThread: vi.fn(async (_args: RenameThreadArgs) => undefined),
     archiveThread: vi.fn(async () => undefined),
+    deleteThread: vi.fn(async () => undefined),
     unarchiveThread: vi.fn(async () => undefined),
     listModels: vi.fn(async (_args: ListModelsArgs) => ({
       models: [],
@@ -1307,6 +1337,131 @@ describe("RuntimeManager", () => {
         shellEnv: {
           PATH: "/tmp/bb-bin:/home/me/.local/bin:/usr/bin",
           BB_SERVER_URL: "http://127.0.0.1:3334",
+          OPENAI_API_KEY: "test-openai-key",
+        },
+      }),
+    );
+  });
+
+  it("passes isolated Codex storage roots only to the provider process env", async () => {
+    const createRuntime = vi.fn(() => createFakeRuntime());
+    const manager = new RuntimeManager({
+      createRuntime,
+      provisionWorkspace: createProvisionWorkspaceMock("/tmp/env-1"),
+      shellEnv: {
+        PATH: "/tmp/bb-bin:/usr/bin",
+        CODEX_SESSION_STATE_HOME: "/tmp/bbe/codex-session-state",
+        CODEX_SQLITE_HOME: "/tmp/bbe/codex-sqlite",
+        OPENAI_API_KEY: "must-not-be-copied-to-provider-env",
+      },
+    });
+
+    await manager.ensureEnvironment({
+      environmentId: "env-1",
+      workspacePath: "/tmp/env-1",
+    });
+
+    expect(createRuntime).toHaveBeenCalledWith(
+      expect.objectContaining({
+        env: {
+          PATH: "/tmp/bb-bin:/usr/bin",
+          CODEX_SESSION_STATE_HOME: "/tmp/bbe/codex-session-state",
+          CODEX_SQLITE_HOME: "/tmp/bbe/codex-sqlite",
+        },
+      }),
+    );
+  });
+
+  it("passes the modified Grok CLI path and Codex App Server launch to the provider process env", async () => {
+    const createRuntime = vi.fn(() => createFakeRuntime());
+    const manager = new RuntimeManager({
+      createRuntime,
+      provisionWorkspace: createProvisionWorkspaceMock("/tmp/env-1"),
+      shellEnv: {
+        PATH: "/tmp/bb-bin:/usr/bin",
+        BB_GROK_CLI_PATH: "/opt/bbe/xai-grok-pager",
+        BB_CODEX_BRIDGE_APP_SERVER_COMMAND: "/opt/roc-engine/codex-app-server",
+        BB_CODEX_BRIDGE_APP_SERVER_ARGS: JSON.stringify(["--listen"]),
+        BB_SERVER_URL: "http://127.0.0.1:3334",
+        OPENAI_API_KEY: "must-not-be-copied-to-provider-env",
+      },
+    });
+
+    await manager.ensureEnvironment({
+      environmentId: "env-1",
+      workspacePath: "/tmp/env-1",
+    });
+
+    expect(createRuntime).toHaveBeenCalledWith(
+      expect.objectContaining({
+        env: {
+          PATH: "/tmp/bb-bin:/usr/bin",
+          BB_GROK_CLI_PATH: "/opt/bbe/xai-grok-pager",
+          BB_CODEX_BRIDGE_APP_SERVER_COMMAND:
+            "/opt/roc-engine/codex-app-server",
+          BB_CODEX_BRIDGE_APP_SERVER_ARGS: JSON.stringify(["--listen"]),
+        },
+      }),
+    );
+  });
+
+  it("passes isolated Grok storage roots only to the provider process env", async () => {
+    const createRuntime = vi.fn(() => createFakeRuntime());
+    const manager = new RuntimeManager({
+      createRuntime,
+      provisionWorkspace: createProvisionWorkspaceMock("/tmp/env-1"),
+      shellEnv: {
+        PATH: "/tmp/bb-bin:/usr/bin",
+        GROK_SESSION_STATE_HOME: "/tmp/bbe/grok-session-state",
+        OPENAI_API_KEY: "must-not-be-copied-to-provider-env",
+      },
+    });
+
+    await manager.ensureEnvironment({
+      environmentId: "env-1",
+      workspacePath: "/tmp/env-1",
+    });
+
+    expect(createRuntime).toHaveBeenCalledWith(
+      expect.objectContaining({
+        env: {
+          PATH: "/tmp/bb-bin:/usr/bin",
+          GROK_SESSION_STATE_HOME: "/tmp/bbe/grok-session-state",
+        },
+      }),
+    );
+  });
+
+  it("merges managed shell env into future runtime creation", async () => {
+    const provisionWorkspace = createProvisionWorkspaceMock("/tmp/env-1");
+    const createRuntime = vi.fn(() => createFakeRuntime());
+    const manager = new RuntimeManager({
+      provisionWorkspace,
+      createRuntime,
+      shellEnv: {
+        PATH: "/tmp/bb-bin:/usr/bin",
+      },
+    });
+
+    await manager.ensureEnvironment({
+      environmentId: "env-1",
+      workspacePath: "/tmp/env-1",
+    });
+
+    await manager.replaceBaseShellEnv({
+      GITHUB_TOKEN: "test-github-token",
+      OPENAI_API_KEY: "test-openai-key",
+    });
+    await manager.ensureEnvironment({
+      environmentId: "env-2",
+      workspacePath: "/tmp/env-2",
+    });
+
+    expect(createRuntime).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        shellEnv: {
+          GITHUB_TOKEN: "test-github-token",
           OPENAI_API_KEY: "test-openai-key",
         },
       }),

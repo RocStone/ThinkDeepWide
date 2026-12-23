@@ -1031,7 +1031,9 @@ describe("workspace provisioning", () => {
         'echo "released external resource"',
       ].join("\n"),
     );
-    const parentDir = await makeTempDir("bb-remove-teardown-parent-");
+    const parentDir = await fs.realpath(
+      await makeTempDir("bb-remove-teardown-parent-"),
+    );
     const targetPath = path.join(parentDir, "feature");
     await createWorktree({
       sourcePath: sourceRepo,

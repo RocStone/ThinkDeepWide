@@ -15,7 +15,7 @@ Set an optional iframe viewport height in pixels with `height`:
 
 The default is 224px; accepted values are whole numbers from 120 through 1200.
 
-bb replaces that leaf with this plugin's React component, which:
+tdw replaces that leaf with this plugin's React component, which:
 
 1. Validates the untrusted `file` attribute.
 2. Calls the plugin RPC `prepareHtmlPreview` with the message `threadId` and
@@ -25,7 +25,7 @@ bb replaces that leaf with this plugin's React component, which:
 4. Points a sandboxed iframe at bb's path-shaped worktree preview route. This
    matches the sidebar HTML preview: relative sibling assets work, scripts are
    enabled, and normal web loading is allowed. The iframe keeps an opaque
-   origin (no `allow-same-origin`) so scripts cannot access the bb page, its
+   origin (no `allow-same-origin`) so scripts cannot access the ThinkDeepWide page, its
    cookies, or storage. Remote scripts, styles, images, fonts, media, fetches,
    and WebSockets work subject to ordinary browser CORS, mixed-content, and
    remote-server policies.
@@ -40,7 +40,7 @@ Absolute paths, traversal, non-html extensions, missing files, non-UTF-8
 content, and files over 5 MiB are rejected. The iframe then uses bb's existing
 confined worktree preview route to serve the document and relative assets.
 
-It ships with bb and is reconciled through the builtin plugin lifecycle. Ship
+It ships with tdw and is reconciled through the builtin plugin lifecycle. Ship
 a workspace HTML file, then ask the agent to visualize it with the directive
 (see the bundled `inline-vis` skill).
 

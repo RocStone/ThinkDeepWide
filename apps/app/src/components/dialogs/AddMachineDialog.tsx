@@ -178,7 +178,7 @@ function UnreachableServerNotice({
           )}
         </Button>
         <a
-          href="https://github.com/get-bb/bb/blob/main/docs/multiple-devices.md"
+          href="https://github.com/RocStone/ThinkDeepWide/blob/main/docs/guides/multiple-devices.md"
           target="_blank"
           rel="noreferrer"
           className="text-xs text-subtle-foreground underline underline-offset-2"
@@ -275,7 +275,7 @@ function AddMachineDialogContent({
         <DialogDescription>
           {unreachable !== null
             ? "Pair a machine to run projects and threads on it."
-            : "Run this command on the machine you want to add. It installs bb and keeps the machine connected to this server."}
+            : "Run this command on the machine you want to add. It installs ThinkDeepWide and keeps the machine connected to this server."}
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-3">

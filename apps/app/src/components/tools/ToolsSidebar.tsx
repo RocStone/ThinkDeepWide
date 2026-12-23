@@ -14,12 +14,14 @@ import {
 
 export function ToolsSidebar({
   appRoutePath,
+  appRouteState,
   isResizing,
   mobileHosted,
   onResizeMouseDown,
   showTopReserve,
 }: {
   appRoutePath: string;
+  appRouteState?: unknown;
   isResizing: boolean;
   mobileHosted?: boolean;
   onResizeMouseDown: (event: ReactMouseEvent<HTMLDivElement>) => void;
@@ -32,6 +34,7 @@ export function ToolsSidebar({
     <SectionSidebar
       backLabel="Back to app"
       backTo={appRoutePath}
+      backState={appRouteState}
       isResizing={isResizing}
       mobileHosted={mobileHosted}
       onResizeMouseDown={onResizeMouseDown}

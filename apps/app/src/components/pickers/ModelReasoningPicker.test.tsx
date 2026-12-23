@@ -25,6 +25,7 @@ import {
   buildModelNavRows,
   ModelReasoningPicker,
 } from "./ModelReasoningPicker";
+import { getProviderIconInfo } from "@/lib/provider-icon";
 import type { PickerOption } from "./OptionPicker";
 import type { ProviderPickerOption } from "./model-brand-prefix";
 import type { ModelPickerOption } from "./model-picker-option";
@@ -273,6 +274,28 @@ describe("ModelReasoningPicker", () => {
     expect(screen.getByTestId("provider-mask-icon").classList).toContain(
       "size-4",
     );
+  });
+
+  it("keeps the Codex mark before the Luna model when its logo is unavailable", () => {
+    const codexIcon = getProviderIconInfo("codex", {
+      logoUrl: null,
+      displayName: "Codex",
+    })?.icon;
+    renderPicker({
+      pickerProviderOptions: [
+        { value: "codex", label: "Codex", icon: codexIcon },
+      ],
+      modelOptions: [
+        { value: "gpt-5.6-luna", label: "5.6-luna" },
+      ],
+    });
+
+    const trigger = screen.getByRole("button", {
+      name: "Provider, model and reasoning",
+    });
+    const codexMark = trigger.querySelector('svg[fill="currentColor"]');
+    expect(codexMark).not.toBeNull();
+    expect(codexMark?.querySelector("path")).not.toBeNull();
   });
 
   it("keeps a failed provider tab visible with its provider-plugin error", () => {
@@ -579,9 +602,9 @@ describe("ModelReasoningPicker", () => {
   });
 
   it("keeps duplicate Pi models distinct by their nested provider", () => {
-    const apiModel = "openai/gpt-5.3-codex-spark";
-    const subscriptionModel = "openai-codex/gpt-5.3-codex-spark";
-    const modelLabel = "GPT-5.3 Codex Spark";
+    const apiModel = "openai/gpt-5.6-luna";
+    const subscriptionModel = "openai-codex/gpt-5.6-luna";
+    const modelLabel = "GPT-5.6 Luna";
     const { onModelChange } = renderPicker({
       modelOptions: [
         { value: apiModel, label: modelLabel, routeProviderId: "openai" },

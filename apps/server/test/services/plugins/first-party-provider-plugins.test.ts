@@ -10,7 +10,7 @@ const FIRST_PARTY_PROVIDER_DECLARATIONS = [
     builtinName: "provider-codex",
     pluginId: "provider-codex",
     providerId: "codex",
-    displayName: "Codex",
+    displayName: "Modified Codex",
     supportsThreadArchive: true,
     supportsThreadRename: true,
     fork: "checkpoint",
@@ -87,13 +87,13 @@ const FIRST_PARTY_PROVIDER_DECLARATIONS = [
   {
     builtinName: "provider-acp",
     pluginId: "provider-acp",
-    providerId: "acp-grok",
-    displayName: "Grok Build",
+    providerId: "grok",
+    displayName: "Modified Grok",
     supportsThreadArchive: false,
     supportsThreadRename: false,
-    fork: "none",
+    fork: "checkpoint",
     supportsManualCompaction: false,
-    supportsUsage: false,
+    supportsUsage: true,
     visibility: "installed",
     hasLogo: true,
   },
@@ -254,7 +254,7 @@ describe("first-party provider plugins", () => {
 
         expect(clientFields("codex")).toStrictEqual({
           id: "codex",
-          displayName: "Codex",
+          displayName: "Modified Codex",
           logoUrl: expectedLogoUrl(harness.deps.providerRegistry, "codex"),
           available: true,
           maintenance: { health: true, usage: true, installation: true },
@@ -372,7 +372,7 @@ describe("first-party provider plugins", () => {
           "acp-cursor",
           "acp-opencode",
           "acp-omp",
-          "acp-grok",
+          "grok",
           "acp-hermes-agent",
         ]);
         const infos = await listSystemProviderInfos(harness.deps, {});

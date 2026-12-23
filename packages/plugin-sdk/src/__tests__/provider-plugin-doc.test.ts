@@ -26,7 +26,7 @@ import * as providerBridgeSdk from "../provider-bridge.js";
 import * as providerBridgeTestingSdk from "../provider-bridge-testing.js";
 
 const DOC_URL = new URL(
-  "../../../../docs/provider-plugin-api.md",
+  "../../../../docs/reference/provider-plugin-api.md",
   import.meta.url,
 );
 
@@ -83,6 +83,7 @@ const HANDSHAKE_FIELDS = {
   threadArchive: "threadArchive",
   threadRename: "threadRename",
   threadGoalClear: "threadGoalClear",
+  threadGoalSet: "threadGoalSet",
   fork: "fork",
   approvalEnforcedBy: "approvalEnforcedBy",
   steerMode: "steerMode",
@@ -247,7 +248,7 @@ function expectLandedPresent(
   ).toEqual([]);
 }
 
-describe("guardrail G10: docs/provider-plugin-api.md matches the contract", () => {
+describe("guardrail G10: docs/reference/provider-plugin-api.md matches the contract", () => {
   it("has exactly the code blocks this test maps, in order", async () => {
     const blocks = extractTsBlocks(await readFile(DOC_URL, "utf8"));
     const headings = blocks.map((block) => block.split("\n")[0]?.trim());
@@ -260,7 +261,7 @@ describe("guardrail G10: docs/provider-plugin-api.md matches the contract", () =
       "{ childRef: string, label: string, status: ItemStatus,",
       "presentation: {",
       "TimelineRow { kind: string, payload, presentation }",
-      "app.slots.experimental_timelineRenderer({ kind, component })",
+      "app.slots.experimental_timelineRenderer({ kind, component });",
     ]);
   });
 

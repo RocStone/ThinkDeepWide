@@ -30,6 +30,32 @@ describe("MarkdownPreview lazy KaTeX", () => {
     expect(container.textContent).toContain("$5");
   });
 
+  it("renders paired display TeX brackets instead of escaped square brackets", async () => {
+    const { container } = render(
+      <MarkdownPreview
+        content={"The loss is\n\n\\[\n\\mathcal L=\\ell(G_\\theta(h_X),y)\n\\]\n"}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(container.querySelector(".katex")).not.toBeNull(),
+    );
+    expect(container.textContent ?? "").not.toMatch(
+      /\[\s*\\mathcal L=\\ell/u,
+    );
+  });
+
+  it("loads the KaTeX chunk for TeX parenthesis math without $$", async () => {
+    const { container } = render(
+      <MarkdownPreview content={"The term is \\(x^2\\)."} />,
+    );
+
+    await waitFor(() =>
+      expect(container.querySelector(".katex")).not.toBeNull(),
+    );
+    expect(katexChunkLoads.count).toBe(1);
+  });
+
   it("loads the chunk once and re-renders every mounted preview with KaTeX", async () => {
     const first = render(<MarkdownPreview content={"One: $$a^2$$"} />);
     const second = render(<MarkdownPreview content={"Two: $$b^2$$"} />);

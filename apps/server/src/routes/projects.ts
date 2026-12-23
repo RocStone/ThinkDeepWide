@@ -4,7 +4,7 @@ import {
   findOrCreateProjectByLocalPathSource,
   getPersonalProject,
   getProjectExecutionDefaults,
-  getPublicProjectByLocalPathSource,
+  getPublicProjectLocalPathBinding,
   createProjectSource,
   deleteProjectSource,
   getProjectSourceByHost,
@@ -48,7 +48,6 @@ import {
   requirePublicStandardProject,
 } from "../services/lib/entity-lookup.js";
 import { PROMPT_HISTORY_ENTRY_LIMIT } from "@bb/domain";
-import { resolveCreateThreadExecutionDefaults } from "../services/threads/thread-default-policy.js";
 import { toThreadListEntryResponses } from "../services/threads/thread-runtime-display.js";
 import { callHostRetryableOnlineRpc } from "../services/hosts/online-rpc.js";
 import { runLiveHostCommand } from "../services/hosts/live-command.js";
@@ -244,12 +243,7 @@ function buildProjectsWithThreadsResponseFromRows(
   return projects.map((project) => ({
     ...project,
     threads: threadsByProjectId.get(project.id) ?? [],
-    defaultExecutionOptions: resolveCreateThreadExecutionDefaults(
-      deps.providerRegistry,
-      {
-        storedDefaults: defaultsByProjectId.get(project.id) ?? null,
-      },
-    ).executionDefaults,
+    defaultExecutionOptions: defaultsByProjectId.get(project.id) ?? null,
   }));
 }
 
@@ -364,12 +358,15 @@ export function registerProjectRoutes(app: Hono, deps: AppDeps): void {
       requireNonDestroyedHostWithStatus(deps, source.hostId);
       assertUsableHostId(deps, { hostId: source.hostId });
     }
-    const existingProject = getPublicProjectByLocalPathSource(deps.db, source);
-    if (existingProject) {
+    const existingBinding = getPublicProjectLocalPathBinding(deps.db, source);
+    if (existingBinding?.source.isDefault) {
       return context.json(
-        buildProjectResponses(deps, existingProject.id)[0],
+        buildProjectResponses(deps, existingBinding.project.id)[0],
         201,
       );
+    }
+    if (existingBinding) {
+      deleteProjectSource(deps.db, deps.hub, existingBinding.source.id);
     }
     const gitRemoteUrl = await inspectProjectGitRemoteBestEffort(deps, source);
     const { project } = findOrCreateProjectByLocalPathSource(
@@ -399,11 +396,7 @@ export function registerProjectRoutes(app: Hono, deps: AppDeps): void {
     const projectId = context.req.param("id");
     requirePublicProject(deps.db, projectId);
     const storedDefaults = getProjectExecutionDefaults(deps.db, { projectId });
-    return context.json(
-      resolveCreateThreadExecutionDefaults(deps.providerRegistry, {
-        storedDefaults,
-      }).executionDefaults,
-    );
+    return context.json(storedDefaults);
   });
 
   get(routes.promptHistory, (context, query) => {

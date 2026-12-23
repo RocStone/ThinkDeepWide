@@ -14,7 +14,10 @@ import type { HostDaemonOnlineRpcCommand } from "@bb/host-daemon-contract";
 import type { WatchPathRootArgs } from "@bb/host-watcher";
 import { sanitizeInheritedChildProcessEnv } from "@bb/process-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PluginHostManager } from "./plugin-host-manager.js";
+import {
+  hostPluginWorkerEnv,
+  PluginHostManager,
+} from "./plugin-host-manager.js";
 
 type PluginCall = Extract<
   HostDaemonOnlineRpcCommand,
@@ -40,6 +43,7 @@ export default {
     watch: { input: anySchema, output: anySchema },
     retain: { input: anySchema, output: anySchema },
     hangDispose: { input: anySchema, output: anySchema },
+    enginePaths: { input: anySchema, output: anySchema },
   },
   experimental_signals: { changed: { payload: anySchema } },
   handlers: {
@@ -87,6 +91,14 @@ export default {
     hangDispose() {
       hangOnDispose = true;
       return { enabled: true };
+    },
+    enginePaths() {
+      return {
+        codexAppServerPath: process.env.BB_CODEX_APP_SERVER_PATH ?? null,
+        codexCliPath: process.env.BB_CODEX_CLI_PATH ?? null,
+        grokCliPath: process.env.BB_GROK_CLI_PATH ?? null,
+        machineCredential: process.env.BB_CONNECT_MACHINE_CREDENTIAL ?? null,
+      };
     },
   },
   async dispose() {
@@ -166,6 +178,39 @@ describe("PluginHostManager", () => {
       Reflect.get(Object(second.output), "pid"),
     );
     expect(fetchArtifact).toHaveBeenCalledOnce();
+  });
+
+  it("passes configured Codex paths to the plugin worker without forwarding daemon secrets", async () => {
+    const manager = await createManager({
+      codexAppServerPath: " /opt/trusted/codex-app-server ",
+      codexCliPath: " /opt/trusted/codex ",
+      shellEnv: () => ({
+        BB_CODEX_APP_SERVER_PATH: "/untrusted/from-shell/codex-app-server",
+        BB_CODEX_CLI_PATH: "/untrusted/from-shell/codex",
+        BB_GROK_CLI_PATH: "/opt/trusted/grok",
+        PATH: "/usr/bin",
+      }),
+    });
+    const previousCredential = process.env.BB_CONNECT_MACHINE_CREDENTIAL;
+    process.env.BB_CONNECT_MACHINE_CREDENTIAL = "daemon-secret";
+    try {
+      await expect(
+        manager.call(callCommand({ method: "enginePaths" })),
+      ).resolves.toEqual({
+        output: {
+          codexAppServerPath: "/opt/trusted/codex-app-server",
+          codexCliPath: "/opt/trusted/codex",
+          grokCliPath: "/opt/trusted/grok",
+          machineCredential: null,
+        },
+      });
+    } finally {
+      if (previousCredential === undefined) {
+        delete process.env.BB_CONNECT_MACHINE_CREDENTIAL;
+      } else {
+        process.env.BB_CONNECT_MACHINE_CREDENTIAL = previousCredential;
+      }
+    }
   });
 
   it("migrates a verified legacy host.js cache entry without downloading", async () => {
@@ -645,6 +690,32 @@ describe("host plugin worker env", () => {
       HOME: "/Users/test",
       PATH: "/Users/test/bin:/usr/bin",
       GH_TOKEN: "user-token",
+    });
+  });
+
+  it("re-injects only trusted host-local engine paths after sanitizing BB variables", () => {
+    expect(
+      hostPluginWorkerEnv({
+        env: {
+          HOME: "/Users/test",
+          PATH: "/usr/bin",
+          BB_CONNECT_MACHINE_CREDENTIAL: "daemon-secret",
+          BB_GROK_CLI_PATH: "/opt/from-daemon-process/xai-grok-pager",
+          BB_CODEX_APP_SERVER_PATH: "/untrusted/app-server",
+          BB_CODEX_SESSION_STATE_HOME: "/product/sessions",
+          BB_CODEX_SQLITE_HOME: "/product/sqlite",
+        },
+        shellPath: "/Users/test/bin:/usr/bin",
+        grokCliPath: "/opt/bbe/xai-grok-pager",
+        codexCliPath: "/opt/codex",
+        codexAppServerPath: "/opt/bbe/codex-app-server",
+      }),
+    ).toEqual({
+      HOME: "/Users/test",
+      PATH: "/Users/test/bin:/usr/bin",
+      BB_GROK_CLI_PATH: "/opt/bbe/xai-grok-pager",
+      BB_CODEX_CLI_PATH: "/opt/codex",
+      BB_CODEX_APP_SERVER_PATH: "/opt/bbe/codex-app-server",
     });
   });
 });

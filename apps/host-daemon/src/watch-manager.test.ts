@@ -77,6 +77,17 @@ function createFakeWorkspace(path: string, isGitRepo = true) {
       commitSha: "commit-1",
       commitSubject: "commit",
     })),
+    push: vi.fn(async () => ({
+      repository: "acme/bb",
+      branch: "main",
+      commitSha: "abcdefabcdefabcdefabcdefabcdefabcdefabcd",
+    })),
+    squashMergeInto: vi.fn(async () => ({
+      merged: true,
+      commitSha: "commit-1",
+      commitSubject: "squash",
+      targetBranch: "main",
+    })),
     reset: vi.fn(async () => undefined),
     setLocalStateFingerprint(value: GetLocalStateFingerprintResult) {
       localStateFingerprint = value;

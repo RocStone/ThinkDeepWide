@@ -53,4 +53,21 @@ describe("formatRelativeTime", () => {
       }),
     );
   });
+
+  it("renders relative time in Simplified Chinese", () => {
+    expect(
+      formatRelativeTime({
+        timestamp: NOW - 2 * MINUTE,
+        now: NOW,
+        locale: "zh-Hans",
+      }),
+    ).toBe("2 分钟前");
+    expect(
+      formatRelativeTime({
+        timestamp: NOW - 25 * HOUR,
+        now: NOW,
+        locale: "zh-Hans",
+      }),
+    ).toBe("昨天");
+  });
 });

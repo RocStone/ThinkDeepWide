@@ -4,7 +4,11 @@ import {
   type ServerResponse,
 } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { probeBbServer, type ServerProbeFetch } from "../src/server-probe.js";
+import {
+  probeBbServer,
+  waitForCompatibleServer,
+  type ServerProbeFetch,
+} from "../src/server-probe.js";
 
 interface TestServer {
   close(): Promise<void>;
@@ -65,6 +69,70 @@ afterEach(async () => {
 });
 
 describe("probeBbServer", () => {
+  it.each(["/health", "/api/v1/system/config"])(
+    "keeps a timed-out %s distinct from an absent server",
+    async (endpoint) => {
+      const fetchImpl: ServerProbeFetch = async (url, init) => {
+        if (new URL(url).pathname !== endpoint)
+          return Response.json({ ok: true });
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => reject(init.signal?.reason),
+            { once: true },
+          );
+        });
+      };
+      await expect(
+        probeBbServer({
+          fetchImpl,
+          serverUrl: "http://127.0.0.1:38886",
+          timeoutMs: 10,
+        }),
+      ).resolves.toMatchObject({ kind: "unresponsive" });
+    },
+  );
+
+  it("waits for a busy server to become compatible", async () => {
+    let healthRequests = 0;
+    const testServer = await startTestServer({
+      handler(request, response) {
+        if (request.url === "/health") {
+          if (++healthRequests <= 2) return;
+          writeJson(response, 200, JSON.stringify({ ok: true }));
+          return;
+        }
+        writeJson(
+          response,
+          200,
+          JSON.stringify({
+            hostDaemonPort: 38887,
+            voiceTranscriptionEnabled: false,
+          }),
+        );
+      },
+    });
+    await expect(
+      waitForCompatibleServer({
+        serverUrl: testServer.url,
+        intervalMs: 20,
+        timeoutMs: 2_000,
+      }),
+    ).resolves.toMatchObject({ kind: "compatible" });
+    expect(healthRequests).toBeGreaterThanOrEqual(3);
+  });
+
+  it("does not report a persistently busy server as absent", async () => {
+    const testServer = await startTestServer({ handler() {} });
+    await expect(
+      waitForCompatibleServer({
+        serverUrl: testServer.url,
+        intervalMs: 20,
+        timeoutMs: 80,
+      }),
+    ).resolves.toMatchObject({ kind: "unresponsive" });
+  });
+
   it("uses the provided authenticated fetch implementation", async () => {
     const fetchImpl = vi
       .fn<ServerProbeFetch>()

@@ -3,17 +3,18 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Run bb threads with Codex.",
+  "description": "Run ThinkDeepWide threads with Codex.",
   "engines": {
     "bb": ">=0.0"
   },
   "bb": {
     "name": "Codex provider",
-    "description": "Run bb threads with Codex.",
+    "description": "Run ThinkDeepWide threads with Codex.",
     "branding": {
       "icon": "./icons/codex.svg"
     },
     "server": "./server.ts",
+    "app": "./app.tsx",
     "host": "./src/host.ts"
   },
   "keywords": [
@@ -27,12 +28,18 @@
     "@bb/domain": "workspace:*",
     "@bb/process-utils": "workspace:*",
     "@bb/provider-bridge-protocol": "workspace:*",
-    "@types/node": "^22.0.0",
+    "@testing-library/react": "^16.3.2",
+    "@types/node": "^26.0.0",
+    "@types/react": "^19.0.0",
+    "jsdom": "^29.0.1",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-7": "npm:typescript@^7.0.2",
     "vitest": "^4.1.1"
   },
   "dependencies": {
+    "@bb/shared-ui": "workspace:*",
     "@get-bb/plugin-sdk": "workspace:*",
     "zod": "^4.3.6"
   }

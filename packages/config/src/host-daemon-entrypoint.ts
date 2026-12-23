@@ -1,5 +1,9 @@
 import type { HostType } from "@bb/domain";
 import {
+  discoverModifiedEnginePaths,
+  resolveRepoRootFromCwd,
+} from "./engine-paths.js";
+import {
   readOptionalEnvVar,
   resolveEnvLoader,
   type EnvLoaderArgs,
@@ -7,6 +11,10 @@ import {
 import {
   BB_BRIDGE_DIR_ENV,
   BB_CLI_DIR_ENV,
+  BB_CODEX_CLI_PATH_ENV,
+  BB_CODEX_SESSION_STATE_HOME_ENV,
+  BB_CODEX_SQLITE_HOME_ENV,
+  BB_GROK_SESSION_STATE_HOME_ENV,
   BB_CONNECT_MACHINE_CREDENTIAL_ENV,
   BB_CONNECT_MACHINE_ID_ENV,
   BB_HOST_ENROLL_KEY_ENV,
@@ -20,6 +28,12 @@ import { assignIfDefined } from "./objects.js";
 export interface HostDaemonEntrypointConfig {
   BB_BRIDGE_DIR?: string;
   BB_CLI_DIR?: string;
+  BB_CODEX_APP_SERVER_PATH?: string;
+  BB_CODEX_CLI_PATH?: string;
+  BB_CODEX_SESSION_STATE_HOME?: string;
+  BB_CODEX_SQLITE_HOME?: string;
+  BB_GROK_CLI_PATH?: string;
+  BB_GROK_SESSION_STATE_HOME?: string;
   BB_CONNECT_MACHINE_CREDENTIAL?: string;
   BB_CONNECT_MACHINE_ID?: string;
   BB_HOST_ENROLL_KEY?: string;
@@ -29,7 +43,9 @@ export interface HostDaemonEntrypointConfig {
   BB_HOST_TYPE?: HostType;
 }
 
-type LoadHostDaemonEntrypointConfigArgs = EnvLoaderArgs;
+type LoadHostDaemonEntrypointConfigArgs = EnvLoaderArgs & {
+  repoRoot?: string;
+};
 
 export function loadHostDaemonEntrypointConfig(
   args: LoadHostDaemonEntrypointConfigArgs = {},
@@ -44,6 +60,35 @@ export function loadHostDaemonEntrypointConfig(
   const cliDir = readOptionalEnvVar({
     context: loader.context,
     definition: BB_CLI_DIR_ENV,
+    env: loader.env,
+  });
+  const codexCliPath = readOptionalEnvVar({
+    context: loader.context,
+    definition: BB_CODEX_CLI_PATH_ENV,
+    env: loader.env,
+  });
+  const codexSqliteHome = readOptionalEnvVar({
+    context: loader.context,
+    definition: BB_CODEX_SQLITE_HOME_ENV,
+    env: loader.env,
+  });
+  const codexSessionStateHome = readOptionalEnvVar({
+    context: loader.context,
+    definition: BB_CODEX_SESSION_STATE_HOME_ENV,
+    env: loader.env,
+  });
+  const discoveredEngines = discoverModifiedEnginePaths({
+    dataDir: loader.env.BB_DATA_DIR,
+    env: loader.env,
+    repoRoot:
+      args.repoRoot ??
+      (process.env.VITEST === undefined
+        ? resolveRepoRootFromCwd(process.cwd())
+        : undefined),
+  });
+  const grokSessionStateHome = readOptionalEnvVar({
+    context: loader.context,
+    definition: BB_GROK_SESSION_STATE_HOME_ENV,
     env: loader.env,
   });
   const enrollKey = readOptionalEnvVar({
@@ -96,6 +141,36 @@ export function loadHostDaemonEntrypointConfig(
     key: "BB_CLI_DIR",
     target: config,
     value: cliDir,
+  });
+  assignIfDefined({
+    key: "BB_CODEX_APP_SERVER_PATH",
+    target: config,
+    value: discoveredEngines.BB_CODEX_APP_SERVER_PATH,
+  });
+  assignIfDefined({
+    key: "BB_CODEX_CLI_PATH",
+    target: config,
+    value: codexCliPath,
+  });
+  assignIfDefined({
+    key: "BB_CODEX_SESSION_STATE_HOME",
+    target: config,
+    value: codexSessionStateHome,
+  });
+  assignIfDefined({
+    key: "BB_CODEX_SQLITE_HOME",
+    target: config,
+    value: codexSqliteHome,
+  });
+  assignIfDefined({
+    key: "BB_GROK_CLI_PATH",
+    target: config,
+    value: discoveredEngines.BB_GROK_CLI_PATH,
+  });
+  assignIfDefined({
+    key: "BB_GROK_SESSION_STATE_HOME",
+    target: config,
+    value: grokSessionStateHome,
   });
   assignIfDefined({
     key: "BB_CONNECT_MACHINE_CREDENTIAL",

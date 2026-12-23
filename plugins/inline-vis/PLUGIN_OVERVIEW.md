@@ -17,7 +17,7 @@ The agent emits a message directive that names a workspace-relative `.html` or `
 
 The plugin confirms the file exists in the thread workspace before it renders. Files must be UTF-8 text with a maximum size of 5 MiB. Relative assets next to the file load as usual.
 
-The preview runs in a sandboxed iframe with an opaque origin. Scripts in the file cannot read the bb page, its cookies, or its storage.
+The preview runs in a sandboxed iframe with an opaque origin. Scripts in the file cannot read the ThinkDeepWide page, its cookies, or its storage.
 
 ## For agents
 

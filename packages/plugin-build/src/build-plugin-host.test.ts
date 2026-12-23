@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import {
+  access,
   mkdir,
   mkdtemp,
   readFile,
+  realpath,
   readdir,
   rm,
   utimes,
@@ -109,6 +111,82 @@ describe("plugin host build", () => {
     expect(builtEntry.default.handlers.echo("from-artifact")).toBe(
       "from-artifact",
     );
+  });
+
+  it("builds a release host without maps while preserving the RPC surface and digest", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bb-host-release-build-test-"));
+    tempDirs.push(dir);
+    const distDir = join(dir, "dist");
+    await mkdir(distDir, { recursive: true });
+    await writeFile(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "bb-plugin-host-release-fixture",
+        version: "1.2.3",
+        engines: { bb: ">=0.0" },
+        bb: {
+          name: "Host release fixture",
+          description: "Exercises the release host artifact builder.",
+          branding: { icon: "Cpu" },
+          server: "./server.ts",
+          host: "./host.ts",
+        },
+      }),
+    );
+    await writeFile(
+      join(dir, "server.ts"),
+      "export default function plugin() {}\n",
+    );
+    await writeFile(
+      join(dir, "host.ts"),
+      [
+        "/*! fixture-legal-comment */",
+        "// fixture-readable-comment",
+        "const hostLocalResult = (value: string) => `release:${value}`;",
+        "export default {",
+        "  experimental_apiVersion: 1,",
+        "  contract: { echo: true },",
+        "  handlers: { echo: (input: string) => hostLocalResult(input) },",
+        "};",
+        "",
+      ].join("\n"),
+    );
+    await writeFile(join(distDir, "host.js.map"), "stale map");
+
+    const result = await buildPluginHost(
+      dir,
+      "0.9.0-test",
+      await testToolchain(),
+      { profile: "release" },
+    );
+    const bytes = await readFile(result.jsPath);
+    const bundle = bytes.toString("utf8");
+
+    expect(result.mapPath).toBeNull();
+    await expect(access(join(distDir, "host.js.map"))).rejects.toThrow();
+    expect(bundle).toContain("fixture-legal-comment");
+    expect(bundle).not.toContain("fixture-readable-comment");
+    expect(bundle).not.toContain("hostLocalResult");
+    expect(bundle).not.toMatch(/sourceMappingURL=/u);
+    expect(result.artifactDigest).toBe(
+      createHash("sha256").update(bytes).digest("hex"),
+    );
+
+    const imported = (await import(result.jsPath)) as {
+      default: {
+        experimental_apiVersion: number;
+        contract: { echo: boolean };
+        handlers: { echo: (input: string) => string };
+      };
+    };
+    expect(imported.default.experimental_apiVersion).toBe(1);
+    expect(imported.default.contract).toEqual({ echo: true });
+    expect(imported.default.handlers.echo("hello")).toBe("release:hello");
+
+    const metadata = JSON.parse(await readFile(result.metaPath, "utf8")) as {
+      artifactDigest: string;
+    };
+    expect(metadata.artifactDigest).toBe(result.artifactDigest);
   });
 
   it("removes old host staging directories without deleting an active concurrent build", async () => {
@@ -324,7 +402,9 @@ describe("plugin host build", () => {
     });
 
     it("names the unbuilt SDK dist when the package is installed without it", async () => {
-      const dir = await mkdtemp(join(tmpdir(), "bb-host-unbuilt-sdk-test-"));
+      const dir = await realpath(
+        await mkdtemp(join(tmpdir(), "bb-host-unbuilt-sdk-test-")),
+      );
       tempDirs.push(dir);
       await writeFixture(dir);
       const sdkDir = join(dir, "node_modules", "@get-bb", "plugin-sdk");

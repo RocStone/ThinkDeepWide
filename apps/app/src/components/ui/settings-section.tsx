@@ -98,6 +98,7 @@ interface SettingsWithControlProps {
   labelBadge?: string;
   description?: ReactNode;
   controlPlacement?: SettingsControlPlacement;
+  itemId?: string;
   children: ReactNode;
 }
 
@@ -114,11 +115,14 @@ export function SettingsWithControl({
   labelBadge,
   description,
   controlPlacement = "inline",
+  itemId,
   children,
 }: SettingsWithControlProps) {
   const inline = controlPlacement === "inline";
   return (
     <div
+      id={itemId}
+      data-settings-item={itemId}
       data-control-placement={controlPlacement}
       className={cn(
         "flex flex-col gap-2.5",

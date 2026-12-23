@@ -39,7 +39,7 @@
  * file to be on that list (delete the reference or allowlist it) and every
  * entry to still match the live count (stale entries are removed, not kept).
  */
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -179,10 +179,107 @@ export function checkAllowlist(scan, allowlist) {
   }
   for (const rel of Object.keys(entries)) {
     if (!(rel in scan.files)) {
-      problems.push(`  − ${rel}: allowlisted but has no reference left — remove the entry`);
+      problems.push(
+        `  − ${rel}: allowlisted but has no reference left — remove the entry`,
+      );
     }
   }
   return problems;
+}
+
+function hasDocumentedAllowlistEntry(allowlist, rel, count) {
+  const entry = allowlist?.[rel];
+  return (
+    entry?.count === count &&
+    ["reason", "owner", "diesAt"].every(
+      (field) => typeof entry[field] === "string" && entry[field].trim() !== "",
+    )
+  );
+}
+
+function hasDocumentedBaseException(baseExceptions, rel, count) {
+  const entry = baseExceptions?.[rel];
+  return (
+    entry?.count === count &&
+    ["capabilityId", "evidence"].every(
+      (field) => typeof entry[field] === "string" && entry[field].trim() !== "",
+    )
+  );
+}
+
+export function checkBaseExceptions(
+  scan,
+  allowlist,
+  baseExceptions,
+  constraints = {},
+) {
+  const problems = [];
+  for (const [rel, entry] of Object.entries(baseExceptions ?? {})) {
+    const count = scan.files[rel];
+    const evidencePath =
+      typeof entry.evidence === "string" ? entry.evidence.split(":", 1)[0] : "";
+    if (count === undefined) {
+      problems.push(`  − ${rel}: base exception has no live reference`);
+      continue;
+    }
+    if (!hasDocumentedBaseException(baseExceptions, rel, count)) {
+      problems.push(
+        `  ≠ ${rel}: base exception must match the live count and name a capabilityId and evidence`,
+      );
+    }
+    if (!hasDocumentedAllowlistEntry(allowlist, rel, count)) {
+      problems.push(
+        `  ! ${rel}: base exception requires a matching allowlist entry`,
+      );
+    }
+    if (
+      constraints.capabilityIds !== undefined &&
+      !constraints.capabilityIds.has(entry.capabilityId)
+    ) {
+      problems.push(
+        `  ! ${rel}: base exception capabilityId is not registered in docs/fork-delta`,
+      );
+    }
+    if (
+      constraints.evidenceFiles !== undefined &&
+      !constraints.evidenceFiles.has(evidencePath)
+    ) {
+      problems.push(
+        `  ! ${rel}: base exception evidence does not name a docs/fork-delta file`,
+      );
+    }
+  }
+  return problems;
+}
+
+function collectForkDeltaFiles(root, directory, files) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      collectForkDeltaFiles(root, path, files);
+    } else if (entry.isFile() && entry.name.endsWith(".md")) {
+      files.push(relative(root, path).split(sep).join("/"));
+    }
+  }
+}
+
+function readForkDeltaConstraints(root) {
+  const directory = join(root, "docs", "fork-delta");
+  const evidenceFiles = new Set();
+  const capabilityIds = new Set();
+  if (!existsSync(directory)) {
+    return { capabilityIds, evidenceFiles };
+  }
+  const files = [];
+  collectForkDeltaFiles(root, directory, files);
+  for (const rel of files) {
+    evidenceFiles.add(rel);
+    const text = readFileSync(join(root, rel), "utf8");
+    for (const match of text.matchAll(/Capability ID:\*{0,2}\s*`([^`]+)`/g)) {
+      capabilityIds.add(match[1]);
+    }
+  }
+  return { capabilityIds, evidenceFiles };
 }
 
 export function scanTree(root, roots = SCAN_ROOTS) {
@@ -230,7 +327,8 @@ function baselineFromGit(root, ref) {
 // --- CLI ---------------------------------------------------------------------
 function main() {
   const ROOT =
-    process.env.BB_RATCHET_ROOT ?? fileURLToPath(new URL("..", import.meta.url));
+    process.env.BB_RATCHET_ROOT ??
+    fileURLToPath(new URL("..", import.meta.url));
   const BASELINE_PATH = join(ROOT, "scripts", "provider-literal-baseline.json");
   const argv = process.argv.slice(2);
   const flags = new Set(argv.filter((a) => a.startsWith("--")));
@@ -278,10 +376,11 @@ function main() {
       JSON.stringify(
         {
           _comment:
-            "Provider-literal ratchet (G1). Per-file occurrence count of provider-ID references in core. May only go DOWN. Regenerate: node scripts/check-provider-literal-ratchet.mjs --write. Every counted file must have an `allowlist` entry (count, reason, owner, diesAt); the entries are authored by hand and survive --write. Delete this file and the guard when empty.",
+            "Provider-literal ratchet (G1). Per-file occurrence count of provider-ID references in core. May only go DOWN. Regenerate: node scripts/check-provider-literal-ratchet.mjs --write. Every counted file must have an `allowlist` entry (count, reason, owner, diesAt); entries in `baseExceptions` additionally need a capabilityId and evidence before they may pass a base-branch increase. The entries are authored by hand and survive --write. Delete this file and the guard when empty.",
           total: scan.total,
           files: scan.files,
           allowlist: committed?.allowlist ?? {},
+          baseExceptions: committed?.baseExceptions ?? {},
         },
         null,
         2,
@@ -293,8 +392,6 @@ function main() {
     return 0;
   }
 
-  // Base-branch guard: reject any increase vs the base branch, so an author
-  // cannot add a reference, run --write, and pass CI on the raised baseline.
   if (baseRef) {
     let base;
     try {
@@ -312,14 +409,19 @@ function main() {
       const bad = [];
       for (const [rel, n] of Object.entries(scan.files)) {
         const was = base.files[rel] ?? 0;
-        if (n > was) bad.push(`  ↑ ${rel}: ${was} → ${n}`);
+        if (
+          n > was &&
+          !hasDocumentedBaseException(committed.baseExceptions, rel, n)
+        ) {
+          bad.push(`  ↑ ${rel}: ${was} → ${n}`);
+        }
       }
       if (bad.length) {
         console.error(
           `Provider-literal ratchet FAILED vs ${baseRef} — core gained provider-id references:\n${bad.join("\n")}`,
         );
         console.error(
-          "The migration only removes these. Regenerating the committed baseline does not bypass this check.",
+          "The migration only removes these unless the committed baseline has a matching base exception with a capability and evidence.",
         );
         return 1;
       }
@@ -365,6 +467,19 @@ function main() {
     console.error(
       "Provider-literal ratchet FAILED — core references outside the allowlist.\n" +
         allowlistProblems.join("\n"),
+    );
+    return 1;
+  }
+  const baseExceptionProblems = checkBaseExceptions(
+    scan,
+    committed.allowlist,
+    committed.baseExceptions,
+    readForkDeltaConstraints(ROOT),
+  );
+  if (baseExceptionProblems.length) {
+    console.error(
+      "Provider-literal ratchet FAILED — invalid base exceptions.\n" +
+        baseExceptionProblems.join("\n"),
     );
     return 1;
   }

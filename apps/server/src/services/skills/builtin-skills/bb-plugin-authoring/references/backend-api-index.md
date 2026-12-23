@@ -46,6 +46,7 @@ Read the installed declarations for exact current signatures.
 - `ExperimentalHostWatchSubscription`
 - `ExperimentalHostWorkerLease`
 - `ExperimentalLiveFileTarget`
+- `ExperimentalLocalFolderPicker`
 - `ExperimentalOpenFixedTabOptions`
 - `ExperimentalPermissionModePickerProps`
 - `ExperimentalPluginFixedTabReference`
@@ -126,6 +127,7 @@ Read the installed declarations for exact current signatures.
 - `PluginHttp`
 - `PluginHttpAuthMode`
 - `PluginHttpHandler`
+- `PluginHelperJobs`
 - `PluginInteractionCancelReason`
 - `PluginInteractionRequest`
 - `PluginInteractionResult`
@@ -133,6 +135,7 @@ Read the installed declarations for exact current signatures.
 - `PluginLogger`
 - `PluginMentionItem`
 - `PluginMentionProviderRegistration`
+- `PluginMentionResolveContext`
 - `PluginMentionSearchContext`
 - `PluginMentionTrigger`
 - `PluginMessageActionContext`
@@ -225,6 +228,7 @@ Read the installed declarations for exact current signatures.
 - `PluginThreadPanelActionContext`
 - `PluginThreadPanelActionRegistration`
 - `PluginThreadPanelProps`
+- `PluginTreePlaybackFrame`
 - `PluginTimelineRendererProps`
 - `PluginTimelineRendererRegistration`
 - `PluginTimelineRendererRow`
@@ -247,12 +251,14 @@ Read the installed declarations for exact current signatures.
 
 - `experimental_aiInferenceCompleteInputSchema`
 - `experimental_aiInferenceCompleteOutputSchema`
+- `experimental_aiInferenceUsageSchema`
 - `experimental_aiServiceErrorCodeSchema`
 - `experimental_aiServicesHostContract`
 - `experimental_aiVoiceTranscribeInputSchema`
 - `experimental_aiVoiceTranscribeOutputSchema`
 - `ExperimentalAiInferenceCompleteInput`
 - `ExperimentalAiInferenceCompleteOutput`
+- `ExperimentalAiInferenceUsage`
 - `ExperimentalAiServiceErrorCode`
 - `ExperimentalAiServicesHostContract`
 - `ExperimentalAiVoiceTranscribeInput`

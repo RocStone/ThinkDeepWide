@@ -237,6 +237,17 @@ describe("detectGitRepoKind", () => {
 });
 
 describe("readGitRepositoryState", () => {
+  it("ignores another worktree whose HEAD is still being created", async () => {
+    const root = await initReadGitBlobRepo();
+    const pendingWorktree = path.join(root, ".git", "worktrees", "pending");
+    await fs.mkdir(pendingWorktree, { recursive: true });
+    await fs.writeFile(
+      path.join(pendingWorktree, "HEAD"),
+      "0".repeat(40) + "\n",
+    );
+    await expect(readGitRepositoryState(root)).resolves.toBe("has_commits");
+  });
+
   it("treats a bare repository root as a repository with commits", async () => {
     const { root } = await initBareWorktreeLayout();
 

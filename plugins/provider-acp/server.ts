@@ -5,7 +5,12 @@ import type {
 import { z } from "zod";
 import { type AcpAgentDefinition } from "./src/agents.js";
 import { resolveConfiguredAcpAgents } from "./src/configured-agents.js";
-import { acpHostContract, type AcpProbeResult } from "./src/contract.js";
+import {
+  acpHostContract,
+  grokAuthRpcContract,
+  grokAuthStatusSchema,
+  type AcpProbeResult,
+} from "./src/contract.js";
 import { acpProviderDeclaration } from "./src/declaration.js";
 import { applyAcpAgentProbe } from "./src/probe-capabilities.js";
 import {
@@ -42,7 +47,15 @@ async function sleepUntilAbort(ms: number, signal: AbortSignal): Promise<void> {
 export default async function acpProvidersPlugin(
   bb: BbPluginApi,
 ): Promise<void> {
+  bb.experimental_aiServices.register({
+    id: "grok",
+    displayName: "Grok (Grok account or API key)",
+    kinds: ["inference"],
+  });
   const host = bb.hosts.experimental_client({ contract: acpHostContract });
+  const grokAuthHost = bb.hosts.experimental_client({
+    contract: acpHostContract,
+  });
   const settings = bb.settings.define({
     customAgents: {
       type: "string",
@@ -74,6 +87,140 @@ export default async function acpProvidersPlugin(
   });
 
   const registered = new Map<string, { key: string; dispose(): void }>();
+  const requestSequences = new Map<string, number>();
+  type GrokAuthStatus = z.infer<typeof grokAuthStatusSchema>;
+  const grokStatusCache = new Map<string, GrokAuthStatus>();
+
+  function nextRequestSequence(hostId: string): number {
+    const next = (requestSequences.get(hostId) ?? 0) + 1;
+    requestSequences.set(hostId, next);
+    return next;
+  }
+
+  function unavailableGrokStatus(message: string) {
+    return {
+      state: "unavailable" as const,
+      engineAvailable: false,
+      email: null,
+      authUrl: null,
+      mode: null,
+      requestSeq: null,
+      message,
+    };
+  }
+
+  function uncheckedGrokStatus(): GrokAuthStatus {
+    return {
+      state: "unknown",
+      engineAvailable: false,
+      email: null,
+      authUrl: null,
+      mode: null,
+      requestSeq: null,
+      message: null,
+    };
+  }
+
+  async function grokAuthView(hostId: string | null) {
+    const hosts = await bb.sdk.hosts.list();
+    const currentHostIds = new Set(hosts.map((available) => available.id));
+    for (const cachedHostId of grokStatusCache.keys()) {
+      if (!currentHostIds.has(cachedHostId))
+        grokStatusCache.delete(cachedHostId);
+    }
+    const selectedHostId =
+      hostId !== null && hosts.some((available) => available.id === hostId)
+        ? hostId
+        : (hosts.find((available) => available.status === "connected")?.id ??
+          hosts[0]?.id ??
+          null);
+    const entries = await Promise.all(
+      hosts.map(async (available) => {
+        if (available.status !== "connected") {
+          return {
+            id: available.id,
+            name: available.name,
+            connection: "disconnected" as const,
+            status: unavailableGrokStatus("Host is offline."),
+          };
+        }
+        if (available.id !== selectedHostId) {
+          return {
+            id: available.id,
+            name: available.name,
+            connection: "connected" as const,
+            status: grokStatusCache.get(available.id) ?? uncheckedGrokStatus(),
+          };
+        }
+        try {
+          const status = await grokAuthHost.call(
+            "grokAuth.status",
+            {},
+            { hostId: available.id },
+          );
+          grokStatusCache.set(available.id, status);
+          return {
+            id: available.id,
+            name: available.name,
+            connection: "connected" as const,
+            status,
+          };
+        } catch (error) {
+          const status = unavailableGrokStatus(
+            `Could not inspect Grok on this host: ${String(error)}`,
+          );
+          grokStatusCache.set(available.id, status);
+          return {
+            id: available.id,
+            name: available.name,
+            connection: "connected" as const,
+            status,
+          };
+        }
+      }),
+    );
+    return { hosts: entries };
+  }
+
+  async function requireConnectedHost(hostId: string) {
+    const available = (await bb.sdk.hosts.list()).find(
+      (candidate) => candidate.id === hostId,
+    );
+    if (available === undefined) {
+      throw new Error(`Unknown host "${hostId}".`);
+    }
+    if (available.status !== "connected") {
+      throw new Error(`Host "${available.name}" is offline.`);
+    }
+  }
+
+  bb.rpc.register(grokAuthRpcContract, {
+    "grokAuth.get": ({ hostId }) => grokAuthView(hostId),
+    async "grokAuth.start"({ hostId }) {
+      await requireConnectedHost(hostId);
+      await grokAuthHost.call(
+        "grokAuth.start",
+        { requestSeq: nextRequestSequence(hostId) },
+        { hostId },
+      );
+      return grokAuthView(hostId);
+    },
+    async "grokAuth.submitCode"({ hostId, code }) {
+      await requireConnectedHost(hostId);
+      await grokAuthHost.call("grokAuth.submitCode", { code }, { hostId });
+      return grokAuthView(hostId);
+    },
+    async "grokAuth.cancel"({ hostId }) {
+      await requireConnectedHost(hostId);
+      await grokAuthHost.call("grokAuth.cancel", {}, { hostId });
+      return grokAuthView(hostId);
+    },
+    async "grokAuth.logout"({ hostId }) {
+      await requireConnectedHost(hostId);
+      await grokAuthHost.call("grokAuth.logout", {}, { hostId });
+      return grokAuthView(hostId);
+    },
+  });
 
   const narrowed = new Map<string, AcpAgentDefinition>();
   let configuredAgents: readonly AcpAgentDefinition[] = [];

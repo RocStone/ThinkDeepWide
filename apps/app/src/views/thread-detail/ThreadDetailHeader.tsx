@@ -150,8 +150,7 @@ export function ThreadDetailHeader({
     : "Show right panel";
   const rightPanelIconName = RIGHT_PANEL_TOGGLE_ICON_NAME;
   const showRightPanelToggle =
-    secondaryPanelHost === null &&
-    (!isSecondaryPanelOpen || isCompactViewport);
+    secondaryPanelHost === null && (!isSecondaryPanelOpen || isCompactViewport);
 
   const center = (
     <>
@@ -168,7 +167,9 @@ export function ThreadDetailHeader({
         <p
           className={cn(
             "relative min-w-0 text-sm font-normal transition-colors",
-            isEditing ? "overflow-visible" : "truncate",
+            isEditing
+              ? "overflow-visible"
+              : "truncate cursor-text rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
             isSplitPaneHeader &&
               !isFocused &&
               dimsInactiveSplits &&
@@ -180,6 +181,15 @@ export function ThreadDetailHeader({
                 usesDesktopChrome && MACOS_WINDOW_NO_DRAG_CLASS,
               ),
           )}
+          role={isEditing ? undefined : "button"}
+          tabIndex={isEditing ? undefined : 0}
+          onClick={beginPaneDrag ? undefined : handleTitleDoubleClick}
+          onKeyDown={(event) => {
+            if (isEditing || (event.key !== "Enter" && event.key !== " "))
+              return;
+            event.preventDefault();
+            startEditing();
+          }}
           onDoubleClick={handleTitleDoubleClick}
           onPointerDown={beginPaneDrag ? handleTitlePointerDown : undefined}
         >

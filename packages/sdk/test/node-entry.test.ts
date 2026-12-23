@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const NODE_ENTRY_IMPORT_TEST_TIMEOUT_MS = 15_000;
+// The dynamic import makes Vitest transform the complete Node entry graph inside
+// the test. On the packages CI shard that work competes with every other package
+// test, so allow scheduler contention without weakening the import assertion.
+const NODE_ENTRY_IMPORT_TEST_TIMEOUT_MS = 60_000;
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -16,6 +19,7 @@ describe("@bb/sdk/node entry", () => {
       const nodeEntry = await import("../src/node.js");
       const sdk = nodeEntry.createNodeBbSdk({ baseUrl: "http://server" });
 
+      expect(typeof sdk.computerUse.getStatus).toBe("function");
       expect(typeof sdk.threads.list).toBe("function");
     },
     NODE_ENTRY_IMPORT_TEST_TIMEOUT_MS,

@@ -40,6 +40,7 @@ type ThreadSecondaryPanelProps = Omit<
 };
 
 interface ThreadDetailSecondaryContentProps {
+  layoutThreadId: string;
   footer: ReactNode;
   header: ReactNode;
   isMetadataLoading: boolean;
@@ -65,6 +66,7 @@ export function ThreadDetailSecondaryContent(
 }
 
 function ThreadDetailSecondaryContentBody({
+  layoutThreadId,
   footer,
   header,
   isMetadataLoading,
@@ -119,8 +121,8 @@ function ThreadDetailSecondaryContentBody({
         onToggle={onToggleSecondaryPanel}
         onClose={threadSecondaryPanelProps.onClose}
         panelGroupKey="thread-detail"
-        resetKey={timeline.threadId}
-        contentKey={timeline.threadId}
+        resetKey={layoutThreadId}
+        contentKey={layoutThreadId}
         drawerLabel="Thread details"
         drawerFallback={<ThreadMetadataLoadingSkeleton />}
         mainPanelId="thread-detail-timeline-panel"
@@ -134,9 +136,8 @@ function ThreadDetailSecondaryContentBody({
         compactPresentation={getCompactPanelPresentation(
           threadSecondaryPanelProps.activeTab?.kind,
           threadSecondaryPanelProps.fixedTabs[0]?.tab.kind ??
-            threadSecondaryPanelProps.tabs.find(
-              (tab) => tab.isHidden !== true,
-            )?.tab.kind,
+            threadSecondaryPanelProps.tabs.find((tab) => tab.isHidden !== true)
+              ?.tab.kind,
         )}
         renderHostedPanel={renderHostedPanel}
         renderPanel={({

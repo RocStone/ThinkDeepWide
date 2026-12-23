@@ -210,6 +210,29 @@ describe("usePromptDraftStorage", () => {
     getItem.mockRestore();
   });
 
+  it("keeps the latest presence when another listener clears the draft", () => {
+    const scope = uniqueScope();
+    const composer = getPromptDraftAccessor(scope);
+    const stop = composer.subscribe(() => {
+      if (composer.getCurrent().text === "clear me") {
+        composer.setDraft({ text: "", mentions: [], attachments: [] });
+      }
+    });
+    const threadRefs = [{ id: scope.threadId, projectId: scope.projectId }];
+    const { result } = renderHook(() =>
+      usePromptDraftInputThreadIds(threadRefs),
+    );
+    try {
+      act(() =>
+        composer.setDraft({ text: "clear me", mentions: [], attachments: [] }),
+      );
+      expect(composer.getCurrent().text).toBe("");
+      expect([...result.current]).toEqual([]);
+    } finally {
+      stop();
+    }
+  });
+
   it("uses project-agnostic storage for new-thread prompt contents", () => {
     window.localStorage.setItem(
       LEGACY_PROJECT_DRAFT_KEY,

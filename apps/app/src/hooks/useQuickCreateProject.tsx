@@ -10,6 +10,7 @@ import { deriveProjectNameFromPath, type Host } from "@bb/domain";
 import type { HostPlatform } from "@bb/host-daemon-contract";
 import { useCreateProject } from "@/hooks/mutations/project-mutations";
 import { useHosts } from "@/hooks/queries/host-queries";
+import { useHostDaemon } from "@/hooks/useHostDaemon";
 import {
   useLocalPathPicker,
   type LocalPathSubmitParams,
@@ -33,7 +34,9 @@ interface QuickCreateProjectDialogState {
 interface QuickCreateProjectController {
   isAvailable: boolean;
   isCreating: boolean;
+  hasRemoteHost: boolean;
   openCreateDialog: () => void;
+  openCreateRemoteDialog: () => void;
   platform: HostPlatform | null;
   hostId: string | null;
   hostName: string | null;
@@ -47,37 +50,36 @@ const quickCreateProjectContext =
 const EMPTY_HOSTS: readonly Host[] = [];
 
 export function useQuickCreateProject(): QuickCreateProjectController {
-  const { mutate, isPending } = useCreateProject();
+  const { mutateAsync, isPending } = useCreateProject();
   const hostsQuery = useHosts();
   const hosts = hostsQuery.data ?? EMPTY_HOSTS;
+  const { localDaemonHostId } = useHostDaemon();
   const navigate = useNavigate();
   const location = useLocation();
   const setRootComposeProjectId = useSetRootComposeProjectId();
   const shouldReplaceRoute = location.pathname === APP_ROOT_ROUTE_PATH;
 
   const submit = useCallback(
-    ({ path, hostId, target, closeDialog }: LocalPathSubmitParams) => {
-      if (target.kind !== "create") return;
+    async ({ path, hostId, target, closeDialog }: LocalPathSubmitParams) => {
+      if (target.kind !== "create") {
+        throw new Error("This path entry cannot create a project.");
+      }
       const name = deriveProjectNameFromPath(path).trim();
-      if (!name) return;
+      if (!name) {
+        throw new Error("Could not derive a project name from that path.");
+      }
 
-      mutate(
-        {
-          name,
-          source: { type: "local_path", hostId, path },
-        },
-        {
-          onSuccess: (project) => {
-            closeDialog();
-            setRootComposeProjectId(project.id);
-            void navigate(getRootComposeRoutePath(), {
-              replace: shouldReplaceRoute,
-            });
-          },
-        },
-      );
+      const project = await mutateAsync({
+        name,
+        source: { type: "local_path", hostId, path },
+      });
+      closeDialog();
+      setRootComposeProjectId(project.id);
+      void navigate(getRootComposeRoutePath(), {
+        replace: shouldReplaceRoute,
+      });
     },
-    [mutate, navigate, setRootComposeProjectId, shouldReplaceRoute],
+    [mutateAsync, navigate, setRootComposeProjectId, shouldReplaceRoute],
   );
 
   const controller = useLocalPathPicker({
@@ -86,14 +88,37 @@ export function useQuickCreateProject(): QuickCreateProjectController {
   });
 
   const openCreateDialog = useCallback(() => {
-    controller.openPathEntry({ kind: "create" });
-  }, [controller]);
+    controller.openPathEntry({
+      kind: "create",
+      ...(localDaemonHostId === null
+        ? {}
+        : { allowedHostIds: [localDaemonHostId] }),
+    });
+  }, [controller, localDaemonHostId]);
+
+  const remoteHostIds = useMemo(
+    () =>
+      hosts
+        .filter((host) => host.id !== localDaemonHostId)
+        .map((host) => host.id),
+    [hosts, localDaemonHostId],
+  );
+
+  const openCreateRemoteDialog = useCallback(() => {
+    controller.openPathEntry({
+      kind: "create",
+      remote: true,
+      allowedHostIds: remoteHostIds,
+    });
+  }, [controller, remoteHostIds]);
 
   return useMemo(
     () => ({
       isAvailable: controller.isAvailable,
       isCreating: isPending,
+      hasRemoteHost: remoteHostIds.length > 0,
       openCreateDialog,
+      openCreateRemoteDialog,
       platform: controller.platform,
       hostId: controller.hostId,
       hostName: controller.hostName,
@@ -101,7 +126,14 @@ export function useQuickCreateProject(): QuickCreateProjectController {
       projectPathDialog: controller.projectPathDialog,
       submitProjectPath: controller.submitProjectPath,
     }),
-    [controller, hosts, isPending, openCreateDialog],
+    [
+      controller,
+      hosts,
+      isPending,
+      openCreateDialog,
+      openCreateRemoteDialog,
+      remoteHostIds.length,
+    ],
   );
 }
 

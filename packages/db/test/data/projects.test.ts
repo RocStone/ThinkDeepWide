@@ -6,12 +6,14 @@ import {
   ensurePersonalProject,
   findOrCreateProjectByLocalPathSource,
   getProject,
+  getPublicProjectLocalPathBinding,
   listProjects,
   listPublicProjects,
   markProjectDeleted,
   reorderProject,
   setProjectGitRemoteUrlIfMissing,
 } from "../../src/data/projects.js";
+import { createProjectSource } from "../../src/data/project-sources.js";
 import { upsertHost } from "../../src/data/hosts.js";
 import { createMigratedConnection } from "../helpers/migrated-connection.js";
 
@@ -47,6 +49,37 @@ describe("projects", () => {
 
     expect(repeated).toEqual(first);
     expect(listPublicProjects(db)).toEqual([first.project]);
+  });
+
+  it("does not treat another project's extra host path as the same project", () => {
+    const { db, host } = setup();
+    const remoteHost = upsertHost(db, noopNotifier, {
+      name: "remote-projects-host",
+      type: "persistent",
+    });
+    const leftover = findOrCreateProjectByLocalPathSource(db, noopNotifier, {
+      name: "rbbt leftover",
+      source: {
+        type: "local_path",
+        hostId: host.id,
+        path: "/tmp/rbbt-leftover",
+      },
+    });
+    createProjectSource(db, noopNotifier, {
+      projectId: leftover.project.id,
+      type: "local_path",
+      hostId: remoteHost.id,
+      path: "/data/dev/projects/demo-repo",
+    });
+
+    const binding = getPublicProjectLocalPathBinding(db, {
+      type: "local_path",
+      hostId: remoteHost.id,
+      path: "/data/dev/projects/demo-repo",
+    });
+
+    expect(binding?.project.id).toBe(leftover.project.id);
+    expect(binding?.source.isDefault).toBe(false);
   });
 
   it("allows the same path on different hosts", () => {

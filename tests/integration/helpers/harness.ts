@@ -350,6 +350,8 @@ async function startIntegrationServer(
 
 async function startHarnessDaemon(
   dataDir: string,
+  codexSessionStateHome: string,
+  codexSqliteHome: string,
   server: RunningTestServer,
   threadStorageRootPath: string,
   options: CreateHarnessOptions,
@@ -365,6 +367,8 @@ async function startHarnessDaemon(
     await persistHostId({ dataDir, hostId: identity.hostId });
     const daemonApp = await createHostDaemonApp({
       dataDir,
+      codexSessionStateHome,
+      codexSqliteHome,
       hostKey,
       hostId: identity.hostId,
       hostName: identity.hostName,
@@ -420,8 +424,14 @@ export async function createIntegrationHarness(
   );
   const reposRoot = path.join(tmpRoot, "repos");
   const daemonDataDir = path.join(tmpRoot, "daemon-data");
+  const codexSessionStateHome = path.join(daemonDataDir, "codex-session-state");
+  const codexSqliteHome = path.join(daemonDataDir, "codex-sqlite");
   const threadStorageRootPath = path.join(daemonDataDir, "thread-storage");
-  await fs.mkdir(threadStorageRootPath, { recursive: true });
+  await Promise.all([
+    fs.mkdir(codexSessionStateHome, { recursive: true }),
+    fs.mkdir(codexSqliteHome, { recursive: true }),
+    fs.mkdir(threadStorageRootPath, { recursive: true }),
+  ]);
   const repoDir = await createTestGitRepo({
     repoDir: path.join(reposRoot, "test-project"),
   });
@@ -444,6 +454,8 @@ export async function createIntegrationHarness(
 
     daemonResources = await startHarnessDaemon(
       daemonDataDir,
+      codexSessionStateHome,
+      codexSqliteHome,
       server,
       threadStorageRootPath,
       options,
@@ -519,6 +531,8 @@ export async function createIntegrationHarness(
     });
     daemonResources = await startHarnessDaemon(
       daemonDataDir,
+      codexSessionStateHome,
+      codexSqliteHome,
       server,
       threadStorageRootPath,
       options,

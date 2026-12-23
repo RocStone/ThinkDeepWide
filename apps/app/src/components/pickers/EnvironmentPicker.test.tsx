@@ -59,6 +59,32 @@ describe("EnvironmentPickerUI", () => {
       screen.getByText("Project source is not a git repository"),
     ).toBeTruthy();
   });
+
+  it("explains when this machine does not have the project folder", () => {
+    render(
+      <EnvironmentPickerUI
+        value={`host:${host.id}:local`}
+        onChange={vi.fn()}
+        sources={[]}
+        host={host}
+        isLocal
+        modal={false}
+      />,
+    );
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Environment" }), {
+      button: 0,
+    });
+
+    expect(
+      screen.getAllByText("This project's folder is on another machine").length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getByRole("menuitem", { name: /Work locally/u }).getAttribute(
+        "aria-disabled",
+      ),
+    ).toBe("true");
+  });
 });
 
 describe("EnvironmentPickerUI multi-machine menu", () => {
@@ -116,7 +142,7 @@ describe("EnvironmentPickerUI multi-machine menu", () => {
     renderMachineMenu({ onChange });
 
     expect(screen.getByText("MacBook Pro")).toBeTruthy();
-    expect(screen.getByText("this machine")).toBeTruthy();
+    expect(screen.getByText("This machine")).toBeTruthy();
     expect(screen.getByText("Mac Studio")).toBeTruthy();
 
     const worktreeItems = screen.getAllByRole("menuitem", {
@@ -136,6 +162,44 @@ describe("EnvironmentPickerUI multi-machine menu", () => {
       name: "Not set up for this project",
     });
     expect(placeholder.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("shows install progress instead of last seen while an SSH host is preparing", () => {
+    render(
+      <EnvironmentPickerUI
+        value={`host:${thisMachine.id}:local`}
+        onChange={vi.fn()}
+        sources={machineSources}
+        host={thisMachine}
+        isLocal
+        machines={{
+          hosts: [thisMachine, studio, devVm],
+          localDaemonHostId: thisMachine.id,
+          primaryHostId: thisMachine.id,
+          sshConnections: [
+            {
+              id: "sshconn_vm",
+              alias: "dev-vm",
+              hostId: devVm.id,
+              enabled: true,
+              remoteTunnelPort: 42100,
+              remoteStartCommand: null,
+              status: "connecting",
+              statusDetail: "codex-app-server",
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        }}
+        modal={false}
+      />,
+    );
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Environment" }), {
+      button: 0,
+    });
+
+    expect(screen.getByText("Installing Codex on dev-vm…")).toBeTruthy();
+    expect(screen.queryByText(/last seen 2h ago/u)).toBeNull();
   });
 
   it("shows protocol versions instead of plain offline metadata for stale daemons", () => {

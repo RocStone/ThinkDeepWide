@@ -1,4 +1,6 @@
 import {
+  isApprovalPendingInteractionPayload,
+  isComputerUsePendingInteractionPayload,
   isExtensionKind,
   parseExtensionKind,
   type ApprovalPendingInteractionPayload,
@@ -66,6 +68,14 @@ export function classifyInteractionRequest(
       };
     }
     case "approval": {
+      if (!isApprovalPendingInteractionPayload(payload)) {
+        if (isComputerUsePendingInteractionPayload(payload)) {
+          throw new Error(
+            "computer use approvals are rendered outside interaction requests",
+          );
+        }
+        throw new Error("approval payload is missing a supported subject");
+      }
       const { subject } = payload;
       if (subject.kind === "plan") {
         return {

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   checkAllowlist,
+  checkBaseExceptions,
   scanTree,
   providerLiteralRegex,
 } from "../../../scripts/check-provider-literal-ratchet.mjs";
@@ -103,7 +104,10 @@ describe("scanTree (pure)", () => {
       'const dialects = { "cursor-agent": "cursor" };\n',
     );
     expect(scanTree(dir).total).toBe(0);
-    write("packages/provider-bridge-protocol/src/a.ts", 'const id = "acp-cursor";\n');
+    write(
+      "packages/provider-bridge-protocol/src/a.ts",
+      'const id = "acp-cursor";\n',
+    );
     expect(scanTree(dir).total).toBe(1);
   });
 
@@ -125,7 +129,10 @@ describe("scanTree (pure)", () => {
   });
 
   it("excludes the test-only helpers package", () => {
-    write("packages/test-helpers/src/models.ts", 'const m = { codex: ["gpt"] , "claude-code": [] };\n');
+    write(
+      "packages/test-helpers/src/models.ts",
+      'const m = { codex: ["gpt"] , "claude-code": [] };\n',
+    );
     expect(scanTree(dir).total).toBe(0);
   });
 });
@@ -170,7 +177,14 @@ describe("checkAllowlist (pure)", () => {
   it("rejects an entry that omits the reason, the owner, or when it dies", () => {
     const problems = checkAllowlist(
       { files: { "packages/core/a.ts": 1 } },
-      { "packages/core/a.ts": { count: 1, reason: "x", owner: "", diesAt: undefined } },
+      {
+        "packages/core/a.ts": {
+          count: 1,
+          reason: "x",
+          owner: "",
+          diesAt: undefined,
+        },
+      },
     );
     expect(problems.map((p) => p.trim())).toEqual([
       "! packages/core/a.ts: allowlist entry has no owner",
@@ -179,15 +193,83 @@ describe("checkAllowlist (pure)", () => {
   });
 });
 
+describe("checkBaseExceptions (pure)", () => {
+  const scan = { files: { "packages/core/a.ts": 1 } };
+  const allowlist = {
+    "packages/core/a.ts": {
+      count: 1,
+      reason: "compatibility",
+      owner: "provider-codex",
+      diesAt: "provider hook",
+    },
+  };
+
+  it("requires an exact capability-backed exception and matching allowlist entry", () => {
+    expect(
+      checkBaseExceptions(
+        scan,
+        allowlist,
+        {
+          "packages/core/a.ts": {
+            count: 1,
+            capabilityId: "compatibility-boundary",
+            evidence: "docs/fork-delta/example.md:1",
+          },
+        },
+        {
+          capabilityIds: new Set(["compatibility-boundary"]),
+          evidenceFiles: new Set(["docs/fork-delta/example.md"]),
+        },
+      ),
+    ).toEqual([]);
+    expect(
+      checkBaseExceptions(
+        scan,
+        allowlist,
+        {
+          "packages/core/a.ts": { count: 1, capabilityId: "", evidence: "" },
+        },
+        {
+          capabilityIds: new Set(),
+          evidenceFiles: new Set(),
+        },
+      ),
+    ).toHaveLength(3);
+    expect(
+      checkBaseExceptions(
+        scan,
+        {},
+        {
+          "packages/core/a.ts": {
+            count: 1,
+            capabilityId: "compatibility-boundary",
+            evidence: "docs/fork-delta/example.md:1",
+          },
+        },
+        {
+          capabilityIds: new Set(["compatibility-boundary"]),
+          evidenceFiles: new Set(["docs/fork-delta/example.md"]),
+        },
+      ),
+    ).toHaveLength(1);
+  });
+});
+
 describe("ratchet CLI refusal paths (fixture root)", () => {
-  function baseline(files, allowlist = {}) {
+  function baseline(files, allowlist = {}, baseExceptions = {}) {
     return JSON.stringify({
       total: Object.values(files).reduce((a, b) => a + b, 0),
       files,
       allowlist,
+      baseExceptions,
     });
   }
-  const entry = (count) => ({ count, reason: "fixture", owner: "test", diesAt: "never" });
+  const entry = (count) => ({
+    count,
+    reason: "fixture",
+    owner: "test",
+    diesAt: "never",
+  });
 
   it("refuses --write when the live total rises above the committed baseline", () => {
     write("packages/core/a.ts", 'const id = "codex";\n');
@@ -196,7 +278,10 @@ describe("ratchet CLI refusal paths (fixture root)", () => {
     expect(r.code, r.out).toBe(1);
     expect(r.out).toMatch(/Refusing to raise the baseline \(0 → 1\)/);
     // The override is the documented escape hatch.
-    expect(run(["--write"], { BB_RATCHET_ROOT: dir, BB_RATCHET_ALLOW_INCREASE: "1" }).code).toBe(0);
+    expect(
+      run(["--write"], { BB_RATCHET_ROOT: dir, BB_RATCHET_ALLOW_INCREASE: "1" })
+        .code,
+    ).toBe(0);
   });
 
   it("fails the exact-match check when a new core file carries a reference", () => {
@@ -212,9 +297,13 @@ describe("ratchet CLI refusal paths (fixture root)", () => {
     expect(r.out).toMatch(/\+ packages\/core\/b\.ts: 1/);
   });
 
-  it("fails --base when a file's count rose vs the base ref, even with a regenerated baseline", () => {
+  it("fails --base when a file's count rose vs the base ref without a documented exception", () => {
     const git = (...args) =>
-      execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      execFileSync("git", args, {
+        cwd: dir,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
     git("init", "-q");
     git("config", "user.email", "ratchet@test");
     git("config", "user.name", "ratchet");
@@ -231,16 +320,56 @@ describe("ratchet CLI refusal paths (fixture root)", () => {
       "scripts/provider-literal-baseline.json",
       baseline({ "packages/core/a.ts": 2 }, { "packages/core/a.ts": entry(2) }),
     );
-    expect(run([], { BB_RATCHET_ROOT: dir }).code).toBe(0); // exact match alone passes
     const r = run(["--base", "HEAD"], { BB_RATCHET_ROOT: dir });
     expect(r.code, r.out).toBe(1);
     expect(r.out).toMatch(/FAILED vs HEAD/);
     expect(r.out).toMatch(/↑ packages\/core\/a\.ts: 1 → 2/);
   });
 
+  it("accepts a base increase only when the exact count has a documented exception", () => {
+    const git = (...args) =>
+      execFileSync("git", args, {
+        cwd: dir,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    git("init", "-q");
+    git("config", "user.email", "ratchet@test");
+    git("config", "user.name", "ratchet");
+    write(
+      "docs/fork-delta/fixture.md",
+      "- **Capability ID:** `fixture-compatibility-boundary`\n",
+    );
+    write("scripts/provider-literal-baseline.json", baseline({}));
+    git("add", "-A");
+    git("commit", "-q", "-m", "base");
+    write("packages/core/a.ts", 'const id = "codex";\n');
+    write(
+      "scripts/provider-literal-baseline.json",
+      baseline(
+        { "packages/core/a.ts": 1 },
+        { "packages/core/a.ts": entry(1) },
+        {
+          "packages/core/a.ts": {
+            count: 1,
+            capabilityId: "fixture-compatibility-boundary",
+            evidence: "docs/fork-delta/fixture.md:1",
+          },
+        },
+      ),
+    );
+    const exact = run([], { BB_RATCHET_ROOT: dir });
+    expect(exact.code, exact.out).toBe(0);
+    const againstBase = run(["--base", "HEAD"], { BB_RATCHET_ROOT: dir });
+    expect(againstBase.code, againstBase.out).toBe(0);
+  });
+
   it("fails when a counted file has no allowlist entry", () => {
     write("packages/core/a.ts", 'const id = "codex";\n');
-    write("scripts/provider-literal-baseline.json", baseline({ "packages/core/a.ts": 1 }));
+    write(
+      "scripts/provider-literal-baseline.json",
+      baseline({ "packages/core/a.ts": 1 }),
+    );
     const r = run([], { BB_RATCHET_ROOT: dir });
     expect(r.code, r.out).toBe(1);
     expect(r.out).toMatch(/outside the allowlist/);

@@ -533,7 +533,7 @@ describe("GeneratedConversationMessage markdown body", () => {
     expect(container.querySelector("pre code")?.textContent).toContain(
       "https://example.com/private.png",
     );
-    expect(screen.getByText("mermaid")).not.toBeNull();
+    expect(screen.getByText("Mermaid")).not.toBeNull();
     expect(screen.queryByText("Rendering diagram...")).toBeNull();
     expect(screen.queryByRole("img", { name: "Mermaid diagram" })).toBeNull();
   });

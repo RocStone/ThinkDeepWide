@@ -6,8 +6,8 @@ inside QuickJS while delegating actual reasoning to ordinary BB threads.
 
 The author-facing native surface is intentionally one tool:
 `bb_workflow_run`. Validation, inspection, listing, and cancellation use the
-`bb workflows` CLI documented below. Provider and model discovery uses BB's
-built-in `bb provider` commands. Structured workers separately
+`tdw workflows` CLI documented below. Provider and model discovery uses BB's
+built-in `tdw provider` commands. Structured workers separately
 receive only `bb_workflow_result`; ordinary authoring agents never receive that
 worker tool.
 
@@ -75,7 +75,7 @@ an inline `script`, a workspace `scriptPath`, or a workflow `name`. The older
 `.bb/workflows/<name>.js`. There is no plugin-bundled workflow discovery.
 
 File and name sources are resolved on the workflow origin environment's host,
-not on the bb server machine. BB reads them through the environment `hostId`
+not on the ThinkDeepWide server machine. BB reads them through the environment `hostId`
 with `rootPath` confinement to its workspace. Traversal and outside absolute or
 UNC paths, missing workspace roots, non-UTF-8 content, and sources larger than
 512 KiB are rejected. QuickJS receives only the resolved source text and never
@@ -158,24 +158,24 @@ Useful checks:
 ```bash
 pnpm exec turbo run typecheck --filter=bb-plugin-workflows
 pnpm exec turbo run test --filter=bb-plugin-workflows --force
-bb plugin build plugins/workflows
+tdw plugin build plugins/workflows
 ```
 
 User-facing commands (run these from a BB project thread) are:
 
 ```bash
-bb workflows validate --script '<javascript>'
-bb workflows validate --file .bb/workflows/review.js
-bb workflows validate --name review
-bb workflows run --script '<javascript>' --args '<json>'
-bb workflows run --file .bb/workflows/review.js --resume <run-id>
-bb workflows run --name review
-bb workflows status <run-id>
-bb workflows history <run-id> --cursor 0 --limit 100
-bb workflows list --limit 20
-bb workflows stop <run-id>
-bb provider list --environment "$BB_ENVIRONMENT_ID" --json
-bb provider models <provider-id> --environment "$BB_ENVIRONMENT_ID" --json
+tdw workflows validate --script '<javascript>'
+tdw workflows validate --file .bb/workflows/review.js
+tdw workflows validate --name review
+tdw workflows run --script '<javascript>' --args '<json>'
+tdw workflows run --file .bb/workflows/review.js --resume <run-id>
+tdw workflows run --name review
+tdw workflows status <run-id>
+tdw workflows history <run-id> --cursor 0 --limit 100
+tdw workflows list --limit 20
+tdw workflows stop <run-id>
+tdw provider list --environment "$BB_ENVIRONMENT_ID" --json
+tdw provider models <provider-id> --environment "$BB_ENVIRONMENT_ID" --json
 ```
 
 `status` is deliberately bounded: it returns run state, phase, call counts,
@@ -192,7 +192,7 @@ transcript:
 ```bash
 run=<run-id>
 mkdir -p "$BB_THREAD_STORAGE/workflows"
-bb workflows history "$run" --cursor 0 --limit 100 \
+tdw workflows history "$run" --cursor 0 --limit 100 \
   > "$BB_THREAD_STORAGE/workflows/$run.jsonl"
 ```
 
@@ -212,8 +212,8 @@ the server arbitrary filesystem-write access.
 
 Before selecting an explicit provider tuple, query only the relevant provider
 with BB's built-in commands above. Never infer ACP model IDs from a provider
-name: for example, an ACP provider can advertise `grok-4.5` even though neither
-that model ID nor its reasoning options can be derived from `acp-grok`.
+name: the provider id alone does not determine its advertised model IDs or
+reasoning options.
 
 `--source` is retained as an inline alias for `--script`. `run` and `validate`
 share source resolution and validation. Validation checks the 512 KiB limit,

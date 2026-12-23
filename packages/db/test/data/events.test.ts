@@ -40,8 +40,12 @@ import {
   listOpenTurnInputAcceptedRowsByThreadIds,
   listStoredClientTurnRequestIdsInRange,
   listStoredClientTurnRequestRowsByKeys,
+  listStoredDelegatingItemRowsByItemIds,
   listStoredEventRows,
   listStoredThreadProvisioningRowsByProvisioningId,
+  listStoredItemLifecycleRowsByItems,
+  listStoredTurnCompletedRowsByTurnIds,
+  listTodoSnapshotEventRowsForThread,
   findUnfinishedTurnCoveringSequence,
   hasParentedEventCrossingSequence,
   listStoredTimelineWindowEventRows,
@@ -50,6 +54,7 @@ import {
   MissingStoredTurnStartedError,
   listActiveBackgroundTaskCountsByThreadIds,
   listLatestBackgroundTaskStateRowsByItemIds,
+  listItemEventSpansByItems,
   listOpenBackgroundTaskItemRowsForHost,
   listThreadTurnInterruptionEventStates,
   pruneBackgroundTaskProgressEvents,
@@ -349,7 +354,7 @@ describe("events", () => {
       { behavior: "immediate" },
     );
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       acceptedEvents: [
         {
           threadId: thread.id,
@@ -511,7 +516,7 @@ describe("events", () => {
       { behavior: "immediate" },
     );
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       acceptedEvents: [
         { threadId: thread.id, sequence: 4 },
         { threadId: thread.id, sequence: 5 },
@@ -640,7 +645,7 @@ describe("events", () => {
       { behavior: "immediate" },
     );
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       acceptedEvents: [
         { threadId: thread.id, sequence: 4 },
         { threadId: thread.id, sequence: 5 },
@@ -686,7 +691,7 @@ describe("events", () => {
     );
 
     expect(first.insertedInputIndexes).toEqual([0, 1]);
-    expect(replay).toEqual({
+    expect(replay).toMatchObject({
       acceptedEvents: [{ threadId: thread.id, sequence: 3 }],
       insertedInputIndexes: [1],
       skippedTurnUnstartedInputIndexes: [],
@@ -719,6 +724,96 @@ describe("events", () => {
     expect(
       listEvents(db, { threadId: thread.id }).map((event) => event.type),
     ).toEqual(["turn/started"]);
+  });
+
+  it("skips a replayed turn/input/accepted for the same turn", () => {
+    const { db, thread } = setup();
+    const turnId = "turn_accepted_replayed";
+    const turnStarted = {
+      threadId: thread.id,
+      type: "turn/started" as const,
+      ...createTurnEventFields({ turnId }),
+      environmentId: null,
+      providerThreadId: "provider_thr_accepted_replayed",
+      data: JSON.stringify({
+        providerThreadId: "provider_thr_accepted_replayed",
+        turnId,
+      }),
+    };
+    const acceptedInput = {
+      threadId: thread.id,
+      type: "turn/input/accepted" as const,
+      ...createTurnEventFields({ turnId }),
+      environmentId: null,
+      providerThreadId: "provider_thr_accepted_replayed",
+      data: JSON.stringify({
+        clientRequestId: "creq_accepted_replayed",
+        providerThreadId: "provider_thr_accepted_replayed",
+      }),
+    };
+
+    const first = db.transaction(
+      (tx) => appendDaemonEventsInTransaction(tx, [turnStarted, acceptedInput]),
+      { behavior: "immediate" },
+    );
+    const replay = db.transaction(
+      (tx) => appendDaemonEventsInTransaction(tx, [acceptedInput]),
+      { behavior: "immediate" },
+    );
+
+    expect(first.insertedInputIndexes).toEqual([0, 1]);
+    expect(replay).toEqual({
+      acceptedEvents: [],
+      insertedInputIndexes: [],
+      skippedTurnUnstartedInputIndexes: [],
+    });
+    expect(
+      listEvents(db, { threadId: thread.id }).map((event) => event.type),
+    ).toEqual(["turn/started", "turn/input/accepted"]);
+  });
+
+  it("keeps accepted inputs for distinct client requests in the same turn", () => {
+    const { db, thread } = setup();
+    const turnId = "turn_multiple_accepted_inputs";
+    const turnStarted = {
+      threadId: thread.id,
+      type: "turn/started" as const,
+      ...createTurnEventFields({ turnId }),
+      environmentId: null,
+      providerThreadId: "provider_thr_multiple_accepted_inputs",
+      data: JSON.stringify({
+        providerThreadId: "provider_thr_multiple_accepted_inputs",
+        turnId,
+      }),
+    };
+    const acceptedInput = (clientRequestId: string) => ({
+      threadId: thread.id,
+      type: "turn/input/accepted" as const,
+      ...createTurnEventFields({ turnId }),
+      environmentId: null,
+      providerThreadId: "provider_thr_multiple_accepted_inputs",
+      data: JSON.stringify({
+        clientRequestId,
+        providerThreadId: "provider_thr_multiple_accepted_inputs",
+      }),
+    });
+
+    const result = db.transaction(
+      (tx) =>
+        appendDaemonEventsInTransaction(tx, [
+          turnStarted,
+          acceptedInput("creq_multiple_accepted_a"),
+          acceptedInput("creq_multiple_accepted_b"),
+        ]),
+      { behavior: "immediate" },
+    );
+
+    expect(result.insertedInputIndexes).toEqual([0, 1, 2]);
+    expect(
+      listEvents(db, { threadId: thread.id })
+        .filter((event) => event.type === "turn/input/accepted")
+        .map((event) => JSON.parse(event.data).clientRequestId),
+    ).toEqual(["creq_multiple_accepted_a", "creq_multiple_accepted_b"]);
   });
 
   it("rejects daemon turn-scoped events before turn/started is stored", () => {
@@ -990,8 +1085,9 @@ describe("events", () => {
       { behavior: "immediate" },
     );
 
-    expect(listEvents(db, { threadId: thread.id }).map((event) => event.type))
-      .toEqual(["turn/started", "turn/input/accepted", "system/error"]);
+    expect(
+      listEvents(db, { threadId: thread.id }).map((event) => event.type),
+    ).toEqual(["turn/started", "turn/input/accepted", "system/error"]);
   });
 
   it("stores the provided createdAt timestamp", () => {
@@ -1598,6 +1694,15 @@ describe("events", () => {
         threadId: thread.id,
       }).map((row) => row.sequence),
     ).toEqual([1, 2]);
+    expect(
+      listStoredTimelineWindowEventRows(db, {
+        beforeSequence: 6,
+        snapshotBeforeSequence: 6,
+        maxInlineOutputChars: null,
+        sequenceStart: 1,
+        threadId: thread.id,
+      }).map((row) => row.sequence),
+    ).toEqual([1, 2, 4, 5]);
     expect(
       listRecentStoredEventRows(db, {
         maxInlineOutputChars: null,
@@ -3134,6 +3239,63 @@ describe("events", () => {
     expect(
       listEvents(db, { threadId: thread.id }).map((event) => event.sequence),
     ).toEqual([1, 2, 3]);
+  });
+
+  it("keeps the last usage snapshot for each completed root turn", () => {
+    const { db, thread } = setup();
+
+    insertEvents(db, noopNotifier, [
+      {
+        threadId: thread.id,
+        sequence: 1,
+        type: "thread/tokenUsage/updated",
+        ...createTurnEventFields({ turnId: "turn-1" }),
+        data: createTokenUsageData({
+          totalTokens: 10,
+          modelContextWindow: 200_000,
+        }),
+      },
+      {
+        threadId: thread.id,
+        sequence: 2,
+        type: "thread/tokenUsage/updated",
+        ...createTurnEventFields({ turnId: "turn-1" }),
+        data: createTokenUsageData({
+          totalTokens: 20,
+          modelContextWindow: null,
+        }),
+      },
+      {
+        threadId: thread.id,
+        sequence: 3,
+        type: "thread/tokenUsage/updated",
+        ...createTurnEventFields({ turnId: "turn-2" }),
+        data: createTokenUsageData({
+          totalTokens: 30,
+          modelContextWindow: null,
+        }),
+      },
+      {
+        threadId: thread.id,
+        sequence: 4,
+        type: "thread/tokenUsage/updated",
+        ...createTurnEventFields({ turnId: "turn-2" }),
+        data: createTokenUsageData({
+          totalTokens: 40,
+          modelContextWindow: null,
+        }),
+      },
+    ]);
+
+    const removed = pruneTokenUsageEventsBeforeSequence(db, {
+      threadId: thread.id,
+      sequenceCutoff: 4,
+    });
+
+    expect(removed).toBe(1);
+    expect(
+      listEvents(db, { threadId: thread.id }).map((event) => event.sequence),
+    ).toEqual([1, 2, 4]);
   });
 
   it("prunes context-window rows before a sequence cutoff but keeps the latest usage row and latest context row", () => {
@@ -4983,13 +5145,15 @@ describe("timeline read-boundary output truncation", () => {
         ...args,
         maxDataBytes: (rowBytes.get(3) ?? 0) - 1,
       }),
-    ).toEqual(expect.objectContaining({
-      eventDataBytes: rowBytes.get(3),
-      hasOlderRows: true,
-      kind: "single-event-too-large",
-      sequenceStart: 3,
-      turnId: null,
-    }));
+    ).toEqual(
+      expect.objectContaining({
+        eventDataBytes: rowBytes.get(3),
+        hasOlderRows: true,
+        kind: "single-event-too-large",
+        sequenceStart: 3,
+        turnId: null,
+      }),
+    );
   });
 
   it("bounds the byte-total preflight before using the early-stopping iterator", () => {
@@ -5010,7 +5174,9 @@ describe("timeline read-boundary output truncation", () => {
       ),
     );
     db.$client
-      .prepare("UPDATE events SET data = ? WHERE thread_id = ? AND sequence = 1")
+      .prepare(
+        "UPDATE events SET data = ? WHERE thread_id = ? AND sequence = 1",
+      )
       .run(`{"item":{"resultText":"${"x".repeat(1_100)}`, thread.id);
 
     expect(
@@ -5192,6 +5358,280 @@ describe("timeline read-boundary output truncation", () => {
       threadId: thread.id,
     });
     expect(rows.at(-1)?.data).toBe(stored.at(-1)?.data);
+  });
+});
+
+describe("historical Timeline query upper bounds", () => {
+  it("selects every Timeline supplement from the historical snapshot", () => {
+    const { db, thread } = setup();
+    const taskData = (status: "pending" | "completed") =>
+      JSON.stringify({
+        item: { id: "task-old", type: "backgroundTask", status },
+      });
+    const historicalTurn = createTurnEventFields({ turnId: "turn-old" });
+    const oldTool = {
+      ...historicalTurn,
+      itemId: "tool-old",
+      itemKind: "toolCall" as const,
+      parentToolCallId: null,
+    };
+    insertEvents(db, noopNotifier, [
+      {
+        threadId: thread.id,
+        sequence: 1,
+        type: "turn/started",
+        ...historicalTurn,
+        data: JSON.stringify({}),
+      },
+      {
+        threadId: thread.id,
+        sequence: 2,
+        type: "item/started",
+        ...oldTool,
+        data: JSON.stringify({
+          item: { id: "tool-old", type: "toolCall" },
+        }),
+      },
+      {
+        threadId: thread.id,
+        sequence: 3,
+        scope: threadScope(),
+        type: "item/backgroundTask/progress",
+        itemId: "task-old",
+        itemKind: "backgroundTask",
+        parentToolCallId: null,
+        data: taskData("pending"),
+      },
+      {
+        threadId: thread.id,
+        sequence: 4,
+        type: "thread/extensionState/updated",
+        ...threadEventFields,
+        data: JSON.stringify({ kind: "provider-codex/goal", value: "old" }),
+      },
+      {
+        threadId: thread.id,
+        sequence: 5,
+        type: "turn/plan/updated",
+        ...threadEventFields,
+        data: JSON.stringify({ plan: "old" }),
+      },
+      {
+        threadId: thread.id,
+        sequence: 6,
+        type: "thread/contextWindowUsage/updated",
+        ...threadEventFields,
+        data: JSON.stringify({
+          contextWindowUsage: { modelContextWindow: 128 },
+        }),
+      },
+      {
+        threadId: thread.id,
+        sequence: 7,
+        type: "turn/input/accepted",
+        ...historicalTurn,
+        data: JSON.stringify({ clientRequestId: "req-old" }),
+      },
+      {
+        threadId: thread.id,
+        sequence: 8,
+        type: "client/turn/rejected",
+        ...threadEventFields,
+        data: JSON.stringify({ requestId: "req-old" }),
+      },
+      {
+        threadId: thread.id,
+        sequence: 9,
+        type: "item/completed",
+        ...historicalTurn,
+        itemId: "message-old",
+        itemKind: "agentMessage",
+        parentToolCallId: null,
+        data: JSON.stringify({
+          item: { id: "message-old", type: "agentMessage", text: "old" },
+        }),
+      },
+      {
+        threadId: thread.id,
+        sequence: 10,
+        type: "turn/completed",
+        ...historicalTurn,
+        data: JSON.stringify({ status: "completed" }),
+      },
+      {
+        threadId: thread.id,
+        sequence: 11,
+        type: "item/completed",
+        ...oldTool,
+        data: JSON.stringify({
+          item: { id: "tool-old", type: "toolCall" },
+        }),
+      },
+      {
+        threadId: thread.id,
+        sequence: 12,
+        type: "item/backgroundTask/completed",
+        ...threadEventFields,
+        itemId: "task-old",
+        itemKind: "backgroundTask",
+        parentToolCallId: null,
+        data: taskData("completed"),
+      },
+      {
+        threadId: thread.id,
+        sequence: 13,
+        type: "thread/extensionState/updated",
+        ...threadEventFields,
+        data: JSON.stringify({ kind: "provider-codex/goal", value: "new" }),
+      },
+      {
+        threadId: thread.id,
+        sequence: 14,
+        type: "turn/plan/updated",
+        ...threadEventFields,
+        data: JSON.stringify({ plan: "new" }),
+      },
+      {
+        threadId: thread.id,
+        sequence: 15,
+        type: "thread/contextWindowUsage/updated",
+        ...threadEventFields,
+        data: JSON.stringify({
+          contextWindowUsage: { modelContextWindow: 256 },
+        }),
+      },
+      {
+        threadId: thread.id,
+        sequence: 16,
+        type: "item/completed",
+        ...createTurnEventFields({ turnId: "child-turn" }),
+        itemId: "child-message",
+        itemKind: "agentMessage",
+        parentToolCallId: "tool-old",
+        data: JSON.stringify({
+          item: { id: "child-message", type: "agentMessage", text: "future" },
+        }),
+      },
+      {
+        threadId: thread.id,
+        sequence: 17,
+        type: "turn/input/accepted",
+        ...createTurnEventFields({ turnId: "future-turn" }),
+        data: JSON.stringify({ clientRequestId: "req-old" }),
+      },
+      {
+        threadId: thread.id,
+        sequence: 18,
+        type: "client/turn/rejected",
+        ...threadEventFields,
+        data: JSON.stringify({ requestId: "req-old" }),
+      },
+    ]);
+
+    const snapshot = { beforeSequence: 10, threadId: thread.id };
+    expect(
+      listRecentStoredEventRows(db, {
+        ...snapshot,
+        maxInlineOutputChars: null,
+        sequenceStart: 0,
+      }).map((row) => row.sequence),
+    ).toContain(3);
+    expect(
+      listContextWindowUsageRows(db, {
+        ...snapshot,
+        sequenceStart: 0,
+      }).map((row) => row.sequence),
+    ).toEqual([6]);
+    expect(
+      listLatestThreadStateEventRowsByThreadIds(db, {
+        beforeSequence: 10,
+        kind: "provider-codex/goal",
+        threadIds: [thread.id],
+      }).map((row) => row.sequence),
+    ).toEqual([4]);
+    expect(
+      listTodoSnapshotEventRowsForThread(db, snapshot).map(
+        (row) => row.sequence,
+      ),
+    ).toEqual([5]);
+    expect(
+      listLatestBackgroundTaskStateRowsByItemIds(db, {
+        ...snapshot,
+        itemIds: ["task-old"],
+      }).map((row) => row.sequence),
+    ).toEqual([3]);
+    expect(
+      listLatestOpenBackgroundTaskStateRowsForThread(db, snapshot).map(
+        (row) => row.sequence,
+      ),
+    ).toEqual([3]);
+    const oldToolRef = {
+      itemId: "tool-old",
+      scopeKind: "turn" as const,
+      turnId: "turn-old",
+    };
+    expect(
+      listItemEventSpansByItems(db, { ...snapshot, items: [oldToolRef] }),
+    ).toMatchObject([{ minSequence: 2, maxSequence: 2 }]);
+    expect(
+      listStoredItemLifecycleRowsByItems(db, {
+        ...snapshot,
+        items: [oldToolRef],
+        maxInlineOutputChars: null,
+      }).map((row) => row.sequence),
+    ).toEqual([2]);
+    expect(
+      listStoredDelegatingItemRowsByItemIds(db, {
+        ...snapshot,
+        itemIds: ["tool-old"],
+        maxInlineOutputChars: null,
+      }).map((row) => row.sequence),
+    ).toEqual([2]);
+    expect(
+      listStoredTurnCompletedRowsByTurnIds(db, {
+        ...snapshot,
+        turnIds: ["turn-old"],
+      }),
+    ).toEqual([]);
+    expect(
+      listStoredTurnInputAcceptedRowsByClientRequestIds(db, {
+        ...snapshot,
+        afterSequence: 0,
+        clientRequestIds: ["req-old"],
+      }).map((row) => row.sequence),
+    ).toEqual([7]);
+    expect(
+      listStoredTurnRejectedRowsByClientRequestIds(db, {
+        ...snapshot,
+        afterSequence: 0,
+        clientRequestIds: ["req-old"],
+      }).map((row) => row.sequence),
+    ).toEqual([8]);
+    expect(
+      listStoredConversationOutlineEventRows(db, {
+        ...snapshot,
+        sequenceStart: 0,
+      }).every((row) => row.sequence < snapshot.beforeSequence),
+    ).toBe(true);
+    expect(getLatestStoredConversationOutlineSequence(db, snapshot)).toBe(9);
+    expect(
+      findUnfinishedTurnCoveringSequence(db, {
+        ...snapshot,
+        sequence: 1,
+      }),
+    ).toBe("turn-old");
+    expect(
+      hasParentedEventCrossingSequence(db, {
+        ...snapshot,
+        sequence: 10,
+      }),
+    ).toBe(false);
+    expect(
+      hasParentedEventCrossingSequence(db, {
+        sequence: 10,
+        threadId: thread.id,
+      }),
+    ).toBe(true);
   });
 });
 

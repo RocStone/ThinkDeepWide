@@ -26,7 +26,7 @@ const repoRoot = resolve(packageRoot, "..", "..");
 
 function resolveResetDataDir(mode: BbRuntimeMode): string {
   if (mode === "dev") {
-    return resolveCurrentDevInstanceConfig(repoRoot).dataDir;
+    return resolveCurrentDevInstanceConfig(repoRoot).instanceRoot;
   }
 
   return resolveRuntimeDataDir({
@@ -50,7 +50,7 @@ export function resolveResetTargets(args: Set<string>): string[] {
         homeDir: homedir(),
         mode: "prod",
       }),
-      resolveCurrentDevInstanceConfig(repoRoot).dataDir,
+      resolveCurrentDevInstanceConfig(repoRoot).instanceRoot,
     ]);
   }
 
@@ -76,7 +76,7 @@ export function ensureSafeTargets(targets: string[]): void {
 
 export function renderHelpText(): string {
   return `
-  ${bold("bb reset")}
+  ${bold("tdw reset")}
 
   ${dim("Usage")}
     pnpm reset -- [--all] [--yes]
@@ -86,7 +86,7 @@ export function renderHelpText(): string {
     --yes   Skip the interactive confirmation prompt
 
   ${dim("Notes")}
-    Removes bb-managed state directories (${dim("~/.bb")}, ${dim("~/.bb-dev/<checkout-instance>")}).
+    Removes ThinkDeepWide state directories (${dim("~/.thinkdeepwide")}, ${dim("~/.thinkdeepwide-dev/<checkout-instance>")}).
     Does not touch external provider config managed by other tools.
     Production resets respect BB_DATA_DIR. Development resets always target this checkout's dev data directory.
 \n`;
@@ -133,7 +133,7 @@ async function main(argv: string[] = process.argv.slice(2)): Promise<void> {
     return;
   }
 
-  process.stdout.write(`\n  ${bold("bb reset")}\n`);
+  process.stdout.write(`\n  ${bold("tdw reset")}\n`);
 
   const targets = resolveResetTargets(args);
   ensureSafeTargets(targets);
@@ -167,7 +167,7 @@ async function main(argv: string[] = process.argv.slice(2)): Promise<void> {
   process.stdout.write("\n");
 
   if (removedCount === 0) {
-    log(dim("●"), "No bb-managed data directories were present");
+    log(dim("●"), "No ThinkDeepWide-managed data directories were present");
   } else {
     log(green("●"), bold("Reset complete"));
   }

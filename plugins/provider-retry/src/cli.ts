@@ -39,17 +39,17 @@ export function registerProviderRetryCli(bb: BbPluginApi): void {
       {
         name: "status",
         summary: "Show pending automatic provider retries",
-        usage: "bb provider-retry status [thread-id] [--json]",
+        usage: "tdw provider-retry status [thread-id] [--json]",
       },
       {
         name: "cancel",
         summary: "Cancel a pending automatic provider retry",
-        usage: "bb provider-retry cancel <thread-id> [--json]",
+        usage: "tdw provider-retry cancel <thread-id> [--json]",
       },
       {
         name: "retry",
         summary: "Send a pending provider retry now instead of waiting",
-        usage: "bb provider-retry retry <thread-id> [--json]",
+        usage: "tdw provider-retry retry <thread-id> [--json]",
       },
     ],
     async run(argv, context) {
@@ -58,7 +58,7 @@ export function registerProviderRetryCli(bb: BbPluginApi): void {
         return {
           exitCode: 2,
           stderr:
-            "Usage: bb provider-retry <status|cancel|retry> [thread-id] [--json]\n",
+            "Usage: tdw provider-retry <status|cancel|retry> [thread-id] [--json]\n",
         };
       }
       const json = args.includes("--json");
@@ -87,7 +87,7 @@ export function registerProviderRetryCli(bb: BbPluginApi): void {
       if (threadId === null) {
         return {
           exitCode: 2,
-          stderr: `A thread id is required: bb provider-retry ${command} <thread-id>\n`,
+          stderr: `A thread id is required: tdw provider-retry ${command} <thread-id>\n`,
         };
       }
       const queued = await findQueuedRetry(bb, threadId);

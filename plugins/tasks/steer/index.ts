@@ -27,7 +27,7 @@ function steerPrompt(
   return (
     `New comment on task ${taskKey} from ${authorName}: ${body}\n\n` +
     "Treat this as updated context for your work on this task; " +
-    `reply via bb tasks comment ${taskKey} when relevant.`
+    `reply via tdw tasks comment ${taskKey} when relevant.`
   );
 }
 

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   systemErrorEventDataSchema,
+  systemGitHubActionsAttentionEventDataSchema,
   systemInteractionLifecycleEventDataSchema,
   systemPermissionGrantLifecycleEventDataSchema,
   systemLegacyUserMessageEventDataSchema,
@@ -486,6 +487,7 @@ const unscopedProviderEventSchema = z.discriminatedUnion("type", [
     type: z.literal("thread/identity"),
     threadId: z.string(),
     providerThreadId: z.string(),
+    providerSessionId: z.string().min(1).optional(),
   }),
   z.object({
     type: z.literal("turn/started"),
@@ -786,6 +788,13 @@ const unscopedSystemEventSchema = z.discriminatedUnion("type", [
       threadId: z.string(),
     })
     .merge(systemOperationEventDataSchema),
+  z
+    .object({
+      type: z.literal("system/github-actions/attention"),
+      threadId: z.string(),
+      scope: threadEventScopeSchema,
+    })
+    .merge(systemGitHubActionsAttentionEventDataSchema),
   z
     .object({
       type: z.literal("system/interaction/lifecycle"),

@@ -121,6 +121,7 @@ export interface QueuedMessageInlineEditor {
 }
 
 export interface QueuedMessagesListProps {
+  threadId?: string;
   attachedToComposer: boolean;
   queuedMessages: readonly ThreadQueuedMessage[];
   resolveMentionLink?: PromptMentionLinkResolver;
@@ -147,6 +148,7 @@ interface QueuedMessagePreviewText {
 }
 
 interface QueuedMessageRowProps {
+  threadId?: string;
   queuedMessage: ThreadQueuedMessage;
   resolveMentionLink?: PromptMentionLinkResolver;
   index: number;
@@ -736,6 +738,7 @@ function QueuedMessageProcessingLine({ label }: { label: string }) {
 }
 
 const QueuedMessageRow = memo(function QueuedMessageRow({
+  threadId,
   queuedMessage,
   resolveMentionLink,
   index,
@@ -1139,6 +1142,7 @@ export function QueuedMessagesPendingCard({
 }
 
 export function QueuedMessagesList({
+  threadId,
   attachedToComposer,
   queuedMessages,
   resolveMentionLink,
@@ -1638,6 +1642,7 @@ export function QueuedMessagesList({
       queueItems.push(
         <QueuedMessageRow
           key={queuedMessage.id}
+          threadId={threadId}
           queuedMessage={queuedMessage}
           resolveMentionLink={resolveMentionLink}
           index={messageIndex}

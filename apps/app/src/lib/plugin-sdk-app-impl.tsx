@@ -27,6 +27,7 @@ import {
   useRealtimeConnectionState,
   useRpc,
   useSettings,
+  experimental_useAppLocale,
   experimental_useAppPanel,
   experimental_useFixedTabTarget,
 } from "./plugin-sdk-hooks";
@@ -38,6 +39,7 @@ import {
 import { useSidebarThreadSplit } from "./plugin-sidebar-split";
 import { useAppNavigationHost } from "./app-navigation-host";
 import { useCodeTheme } from "./plugin-code-theme";
+import { usePluginLocalFolderPicker } from "./plugin-local-folder-picker";
 
 export const pluginSdkAppImplementation = installDeprecatedAliases(
   {
@@ -52,6 +54,8 @@ export const pluginSdkAppImplementation = installDeprecatedAliases(
     useRealtimeConnectionState,
     useRpc,
     useSettings,
+    experimental_useAppLocale,
+    experimental_useLocalFolderPicker: usePluginLocalFolderPicker,
     ThreadChat: PluginThreadChat,
     Markdown: PluginMarkdown,
     experimental_FileLink: ExperimentalFileLink,

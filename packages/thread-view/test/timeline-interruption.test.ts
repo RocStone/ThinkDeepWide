@@ -3,8 +3,10 @@ import type { ThreadEventRow } from "@bb/domain";
 import type { TimelineRow } from "@bb/server-contract";
 import {
   createTimelineEventFactory,
+  fromRows,
   renderTimelineFixture,
 } from "./timeline-test-harness.js";
+import { filterRecoveredSyntheticDisconnectEvents } from "../src/group-event-projection-turns.js";
 
 type TimelineWorkRow = Extract<TimelineRow, { kind: "work" }>;
 type TimelineSystemRow = Extract<TimelineRow, { kind: "system" }>;
@@ -62,6 +64,35 @@ function renderIdleTimeline(events: ThreadEventRow[]) {
     },
   });
 }
+
+function syntheticDisconnectEvents(
+  event: ReturnType<typeof createTimelineEventFactory>,
+  args: { cause?: "host-connection-lost" } = {},
+): ThreadEventRow[] {
+  return [
+    event.turnStarted({ turnId: "turn-1", createdAt: 0 }),
+    event.turnCompleted({
+      status: "interrupted",
+      turnId: "turn-1",
+      createdAt: 1_000,
+    }),
+    event.systemError({
+      code: "thread_command_failed",
+      detail: "Please retry the thread to continue.",
+      message: "Thread interrupted because the host daemon disconnected",
+      turnId: "turn-1",
+      createdAt: 1_000,
+    }),
+    event.systemThreadInterrupted({
+      ...(args.cause ? { cause: args.cause } : {}),
+      reason: "host-daemon-restarted",
+      createdAt: 1_000,
+    }),
+  ];
+}
+
+const disconnectedTurnErrorTitle =
+  "Thread interrupted because the host daemon disconnected";
 
 describe("timeline interruption projection", () => {
   it("keeps post-turn automatic compaction pending while the thread is idle", () => {
@@ -320,5 +351,192 @@ describe("timeline interruption projection", () => {
         detail: "Please retry the thread to continue.",
       }),
     ]);
+  });
+
+  it("shows a late answer after host disconnect recovery without the synthetic error", () => {
+    const event = createTimelineEventFactory({ threadId: "thread-1" });
+    const timeline = renderIdleTimeline([
+      ...syntheticDisconnectEvents(event, { cause: "host-connection-lost" }),
+      event.assistantCompleted({
+        itemId: "assistant-after-reconnect",
+        text: "Remote work completed after reconnect.",
+        turnId: "turn-1",
+        createdAt: 1_001,
+      }),
+      event.turnCompleted({
+        status: "completed",
+        turnId: "turn-1",
+        createdAt: 1_001,
+      }),
+    ]);
+
+    expect(timeline.rows).toContainEqual(
+      expect.objectContaining({
+        kind: "conversation",
+        role: "assistant",
+        text: "Remote work completed after reconnect.",
+      }),
+    );
+    expect(getTopLevelSystemRows(timeline.rows)).not.toContainEqual(
+      expect.objectContaining({
+        title: disconnectedTurnErrorTitle,
+      }),
+    );
+  });
+
+  it.each([
+    { name: "a normal new root turn", status: "completed" as const },
+    { name: "a failed new root turn", status: "failed" as const },
+  ])("keeps the recovered answer after $name", ({ status }) => {
+    const event = createTimelineEventFactory({ threadId: "thread-1" });
+    const timeline = renderIdleTimeline([
+      ...syntheticDisconnectEvents(event, { cause: "host-connection-lost" }),
+      event.assistantCompleted({
+        itemId: "assistant-after-reconnect",
+        text: "Remote work completed after reconnect.",
+        turnId: "turn-1",
+        createdAt: 1_001,
+      }),
+      event.turnCompleted({
+        status: "completed",
+        turnId: "turn-1",
+        createdAt: 1_001,
+      }),
+      event.turnStarted({
+        turnId: "turn-2",
+        createdAt: 1_002,
+      }),
+      event.turnCompleted({
+        status,
+        turnId: "turn-2",
+        createdAt: 1_003,
+      }),
+    ]);
+
+    expect(timeline.rows).toContainEqual(
+      expect.objectContaining({
+        kind: "conversation",
+        role: "assistant",
+        text: "Remote work completed after reconnect.",
+      }),
+    );
+    expect(getTopLevelSystemRows(timeline.rows)).not.toContainEqual(
+      expect.objectContaining({
+        title: disconnectedTurnErrorTitle,
+      }),
+    );
+  });
+
+  it("ignores blocking events from another thread while checking recovery", () => {
+    const event = createTimelineEventFactory({ threadId: "thread-1" });
+    const events = [
+      ...syntheticDisconnectEvents(event, { cause: "host-connection-lost" }),
+      event.systemError({
+        message: "The other thread failed",
+        threadId: "thread-2",
+        createdAt: 1_001,
+      }),
+      event.systemThreadInterrupted({
+        threadId: "thread-2",
+        reason: "manual-stop",
+        createdAt: 1_002,
+      }),
+      event.turnStarted({
+        threadId: "thread-2",
+        turnId: "other-turn",
+        createdAt: 1_003,
+      }),
+      event.turnCompleted({
+        status: "failed",
+        threadId: "thread-2",
+        turnId: "other-turn",
+        createdAt: 1_004,
+      }),
+      event.assistantCompleted({
+        itemId: "assistant-after-reconnect",
+        text: "Remote work completed after reconnect.",
+        turnId: "turn-1",
+        createdAt: 1_005,
+      }),
+      event.turnCompleted({
+        status: "completed",
+        turnId: "turn-1",
+        createdAt: 1_005,
+      }),
+    ];
+    const filtered = filterRecoveredSyntheticDisconnectEvents(fromRows(events));
+
+    expect(filtered.map(({ meta }) => meta.seq)).toEqual([
+      1, 5, 6, 7, 8, 9, 10,
+    ]);
+  });
+
+  it.each([
+    "missing connection-loss cause",
+    "later same-turn failure",
+    "later thread interruption",
+    "later root turn",
+  ])("keeps the synthetic error when recovery is blocked by %s", (caseName) => {
+    const event = createTimelineEventFactory({ threadId: "thread-1" });
+    const events = syntheticDisconnectEvents(
+      event,
+      caseName === "missing connection-loss cause"
+        ? {}
+        : { cause: "host-connection-lost" },
+    );
+
+    if (caseName === "later same-turn failure") {
+      events.push(
+        event.turnCompleted({
+          status: "failed",
+          turnId: "turn-1",
+          createdAt: 1_001,
+        }),
+      );
+    }
+    if (caseName === "later thread interruption") {
+      events.push(
+        event.systemThreadInterrupted({
+          reason: "host-daemon-restarted",
+          cause: "host-connection-lost",
+          createdAt: 1_001,
+        }),
+      );
+    }
+    if (caseName === "later root turn") {
+      events.push(
+        event.turnStarted({
+          turnId: "turn-2",
+          createdAt: 1_001,
+        }),
+      );
+    }
+    events.push(
+      event.assistantCompleted({
+        itemId: "assistant-after-recovery-block",
+        text: "This answer must not bypass a later failure.",
+        turnId: "turn-1",
+        createdAt: 1_002,
+      }),
+      event.turnCompleted({
+        status: "completed",
+        turnId: "turn-1",
+        createdAt: 1_002,
+      }),
+    );
+
+    const timeline = renderIdleTimeline(events);
+    expect(getTopLevelSystemRows(timeline.rows)).toContainEqual(
+      expect.objectContaining({
+        title: disconnectedTurnErrorTitle,
+      }),
+    );
+    expect(
+      timeline.rows.some(
+        (row) =>
+          row.kind === "conversation" &&
+          row.text === "This answer must not bypass a later failure.",
+      ),
+    ).toBe(false);
   });
 });

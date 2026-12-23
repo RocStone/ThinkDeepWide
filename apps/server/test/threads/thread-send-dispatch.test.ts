@@ -380,6 +380,11 @@ describe("startup queue waits", () => {
       });
 
       expect(listQueuedThreadMessages(harness.db, thread.id)).toEqual([]);
+      await vi.waitFor(() => {
+        expect(
+          listQueuedThreadCommands(harness, "turn.submit", thread.id),
+        ).toHaveLength(2);
+      });
       expect(
         listQueuedThreadCommands(harness, "turn.submit", thread.id),
       ).toMatchObject([
@@ -455,6 +460,11 @@ describe("startup queue waits", () => {
       });
 
       expect(listQueuedThreadMessages(harness.db, thread.id)).toEqual([]);
+      await vi.waitFor(() => {
+        expect(
+          listQueuedThreadCommands(harness, "turn.submit", thread.id),
+        ).toHaveLength(1);
+      });
       expect(
         listQueuedThreadCommands(harness, "turn.submit", thread.id),
       ).toEqual([
@@ -577,6 +587,11 @@ describe("startup queue waits", () => {
           thread,
         }),
       ).resolves.toEqual({ ok: true, delivery: "sent" });
+      await vi.waitFor(() => {
+        expect(
+          listQueuedThreadCommands(harness, "turn.submit", thread.id),
+        ).toHaveLength(1);
+      });
       expect(
         listQueuedThreadCommands(harness, "turn.submit", thread.id),
       ).toEqual([
@@ -899,6 +914,11 @@ describe("startup queue waits", () => {
         }),
       ).resolves.toBe(true);
       expect(listQueuedThreadMessages(harness.db, thread.id)).toHaveLength(0);
+      await vi.waitFor(() => {
+        expect(
+          listQueuedThreadCommands(harness, "turn.submit", thread.id),
+        ).toHaveLength(2);
+      });
       expect(
         listQueuedThreadCommands(harness, "turn.submit", thread.id),
       ).toHaveLength(2);

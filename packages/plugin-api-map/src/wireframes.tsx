@@ -70,6 +70,7 @@ export function useSurfaceMap(): SurfaceMapState {
 }
 
 export const APP_SHELL_MARKS = [
+  "local-folder-picker",
   "sidebar-navigation",
   "nav-panel",
   "thread-row-status",
@@ -77,6 +78,7 @@ export const APP_SHELL_MARKS = [
   "sidebar-footer",
   "thread-header",
   "timeline-renderers",
+  "conversation-selection-draft-restore",
   "message-directives",
   "message-actions",
   "pending-interaction",
@@ -971,6 +973,13 @@ export function AppShellWireframe() {
         anchor='[data-guide-region="thread-header"]'
         at="above"
       />
+      <MeasuredBadge
+        id="conversation-selection-draft-restore"
+        label="Conversation selection and draft restore in the thread"
+        anchor='[data-guide-fixture="app-window-timeline"]'
+        at="end"
+        align="start"
+      />
       {}
       <MeasuredBadge
         id="content-scripts"
@@ -1138,7 +1147,7 @@ function AppShellWireframeBody({
                         "bg-file-accent/25 text-foreground",
                     )}
                   >
-                    Stripe mock
+                    Payment mock
                   </span>{" "}
                   per test.
                 </p>
@@ -1197,6 +1206,26 @@ function AppShellWireframeBody({
           onTabSelect={onRightPanelTabSelect}
         />
       </div>
+
+      <Mark
+        id="local-folder-picker"
+        label="Native folder picker on the App's local Host"
+        className="absolute bottom-20 left-1/2 z-[7] w-72 -translate-x-1/2 border border-border bg-popover p-3 text-foreground shadow-lg"
+      >
+        <span className="flex items-center gap-2 font-medium">
+          <MiniIcon icon={Folder01Icon} className="size-4" />
+          Choose local export folder
+        </span>
+        <span className="mt-2 block rounded-md border border-border bg-surface-raised-solid px-2 py-1.5 text-2xs text-subtle-foreground">
+          /Users/morgan/Exports
+        </span>
+        <span className="mt-3 flex justify-end gap-2 text-2xs">
+          <span className="rounded px-2 py-1">Cancel</span>
+          <span className="rounded bg-foreground px-2 py-1 text-background">
+            Select folder
+          </span>
+        </span>
+      </Mark>
 
       <Mark
         id="app-overlay"
@@ -1336,7 +1365,7 @@ export function AppShellRightPanel({
                 cases before rerunning the suite.
               </p>
               <div className="rounded-md border-l-2 border-file-accent bg-surface-recessed px-3 py-2 leading-relaxed text-foreground">
-                Next: isolate the Stripe mock per test.
+                Next: isolate the payment mock per test.
               </div>
             </article>
           </div>
@@ -1367,7 +1396,7 @@ export function AppShellRightPanel({
               <div className="grid grid-cols-[24px_24px_1fr] bg-success/10 px-2 py-1 text-success">
                 <span></span>
                 <span>19</span>
-                <span>+ stripeMock.reset()</span>
+                <span>+ paymentMock.reset()</span>
               </div>
               <div className="grid grid-cols-[24px_24px_1fr] bg-success/10 px-2 py-1 text-success">
                 <span></span>

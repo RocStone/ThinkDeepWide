@@ -58,13 +58,13 @@ describe("bb-official marketplace generator", () => {
     );
 
     expect(catalog.name).toBe(BUNDLED_MARKETPLACE_NAME);
-    expect(catalog.displayName).toBe("BB Official");
+    expect(catalog.displayName).toBe("Included in ThinkDeepWide");
     expect(catalog.categories).toEqual(PLUGIN_CATALOG_CATEGORIES);
     expect(catalog.plugins).toHaveLength(BUNDLED_PLUGINS.length);
     expect(catalog.collections).toEqual([
       {
         id: "bb-official",
-        displayName: "BB Official",
+        displayName: "Included in ThinkDeepWide",
         pluginIds: BUNDLED_PLUGINS.map((plugin) => plugin.pluginId),
       },
     ]);
@@ -76,7 +76,12 @@ describe("bb-official marketplace generator", () => {
       );
       expect(entry?.id).toBe(plugin.pluginId);
       expect(entry?.screenshots).toEqual(fields[plugin.name]?.screenshots);
-      expect(entry?.author).toEqual({ name: "BB" });
+    }
+    for (const id of ["chat-tree", "provider-acp", "provider-codex", "github"]) {
+      expect(catalog.plugins.find((entry) => entry.id === id)?.author).toEqual({
+        name: "BB",
+        github: "get-bb",
+      });
     }
   });
 
@@ -184,10 +189,14 @@ describe("bb-official marketplace generator", () => {
       },
     });
 
-    expect(dates.get("sample")).toEqual({
-      publishedAt: "2026-01-02T03:04:05Z",
-      updatedAt: "2026-02-03T04:05:06Z",
-    });
+    const pluginDates = dates.get("sample");
+    expect(pluginDates).toBeDefined();
+    expect(Date.parse(pluginDates!.publishedAt)).toBe(
+      Date.parse("2026-01-02T03:04:05+00:00"),
+    );
+    expect(Date.parse(pluginDates!.updatedAt)).toBe(
+      Date.parse("2026-02-03T04:05:06+00:00"),
+    );
   });
 
   it("omits dates and prints one warning in a shallow repository", async () => {

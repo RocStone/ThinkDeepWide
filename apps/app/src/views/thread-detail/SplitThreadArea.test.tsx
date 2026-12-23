@@ -56,6 +56,7 @@ const viewportState = vi.hoisted(() => ({ compact: false }));
 const sidebarState = vi.hoisted(() => ({ showing: true }));
 const panelFullScreenState = vi.hoisted(() => ({
   isMainCollapsed: false,
+  suppressMainCollapseTransition: false,
 }));
 const panelGroupLayoutState = vi.hoisted(() => ({ layout: [100, 0] }));
 const panelCallbacks = vi.hoisted(
@@ -96,6 +97,7 @@ function RootComposeFixture() {
       composerHost: null,
       contentKey: "new-thread",
       isMainCollapsed: false,
+      suppressMainCollapseTransition: false,
       isOpen: isPanelOpen,
       panel: <div data-testid="hosted-new-thread-panel" />,
       onToggle: () => setIsPanelOpen((open) => !open),
@@ -249,6 +251,7 @@ vi.mock("@/components/plugin/PluginPanelRightPanelHost", () => ({
           </div>
         ),
         onToggle: () => setIsPanelOpen((open) => !open),
+        suppressMainCollapseTransition: false,
         transitionsReady: true,
       }),
       [isPanelOpen, panelPath, pluginId],
@@ -305,6 +308,7 @@ vi.mock("./ThreadDetailView", () => ({
         composerHost,
         contentKey: threadId,
         isMainCollapsed: panelFullScreenState.isMainCollapsed,
+        suppressMainCollapseTransition: false,
         isOpen: isPanelOpen,
         panel: (
           <div data-testid={`hosted-panel-${threadId}`}>

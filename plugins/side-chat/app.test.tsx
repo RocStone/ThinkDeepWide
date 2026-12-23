@@ -77,9 +77,11 @@ describe("reply-in-side-chat message action", () => {
 
     await app.messageActions[0]!.run({
       threadId: "thr_src",
+      experimental_rootThreadId: "thr_src",
       message: {
         id: "msg_1",
         threadId: "thr_src",
+        turnId: "turn_1",
         role: "assistant",
         text: "whole message text",
         sourceSeqEnd: 42,
@@ -128,9 +130,11 @@ describe("reply-in-side-chat message action", () => {
     const openPanel = vi.fn(() => true);
     const context = {
       threadId: "thr_src",
+      experimental_rootThreadId: "thr_src",
       message: {
         id: "msg_1",
         threadId: "thr_src",
+        turnId: "turn_1",
         role: "assistant" as const,
         text: "whole message text",
         sourceSeqEnd: 42,
@@ -158,9 +162,11 @@ describe("reply-in-side-chat message action", () => {
 
     await app.messageActions[0]!.run({
       threadId: "thr_src",
+      experimental_rootThreadId: "thr_src",
       message: {
         id: "msg_1",
         threadId: "thr_src",
+        turnId: "turn_1",
         role: "assistant",
         text: "whole message text",
         sourceSeqEnd: 42,
@@ -191,7 +197,7 @@ describe("SideChatPanel", () => {
   it("renders ThreadChat with the ReplyingTo header and send-to-main action", () => {
     const slot = renderSlot(
       app.threadPanelActions[0]!,
-      { threadId: "thr_src", params },
+      { threadId: "thr_src", params, experimental_closePanel: vi.fn() },
       { rpc: {} },
     );
 
@@ -215,7 +221,7 @@ describe("SideChatPanel", () => {
     const sendToMain = vi.fn(() => ({ ok: true }));
     const slot = renderSlot(
       app.threadPanelActions[0]!,
-      { threadId: "thr_src", params },
+      { threadId: "thr_src", params, experimental_closePanel: vi.fn() },
       { rpc: { sendToMain } },
     );
 
@@ -238,7 +244,11 @@ describe("SideChatPanel", () => {
   it("reports a missing thread reference for malformed params", () => {
     const slot = renderSlot(
       app.threadPanelActions[0]!,
-      { threadId: "thr_src", params: { bogus: true } },
+      {
+        threadId: "thr_src",
+        params: { bogus: true },
+        experimental_closePanel: vi.fn(),
+      },
       { rpc: {} },
     );
     expect(slot.getByRole("alert").textContent).toContain(

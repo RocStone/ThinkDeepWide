@@ -27,13 +27,18 @@ vi.mock("@/hooks/queries/thread-queries", () => ({
 
 vi.mock("./ThreadTimelineSurface.js", () => ({
   ThreadTimelineSurface: ({
+    activeThinkingTurnId,
     ongoingIndicatorLabel,
     showOngoingIndicator,
   }: {
+    activeThinkingTurnId?: string | null;
     ongoingIndicatorLabel?: string;
     showOngoingIndicator: boolean;
   }) => (
-    <div>
+    <div
+      data-testid="timeline-surface"
+      data-active-turn-id={activeThinkingTurnId}
+    >
       {showOngoingIndicator ? (
         <div>{ongoingIndicatorLabel ?? "Working..."}</div>
       ) : null}
@@ -124,6 +129,23 @@ afterEach(() => {
 });
 
 describe("ThreadTimelinePanelContent", () => {
+  it("passes the authoritative turn identity independently of visible rows", () => {
+    render(
+      <ThreadTimelinePanelContent
+        threadId="thr-test"
+        timeline={baseTimeline({
+          activeTurnId: "turn-current",
+          timelineRows: [],
+        })}
+      />,
+    );
+    expect(
+      screen
+        .getByTestId("timeline-surface")
+        .getAttribute("data-active-turn-id"),
+    ).toBe("turn-current");
+  });
+
   it("shows a background-only working indicator while runtime is idle", () => {
     render(
       <ThreadTimelinePanelContent

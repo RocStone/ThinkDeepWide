@@ -132,6 +132,10 @@ vi.mock("@/components/promptbox/banner/ThreadPromptModeCard", () => ({
   ThreadPromptModeCard: () => null,
 }));
 
+vi.mock("@/components/thread/computer-use/ThreadComputerUseStatusStrip", () => ({
+  ThreadComputerUseStatusStrip: () => null,
+}));
+
 vi.mock("@/components/promptbox/banner/ThreadTodoCard", () => ({
   ThreadTodoCard: () => null,
 }));
@@ -374,6 +378,7 @@ function buildPromptArea({
         goal={null}
         modelFallback={null}
         isEnvironmentActionPending={false}
+        conversationSelectionSurfaceId="pane-1"
         onChangedFileClick={vi.fn()}
         parentThreadSection={null}
         pendingInteractions={pendingInteractions}

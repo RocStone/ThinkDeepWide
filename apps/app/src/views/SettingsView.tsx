@@ -14,6 +14,7 @@ import {
   managedBranchPrefixSchema,
   type AppTheme,
   type FaviconColorPreference,
+  type LanguagePreference,
   type PluginThemeMeta,
 } from "@bb/domain";
 import type {
@@ -49,8 +50,13 @@ import { ProvidersSettingsSection } from "@/components/settings/ProvidersSetting
 import { CodeRendererSettings } from "@/components/settings/CodeRendererSettings";
 import { SidebarThreadListSetting } from "@/components/settings/SidebarThreadListSetting";
 import { SidebarNavigationSetting } from "@/components/settings/SidebarNavigationSetting";
+import { FontSettings } from "@/components/settings/FontSettings";
+import { NodeDraftSetting } from "@/components/settings/NodeDraftSetting";
+import { MessageFontSizeSetting } from "@/components/settings/MessageFontSizeSetting";
 import { SplitDimmingSetting } from "@/components/settings/SplitDimmingSetting";
 import { useSettingsNavState } from "@/components/settings/settings-nav";
+import { useSettingsSearchHighlight } from "@/components/settings/use-settings-search-highlight";
+import type { SettingsSurface } from "@/components/settings/settings-surface";
 import { PluginsOverview } from "@/components/plugin/PluginsOverview";
 import { PluginDetailPaneView } from "@/views/ToolsView";
 import { SETTINGS_PLUGIN_ROUTE_PATH } from "@/lib/route-paths";
@@ -61,9 +67,11 @@ import { CommunitySettingsSection } from "@/components/settings/CommunitySetting
 import { UpdatesSettingsSection } from "@/components/settings/UpdatesSettingsSection";
 import { KeyboardSettingsSection } from "@/components/settings/KeyboardSettingsSection";
 import { MachinesSettingsSection } from "@/components/settings/MachinesSettingsSection";
+
 import { ArchivedThreadsSettingsSection } from "@/components/settings/ArchivedThreadsSettingsSection";
 import { CliSkillsSettingsSection } from "@/components/settings/CliSkillsSettingsSection";
 import { MarketplacesSettingsSection } from "@/components/settings/MarketplacesSettingsSection";
+import { McpSettingsSection } from "@/components/settings/McpSettingsSection";
 import {
   useUpdateGeneralSettings,
   useUpdateAppearance,
@@ -86,6 +94,12 @@ import {
 import { useNavigateToThreadAfterCreatePreference } from "@/lib/root-compose-create-preference";
 import { cn } from "@bb/shared-ui/lib/utils";
 import {
+  appMessage,
+  appSettingsMessage,
+  type AppSettingsMessageKey,
+} from "@/lib/app-i18n";
+import { useAppLocale } from "@/lib/app-locale";
+import {
   resolvePreferredWorkspaceOpenTarget,
   supportsWorkspaceOpenTargetCapability,
   useFileOpenTargetPreference,
@@ -98,22 +112,22 @@ import type { LocalHostDaemonAccessState } from "@/lib/local-host-daemon-access"
 import { openUrlInExternalBrowser } from "@/lib/url-open-routing";
 
 const LOCAL_EDITOR_INTEGRATION_DOCS_URL =
-  "https://github.com/get-bb/bb/blob/main/docs/multiple-devices.md#open-bb-from-another-browser";
+  "https://github.com/RocStone/ThinkDeepWide/blob/main/docs/guides/multiple-devices.md#open-bb-from-another-browser";
 
 interface ThemePreferenceOption {
-  label: string;
+  label: AppSettingsMessageKey;
   value: ThemePreference;
 }
 
 interface FaviconColorOption {
-  label: string;
+  label: AppSettingsMessageKey;
   value: FaviconColorPreference;
 }
 
 interface LocalOpenTargetPreferenceDefinition {
   capability: WorkspaceOpenTargetCapability;
-  emptyDescription: string;
-  label: string;
+  emptyDescription: AppSettingsMessageKey;
+  label: AppSettingsMessageKey;
 }
 
 interface LocalOpenTargetPreferenceControlProps {
@@ -154,10 +168,17 @@ interface AppearanceSettingsSectionProps {
 }
 
 interface GeneralSettingsSectionProps {
+  computerUseDisabled: boolean;
+  computerUseEnabled: boolean;
   desktopBrowserAvailable: boolean;
+  language: LanguagePreference;
+  settingsSurface?: SettingsSurface;
+  languageDisabled: boolean;
   managedBranchPrefix: string;
   managedBranchPrefixDisabled: boolean;
   navigateToThreadAfterCreate: boolean;
+  onComputerUseEnabledChange: (enabled: boolean) => void;
+  onLanguageChange: (language: LanguagePreference) => void;
   onManagedBranchPrefixChange: (prefix: string) => Promise<void> | void;
   onNavigateToThreadAfterCreateChange: (enabled: boolean) => void;
   onOpenLinksInAppBrowserChange: (enabled: boolean) => void;
@@ -212,11 +233,12 @@ const THEME_PREFERENCE_OPTIONS: ReadonlyArray<ThemePreferenceOption> = [
   { label: "Dark", value: "dark" },
 ];
 
-const THEME_PREFERENCE_LABELS: Record<ThemePreference, string> = {
-  dark: "Dark",
-  light: "Light",
-  system: "System",
-};
+const THEME_PREFERENCE_LABELS: Record<ThemePreference, AppSettingsMessageKey> =
+  {
+    dark: "Dark",
+    light: "Light",
+    system: "System",
+  };
 
 const FAVICON_COLOR_OPTIONS: ReadonlyArray<FaviconColorOption> = [
   { label: "Default", value: "default" },
@@ -230,7 +252,10 @@ const FAVICON_COLOR_OPTIONS: ReadonlyArray<FaviconColorOption> = [
   { label: "Pink", value: "pink" },
 ];
 
-const FAVICON_COLOR_LABELS: Record<FaviconColorPreference, string> = {
+const FAVICON_COLOR_LABELS: Record<
+  FaviconColorPreference,
+  AppSettingsMessageKey
+> = {
   blue: "Blue",
   default: "Default",
   green: "Green",
@@ -248,9 +273,9 @@ const SETTINGS_DROPDOWN_CONTENT_CLASS =
   "min-w-[var(--radix-dropdown-menu-trigger-width)]";
 
 const CREATE_CUSTOM_PALETTE_PROMPT =
-  "Create a custom bb palette. First run `bb theme dir` to find the custom theme directory. Ask me for the palette name and visual direction, then create `<theme-dir>/<name>/theme.css` with light and dark theme variables compatible with bb's theme tokens.";
+  "Create a custom ThinkDeepWide palette. First run `bb theme dir` to find the custom theme directory. Ask me for the palette name and visual direction, then create `<theme-dir>/<name>/theme.css` with light and dark theme variables compatible with ThinkDeepWide's theme tokens.";
 const PALETTE_SETTING_DESCRIPTION =
-  "Palettes change bb's colors, including syntax colors in diffs and file previews. Choose a built-in palette or create one from a prompt.";
+  "Palettes change ThinkDeepWide's colors, including syntax colors in diffs and file previews. Choose a built-in palette or create one from a prompt." as const;
 
 function FaviconColorPreview({ value }: { value: FaviconColorPreference }) {
   return (
@@ -272,10 +297,15 @@ function FaviconColorSettingsControl({
   faviconColor,
   onFaviconColorChange,
 }: FaviconColorSettingsControlProps) {
+  const locale = useAppLocale();
   return (
     <SettingsWithControl
-      label="Favicon color"
-      description="Tint browser tabs to tell instances apart."
+      itemId="appearance.favicon"
+      label={appSettingsMessage(locale, "Favicon color")}
+      description={appSettingsMessage(
+        locale,
+        "Tint browser tabs to tell instances apart.",
+      )}
     >
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -283,13 +313,13 @@ function FaviconColorSettingsControl({
             variant="outline"
             size="sm"
             className={SETTINGS_DROPDOWN_TRIGGER_CLASS}
-            aria-label="Favicon color"
+            aria-label={appSettingsMessage(locale, "Favicon color")}
             disabled={disabled}
           >
             <span className="flex min-w-0 items-center gap-2">
               <FaviconColorPreview value={faviconColor} />
               <span className="min-w-0 truncate">
-                {FAVICON_COLOR_LABELS[faviconColor]}
+                {appSettingsMessage(locale, FAVICON_COLOR_LABELS[faviconColor])}
               </span>
             </span>
             <Icon
@@ -308,7 +338,7 @@ function FaviconColorSettingsControl({
               onSelect={() => onFaviconColorChange(option.value)}
             >
               <FaviconColorPreview value={option.value} />
-              {option.label}
+              {appSettingsMessage(locale, option.label)}
               <Icon
                 name="Check"
                 className={cn(
@@ -343,6 +373,7 @@ function LocalOpenTargetPreferenceControl({
   preferredTargetId,
   targets,
 }: LocalOpenTargetPreferenceControlProps) {
+  const locale = useAppLocale();
   const compatibleTargets = useMemo(
     () =>
       targets.filter((target) =>
@@ -363,23 +394,26 @@ function LocalOpenTargetPreferenceControl({
     [definition.capability, preferredTargetId, targets],
   );
   const unavailableMessage =
-    compatibleTargets.length === 0 ? definition.emptyDescription : null;
+    compatibleTargets.length === 0
+      ? appSettingsMessage(locale, definition.emptyDescription)
+      : null;
   const selectedTargetId = resolvedTarget?.id ?? preferredTargetId;
   const buttonLabel =
     resolvedTarget?.label ??
     (preferredTargetId
       ? getWorkspaceOpenTargetFallbackLabel(preferredTargetId)
-      : "Unavailable");
+      : appSettingsMessage(locale, "Unavailable"));
+  const label = appSettingsMessage(locale, definition.label);
 
   return (
-    <SettingsWithControl label={definition.label}>
+    <SettingsWithControl label={label}>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
             variant="outline"
             size="sm"
             className={SETTINGS_DROPDOWN_TRIGGER_CLASS}
-            aria-label={definition.label}
+            aria-label={label}
           >
             <span className="flex min-w-0 items-center gap-2">
               {selectedTargetId ? (
@@ -444,6 +478,7 @@ export function LocalOpenTargetSettingsSection({
   onRequestAccess,
   targets,
 }: LocalOpenTargetSettingsSectionProps) {
+  const locale = useAppLocale();
   const [accessRequestPending, setAccessRequestPending] = useState(false);
 
   if (accessState === "unavailable") {
@@ -463,24 +498,34 @@ export function LocalOpenTargetSettingsSection({
     const accessDenied = accessState === "denied";
     const accessAvailable = accessState === "available";
     const descriptionText = accessDenied
-      ? "Your browser blocked access to bb on this device. Allow local network access for this site in browser settings, then reload bb."
+      ? appSettingsMessage(
+          locale,
+          "Your browser blocked access to ThinkDeepWide on this device. Allow local network access for this site in browser settings, then reload ThinkDeepWide.",
+        )
       : accessAvailable
-        ? "bb couldn’t connect to its local editor helper. Make sure the bb desktop app or CLI is running on this device, then retry. If it is already running, a remote browser origin may need to be configured."
-        : "Connect this browser to bb on this device so it can discover installed editors. bb only contacts the local helper after you choose Enable; your browser may ask for local network access.";
+        ? appSettingsMessage(
+            locale,
+            "ThinkDeepWide couldn’t connect to its local editor helper. Make sure the ThinkDeepWide desktop app or CLI is running on this device, then retry. If it is already running, a remote browser origin may need to be configured.",
+          )
+        : appSettingsMessage(
+            locale,
+            "Connect this browser to ThinkDeepWide on this device so it can discover installed editors. ThinkDeepWide only contacts the local helper after you choose Enable; your browser may ask for local network access.",
+          );
     const buttonLabel = accessRequestPending
       ? accessAvailable
-        ? "Retrying…"
-        : "Enabling…"
+        ? appSettingsMessage(locale, "Retrying…")
+        : appSettingsMessage(locale, "Enabling…")
       : accessDenied
-        ? "Blocked"
+        ? appSettingsMessage(locale, "Blocked")
         : accessAvailable
-          ? "Retry"
-          : "Enable";
+          ? appSettingsMessage(locale, "Retry")
+          : appSettingsMessage(locale, "Enable");
 
     return (
-      <SettingsSection title="File Preferences">
+      <SettingsSection title={appSettingsMessage(locale, "File Preferences")}>
         <SettingsWithControl
-          label="Local editor integration"
+          itemId="files.local-editor"
+          label={appSettingsMessage(locale, "Local editor integration")}
           description={
             <>
               {descriptionText}{" "}
@@ -494,7 +539,7 @@ export function LocalOpenTargetSettingsSection({
                   openUrlInExternalBrowser(LOCAL_EDITOR_INTEGRATION_DOCS_URL);
                 }}
               >
-                Setup guide
+                {appSettingsMessage(locale, "Setup guide")}
                 <Icon
                   name="ExternalLink"
                   className="size-3 shrink-0"
@@ -519,7 +564,7 @@ export function LocalOpenTargetSettingsSection({
   }
 
   return (
-    <SettingsSection title="File Preferences">
+    <SettingsSection title={appSettingsMessage(locale, "File Preferences")}>
       <div className="space-y-5">
         <LocalOpenTargetPreferenceControl
           definition={DIRECTORY_TARGET_PREFERENCE}
@@ -538,14 +583,18 @@ export function LocalOpenTargetSettingsSection({
   );
 }
 
-const IN_APP_BROWSER_LINK_SETTING_LABEL = "Open links in the in-app browser";
-const REWRITE_LOCALHOST_LINKS_SETTING_LABEL = "Rewrite localhost links";
+const IN_APP_BROWSER_LINK_SETTING_LABEL =
+  "Open links in the in-app browser" as const;
+const REWRITE_LOCALHOST_LINKS_SETTING_LABEL =
+  "Rewrite localhost links" as const;
 const NAVIGATE_TO_THREAD_AFTER_CREATE_SETTING_LABEL =
-  "Navigate to threads on creation";
-const RICH_TEXT_EDITING_SETTING_LABEL = "Markdown formatting in prompt box";
+  "Navigate to threads on creation" as const;
+const RICH_TEXT_EDITING_SETTING_LABEL =
+  "Markdown formatting in prompt box" as const;
 const UNHANDLED_PROVIDER_EVENTS_SETTING_LABEL =
-  "Show unhandled provider events";
-const FOLLOW_UP_BEHAVIOR_SETTING_LABEL = "Default thread followup behavior";
+  "Show unhandled provider events" as const;
+const FOLLOW_UP_BEHAVIOR_SETTING_LABEL =
+  "Default thread followup behavior" as const;
 const FOLLOW_UP_BEHAVIOR_OPTIONS = [
   {
     steerOnEnter: false,
@@ -560,8 +609,8 @@ const FOLLOW_UP_BEHAVIOR_OPTIONS = [
       "Enter steers the run now. Command+Enter adds a follow-up for later.",
   },
 ] as const;
-const STREAMER_MODE_SETTING_LABEL = "Streamer mode";
-const MANAGED_BRANCH_PREFIX_SETTING_LABEL = "Worktree branch prefix";
+const STREAMER_MODE_SETTING_LABEL = "Streamer mode" as const;
+const MANAGED_BRANCH_PREFIX_SETTING_LABEL = "Worktree branch prefix" as const;
 const MANAGED_BRANCH_PREFIX_EXAMPLE_SLUG = "fix-login-flow-thr_ab12cd34ef";
 
 interface ManagedBranchPrefixSettingProps {
@@ -575,6 +624,7 @@ function ManagedBranchPrefixSetting({
   onChange,
   value,
 }: ManagedBranchPrefixSettingProps) {
+  const locale = useAppLocale();
   const [draft, setDraft] = useState(value);
   const [committedValue, setCommittedValue] = useState(value);
   if (value !== committedValue) {
@@ -595,13 +645,21 @@ function ManagedBranchPrefixSetting({
 
   return (
     <SettingsWithControl
-      label={MANAGED_BRANCH_PREFIX_SETTING_LABEL}
+      itemId="general.branch-prefix"
+      label={appSettingsMessage(locale, MANAGED_BRANCH_PREFIX_SETTING_LABEL)}
       description={
         valid ? (
-          `bb puts this in front of every branch it creates for a worktree, such as ${draft}${MANAGED_BRANCH_PREFIX_EXAMPLE_SLUG}. Leave it empty for no prefix.`
+          appSettingsMessage(
+            locale,
+            "ThinkDeepWide puts this in front of every branch it creates for a worktree, such as {example}. Leave it empty for no prefix.",
+            { example: `${draft}${MANAGED_BRANCH_PREFIX_EXAMPLE_SLUG}` },
+          )
         ) : (
           <span className="text-destructive" role="alert">
-            This prefix cannot start a valid git branch name.
+            {appSettingsMessage(
+              locale,
+              "This prefix cannot start a valid git branch name.",
+            )}
           </span>
         )
       }
@@ -609,10 +667,13 @@ function ManagedBranchPrefixSetting({
     >
       <Input
         value={draft}
-        aria-label={MANAGED_BRANCH_PREFIX_SETTING_LABEL}
+        aria-label={appSettingsMessage(
+          locale,
+          MANAGED_BRANCH_PREFIX_SETTING_LABEL,
+        )}
         aria-invalid={!valid}
         disabled={disabled}
-        placeholder="No prefix"
+        placeholder={appSettingsMessage(locale, "No prefix")}
         className={cn(
           "h-8 font-mono text-xs",
           !valid && "border-destructive focus-visible:ring-destructive",
@@ -646,22 +707,29 @@ export function AppearanceSettingsSection({
   onThemePreferenceChange,
   themePreference,
 }: AppearanceSettingsSectionProps) {
+  const locale = useAppLocale();
   return (
-    <SettingsSection title="Appearance">
+    <SettingsSection title={appSettingsMessage(locale, "Appearance")}>
       <div className="space-y-5">
         <SidebarThreadListSetting />
         <SidebarNavigationSetting />
         <CodeRendererSettings />
-        <SettingsWithControl label="Theme">
+        <SettingsWithControl
+          itemId="appearance.theme"
+          label={appSettingsMessage(locale, "Theme")}
+        >
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
                 variant="outline"
                 size="sm"
                 className={SETTINGS_DROPDOWN_TRIGGER_CLASS}
-                aria-label="Theme"
+                aria-label={appSettingsMessage(locale, "Theme")}
               >
-                {THEME_PREFERENCE_LABELS[themePreference]}
+                {appSettingsMessage(
+                  locale,
+                  THEME_PREFERENCE_LABELS[themePreference],
+                )}
                 <Icon
                   name="ChevronDown"
                   className="size-3.5 text-muted-foreground"
@@ -677,7 +745,7 @@ export function AppearanceSettingsSection({
                   key={option.value}
                   onSelect={() => onThemePreferenceChange(option.value)}
                 >
-                  {option.label}
+                  {appSettingsMessage(locale, option.label)}
                   <Icon
                     name="Check"
                     className={cn(
@@ -693,8 +761,9 @@ export function AppearanceSettingsSection({
         </SettingsWithControl>
 
         <SettingsWithControl
-          label="Palette"
-          description={PALETTE_SETTING_DESCRIPTION}
+          itemId="appearance.palette"
+          label={appSettingsMessage(locale, "Palette")}
+          description={appSettingsMessage(locale, PALETTE_SETTING_DESCRIPTION)}
         >
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -702,7 +771,7 @@ export function AppearanceSettingsSection({
                 variant="outline"
                 size="sm"
                 className={SETTINGS_DROPDOWN_TRIGGER_CLASS}
-                aria-label="Palette"
+                aria-label={appSettingsMessage(locale, "Palette")}
                 disabled={appearanceDisabled}
               >
                 <span className="min-w-0 truncate">
@@ -772,7 +841,7 @@ export function AppearanceSettingsSection({
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={onCreatePalette}>
                 <Icon name="Plus" className={COARSE_POINTER_ICON_SIZE_CLASS} />
-                Create
+                {appSettingsMessage(locale, "Create")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -784,16 +853,98 @@ export function AppearanceSettingsSection({
           onFaviconColorChange={onFaviconColorChange}
         />
         <SplitDimmingSetting />
+        <FontSettings />
+        <MessageFontSizeSetting />
       </div>
     </SettingsSection>
   );
 }
 
+function LanguageSettingsControl({
+  disabled,
+  language,
+  onLanguageChange,
+}: {
+  disabled: boolean;
+  language: LanguagePreference;
+  onLanguageChange: (language: LanguagePreference) => void;
+}) {
+  const locale = useAppLocale();
+  const languageOptions: ReadonlyArray<{
+    label: string;
+    value: LanguagePreference;
+  }> = [
+    { label: appMessage(locale, "followSystem"), value: "system" },
+    { label: appMessage(locale, "english"), value: "en" },
+    {
+      label: appMessage(locale, "simplifiedChinese"),
+      value: "zh-Hans",
+    },
+  ];
+  const label =
+    languageOptions.find((option) => option.value === language)?.label ??
+    appMessage(locale, "followSystem");
+  return (
+    <SettingsWithControl
+      itemId="general.language"
+      label={appMessage(locale, "language")}
+      description={appMessage(locale, "languageDescription")}
+    >
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            aria-label={appMessage(locale, "language")}
+            className={SETTINGS_DROPDOWN_TRIGGER_CLASS}
+            disabled={disabled}
+            size="sm"
+            variant="outline"
+          >
+            <span className="min-w-0 truncate">{label}</span>
+            <Icon
+              aria-hidden
+              className="size-3.5 text-muted-foreground"
+              name="ChevronDown"
+            />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          className={SETTINGS_DROPDOWN_CONTENT_CLASS}
+        >
+          {languageOptions.map((option) => (
+            <DropdownMenuItem
+              key={option.value}
+              onSelect={() => onLanguageChange(option.value)}
+            >
+              {option.label}
+              <Icon
+                aria-hidden
+                className={cn(
+                  "ml-auto",
+                  language !== option.value && "opacity-0",
+                  COARSE_POINTER_ICON_SIZE_CLASS,
+                )}
+                name="Check"
+              />
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </SettingsWithControl>
+  );
+}
+
 export function GeneralSettingsSection({
+  computerUseDisabled,
+  computerUseEnabled,
   desktopBrowserAvailable,
+  language,
+  languageDisabled,
   managedBranchPrefix,
   managedBranchPrefixDisabled,
   navigateToThreadAfterCreate,
+  onComputerUseEnabledChange,
+  onLanguageChange,
   onManagedBranchPrefixChange,
   onNavigateToThreadAfterCreateChange,
   onOpenLinksInAppBrowserChange,
@@ -808,31 +959,79 @@ export function GeneralSettingsSection({
   steerActiveThreadOnEnterDisabled,
   streamerMode,
   streamerModeDisabled,
+  settingsSurface = "product",
 }: GeneralSettingsSectionProps) {
+  const locale = useAppLocale();
+  const computerUseControl = (
+    <SettingsWithControl
+      itemId="general.computer-use"
+      label={appMessage(locale, "computerUseSetting")}
+      description={appMessage(locale, "computerUseSettingDescription")}
+    >
+      <Switch
+        aria-label={appMessage(locale, "computerUseSetting")}
+        checked={computerUseEnabled}
+        disabled={computerUseDisabled}
+        onCheckedChange={onComputerUseEnabledChange}
+      />
+    </SettingsWithControl>
+  );
+  if (settingsSurface === "unsupported-bb") {
+    return (
+      <SettingsSection title={appSettingsMessage(locale, "General")}>
+        <div className="space-y-5">{computerUseControl}</div>
+      </SettingsSection>
+    );
+  }
   return (
-    <SettingsSection title="General">
+    <SettingsSection title={appSettingsMessage(locale, "General")}>
       <div className="space-y-5">
+        <LanguageSettingsControl
+          disabled={languageDisabled}
+          language={language}
+          onLanguageChange={onLanguageChange}
+        />
+
         <SettingsWithControl
-          label={NAVIGATE_TO_THREAD_AFTER_CREATE_SETTING_LABEL}
+          itemId="general.navigate-after-create"
+          label={appSettingsMessage(
+            locale,
+            NAVIGATE_TO_THREAD_AFTER_CREATE_SETTING_LABEL,
+          )}
         >
           <Switch
             checked={navigateToThreadAfterCreate}
             onCheckedChange={onNavigateToThreadAfterCreateChange}
-            aria-label={NAVIGATE_TO_THREAD_AFTER_CREATE_SETTING_LABEL}
+            aria-label={appSettingsMessage(
+              locale,
+              NAVIGATE_TO_THREAD_AFTER_CREATE_SETTING_LABEL,
+            )}
           />
         </SettingsWithControl>
 
-        <SettingsWithControl label={RICH_TEXT_EDITING_SETTING_LABEL}>
+        <NodeDraftSetting />
+
+        <SettingsWithControl
+          itemId="general.rich-text"
+          label={appSettingsMessage(locale, RICH_TEXT_EDITING_SETTING_LABEL)}
+        >
           <Switch
             checked={richTextEditing}
             onCheckedChange={onRichTextEditingChange}
-            aria-label={RICH_TEXT_EDITING_SETTING_LABEL}
+            aria-label={appSettingsMessage(
+              locale,
+              RICH_TEXT_EDITING_SETTING_LABEL,
+            )}
           />
         </SettingsWithControl>
 
         <SettingsWithControl
-          label={FOLLOW_UP_BEHAVIOR_SETTING_LABEL}
-          description="What Enter does in the prompt box while the thread runs."
+          itemId="general.follow-up"
+          label={appSettingsMessage(locale, FOLLOW_UP_BEHAVIOR_SETTING_LABEL)}
+          description={appSettingsMessage(
+            locale,
+            "What Enter does in the prompt box while the thread runs.",
+          )}
         >
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -841,9 +1040,15 @@ export function GeneralSettingsSection({
                 size="sm"
                 className={SETTINGS_DROPDOWN_TRIGGER_CLASS}
                 disabled={steerActiveThreadOnEnterDisabled}
-                aria-label={FOLLOW_UP_BEHAVIOR_SETTING_LABEL}
+                aria-label={appSettingsMessage(
+                  locale,
+                  FOLLOW_UP_BEHAVIOR_SETTING_LABEL,
+                )}
               >
-                {steerActiveThreadOnEnter ? "Steer" : "Queue"}
+                {appSettingsMessage(
+                  locale,
+                  steerActiveThreadOnEnter ? "Steer" : "Queue",
+                )}
                 <Icon
                   name="ChevronDown"
                   className="size-3.5 text-muted-foreground"
@@ -863,9 +1068,11 @@ export function GeneralSettingsSection({
                   }
                 >
                   <span className="min-w-0">
-                    <span className="block">{option.label}</span>
+                    <span className="block">
+                      {appSettingsMessage(locale, option.label)}
+                    </span>
                     <span className="block text-2xs leading-snug text-subtle-foreground">
-                      {option.description}
+                      {appSettingsMessage(locale, option.description)}
                     </span>
                   </span>
                   <Icon
@@ -885,25 +1092,45 @@ export function GeneralSettingsSection({
 
         {desktopBrowserAvailable ? (
           <SettingsWithControl
-            label={IN_APP_BROWSER_LINK_SETTING_LABEL}
-            description="Open web links inside bb."
+            itemId="general.open-links"
+            label={appSettingsMessage(
+              locale,
+              IN_APP_BROWSER_LINK_SETTING_LABEL,
+            )}
+            description={appSettingsMessage(
+              locale,
+              "Open web links inside ThinkDeepWide.",
+            )}
           >
             <Switch
               checked={openLinksInAppBrowser}
               onCheckedChange={onOpenLinksInAppBrowserChange}
-              aria-label={IN_APP_BROWSER_LINK_SETTING_LABEL}
+              aria-label={appSettingsMessage(
+                locale,
+                IN_APP_BROWSER_LINK_SETTING_LABEL,
+              )}
             />
           </SettingsWithControl>
         ) : null}
 
         <SettingsWithControl
-          label={REWRITE_LOCALHOST_LINKS_SETTING_LABEL}
-          description="Point localhost links at this host."
+          itemId="general.rewrite-localhost"
+          label={appSettingsMessage(
+            locale,
+            REWRITE_LOCALHOST_LINKS_SETTING_LABEL,
+          )}
+          description={appSettingsMessage(
+            locale,
+            "Point localhost links at this host.",
+          )}
         >
           <Switch
             checked={rewriteLocalhostLinks}
             onCheckedChange={onRewriteLocalhostLinksChange}
-            aria-label={REWRITE_LOCALHOST_LINKS_SETTING_LABEL}
+            aria-label={appSettingsMessage(
+              locale,
+              REWRITE_LOCALHOST_LINKS_SETTING_LABEL,
+            )}
           />
         </SettingsWithControl>
 
@@ -914,14 +1141,18 @@ export function GeneralSettingsSection({
         />
 
         <SettingsWithControl
-          label={STREAMER_MODE_SETTING_LABEL}
-          description="Hide the custom models from config.json in every model picker, so a screen share does not show them."
+          itemId="general.streamer-mode"
+          label={appSettingsMessage(locale, STREAMER_MODE_SETTING_LABEL)}
+          description={appSettingsMessage(
+            locale,
+            "Hide the custom models from config.json in every model picker, so a screen share does not show them.",
+          )}
         >
           <Switch
             checked={streamerMode}
             disabled={streamerModeDisabled}
             onCheckedChange={onStreamerModeChange}
-            aria-label={STREAMER_MODE_SETTING_LABEL}
+            aria-label={appSettingsMessage(locale, STREAMER_MODE_SETTING_LABEL)}
           />
         </SettingsWithControl>
       </div>
@@ -934,29 +1165,40 @@ export function DebugSettingsSection({
   enabled,
   onEnabledChange,
 }: DebugSettingsSectionProps) {
+  const locale = useAppLocale();
   return (
-    <SettingsSection title="Debug">
+    <SettingsSection title={appSettingsMessage(locale, "Debug")}>
       <SettingsWithControl
-        label={UNHANDLED_PROVIDER_EVENTS_SETTING_LABEL}
-        description="Show raw provider events bb does not recognize. Development builds always show these events."
+        itemId="general.debug-events"
+        label={appSettingsMessage(
+          locale,
+          UNHANDLED_PROVIDER_EVENTS_SETTING_LABEL,
+        )}
+        description={appSettingsMessage(
+          locale,
+          "Show raw provider events ThinkDeepWide does not recognize. Development builds always show these events.",
+        )}
       >
         <Switch
           checked={enabled}
           disabled={disabled}
           onCheckedChange={onEnabledChange}
-          aria-label={UNHANDLED_PROVIDER_EVENTS_SETTING_LABEL}
+          aria-label={appSettingsMessage(
+            locale,
+            UNHANDLED_PROVIDER_EVENTS_SETTING_LABEL,
+          )}
         />
       </SettingsWithControl>
     </SettingsSection>
   );
 }
 
-const CHANGELOG_PREVIEW_EXPERIMENT_LABEL = "Changelog preview";
-const EDIT_MESSAGES_EXPERIMENT_LABEL = "Edit messages";
-const MOBILE_APP_EXPERIMENT_LABEL = "Mobile app";
+const CHANGELOG_PREVIEW_EXPERIMENT_LABEL = "Changelog preview" as const;
+const EDIT_MESSAGES_EXPERIMENT_LABEL = "Edit messages" as const;
+const MOBILE_APP_EXPERIMENT_LABEL = "Mobile app" as const;
 const SIDEBAR_PROGRESSIVE_DISCLOSURE_EXPERIMENT_LABEL =
   "Sidebar progressive disclosure";
-const TIMELINE_WINDOWING_EXPERIMENT_LABEL = "Timeline windowing";
+const TIMELINE_WINDOWING_EXPERIMENT_LABEL = "Timeline windowing" as const;
 export function ExperimentsSettingsSection({
   changelogPreviewEnabled,
   disabled,
@@ -970,69 +1212,111 @@ export function ExperimentsSettingsSection({
   onSidebarProgressiveDisclosureEnabledChange,
   onTimelineWindowingEnabledChange,
 }: ExperimentsSettingsSectionProps) {
+  const locale = useAppLocale();
   return (
     <SettingsSection
-      title="Experiments"
-      description="Early features that are off by default. Opt in to try them."
+      title={appSettingsMessage(locale, "Experiments")}
+      description={appSettingsMessage(
+        locale,
+        "Early features that are off by default. Opt in to try them.",
+      )}
     >
       <div className="space-y-5">
         <SettingsWithControl
-          label={CHANGELOG_PREVIEW_EXPERIMENT_LABEL}
-          description="Show the latest release notes as a compact preview on the Updates page."
+          itemId="experiments.changelog"
+          label={appSettingsMessage(locale, CHANGELOG_PREVIEW_EXPERIMENT_LABEL)}
+          description={appSettingsMessage(
+            locale,
+            "Show the latest release notes as a compact preview on the Updates page.",
+          )}
         >
           <Switch
             checked={changelogPreviewEnabled}
             disabled={disabled}
             onCheckedChange={onChangelogPreviewEnabledChange}
-            aria-label={CHANGELOG_PREVIEW_EXPERIMENT_LABEL}
+            aria-label={appSettingsMessage(
+              locale,
+              CHANGELOG_PREVIEW_EXPERIMENT_LABEL,
+            )}
           />
         </SettingsWithControl>
 
         <SettingsWithControl
-          label={EDIT_MESSAGES_EXPERIMENT_LABEL}
-          description="Edit a sent message and replace the conversation from that point. Workspace changes are kept."
+          itemId="experiments.edit-messages"
+          label={appSettingsMessage(locale, EDIT_MESSAGES_EXPERIMENT_LABEL)}
+          description={appSettingsMessage(
+            locale,
+            "Edit a sent message and replace the conversation from that point. Workspace changes are kept.",
+          )}
         >
           <Switch
             checked={editMessagesEnabled}
             disabled={disabled}
             onCheckedChange={onEditMessagesEnabledChange}
-            aria-label={EDIT_MESSAGES_EXPERIMENT_LABEL}
+            aria-label={appSettingsMessage(
+              locale,
+              EDIT_MESSAGES_EXPERIMENT_LABEL,
+            )}
           />
         </SettingsWithControl>
 
         <SettingsWithControl
-          label={MOBILE_APP_EXPERIMENT_LABEL}
-          description="Pair the bb mobile app over bb connect: shows Add mobile device under Remote access and enables bb connect machine-code."
+          itemId="experiments.mobile-app"
+          label={appSettingsMessage(locale, MOBILE_APP_EXPERIMENT_LABEL)}
+          description={appSettingsMessage(
+            locale,
+            "Pair the bb mobile app over bb connect: shows Add mobile device under Remote access and enables bb connect machine-code.",
+          )}
         >
           <Switch
             checked={mobileAppEnabled}
             disabled={disabled}
             onCheckedChange={onMobileAppEnabledChange}
-            aria-label={MOBILE_APP_EXPERIMENT_LABEL}
+            aria-label={appSettingsMessage(locale, MOBILE_APP_EXPERIMENT_LABEL)}
           />
         </SettingsWithControl>
 
         <SettingsWithControl
-          label={SIDEBAR_PROGRESSIVE_DISCLOSURE_EXPERIMENT_LABEL}
-          description="In By project and By machine, show the first five groups in the current sort order, keep attention groups visible, and reveal ten more per click. Manually is unchanged."
+          itemId="experiments.sidebar-disclosure"
+          label={appSettingsMessage(
+            locale,
+            SIDEBAR_PROGRESSIVE_DISCLOSURE_EXPERIMENT_LABEL,
+          )}
+          description={appSettingsMessage(
+            locale,
+            "In By project and By machine, show the first five groups in the current sort order, keep attention groups visible, and reveal ten more per click. Manually is unchanged.",
+          )}
         >
           <Switch
             checked={sidebarProgressiveDisclosureEnabled}
             disabled={disabled}
             onCheckedChange={onSidebarProgressiveDisclosureEnabledChange}
-            aria-label={SIDEBAR_PROGRESSIVE_DISCLOSURE_EXPERIMENT_LABEL}
+            aria-label={appSettingsMessage(
+              locale,
+              SIDEBAR_PROGRESSIVE_DISCLOSURE_EXPERIMENT_LABEL,
+            )}
           />
         </SettingsWithControl>
 
         <SettingsWithControl
-          label={TIMELINE_WINDOWING_EXPERIMENT_LABEL}
-          description="Mount only nearby rows in long timelines and expanded timeline details."
+          itemId="experiments.timeline-windowing"
+          label={appSettingsMessage(
+            locale,
+            TIMELINE_WINDOWING_EXPERIMENT_LABEL,
+          )}
+          description={appSettingsMessage(
+            locale,
+            "Mount only nearby rows in long timelines and expanded timeline details.",
+          )}
         >
           <Switch
             checked={timelineWindowingEnabled}
             disabled={disabled}
             onCheckedChange={onTimelineWindowingEnabledChange}
-            aria-label={TIMELINE_WINDOWING_EXPERIMENT_LABEL}
+            aria-label={appSettingsMessage(
+              locale,
+              TIMELINE_WINDOWING_EXPERIMENT_LABEL,
+            )}
           />
         </SettingsWithControl>
       </div>
@@ -1069,8 +1353,9 @@ export function SettingsView() {
   const appearance = systemConfigQuery.data?.appearance ?? defaultAppTheme;
   const updateAppearanceMutation = useUpdateAppearance();
   const location = useLocation();
-  const { activePluginId, activeSection, hasUnknownSection } =
+  const { activePluginId, activeSection, hasUnknownSection, settingsSurface } =
     useSettingsNavState();
+  useSettingsSearchHighlight();
   if (hasUnknownSection) {
     return <Navigate to={SETTINGS_ROUTE_PATH} replace />;
   }
@@ -1103,6 +1388,7 @@ export function SettingsView() {
         onGeneralSettingsChange={(next) =>
           updateGeneralSettingsMutation.mutateAsync(next)
         }
+        settingsSurface={settingsSurface}
       />
     );
   } else if (activeSection === "appearance") {
@@ -1141,7 +1427,7 @@ export function SettingsView() {
       />
     );
   } else if (activeSection === "usage") {
-    content = <UsageLimitsSettingsSection />;
+    content = <UsageLimitsSettingsSection settingsSurface={settingsSurface} />;
   } else if (activeSection === "keyboard") {
     content = <KeyboardSettingsSection />;
   } else if (activeSection === "files") {
@@ -1162,9 +1448,12 @@ export function SettingsView() {
     );
   } else if (activeSection === "machines") {
     content = <MachinesSettingsSection />;
+  } else if (activeSection === "mcp") {
+    content = <McpSettingsSection />;
   } else if (activeSection === "updates") {
     content = (
       <UpdatesSettingsSection
+        settingsSurface={settingsSurface}
         showChangelogPreview={experiments.changelogPreview}
       />
     );
@@ -1224,11 +1513,34 @@ export function SettingsView() {
     content = (
       <>
         <GeneralSettingsSection
+          settingsSurface={settingsSurface}
+          computerUseDisabled={
+            systemConfigQuery.data === undefined ||
+            updateGeneralSettingsMutation.isPending
+          }
+          computerUseEnabled={generalSettings.computerUseEnabled}
           desktopBrowserAvailable={desktopBrowserAvailable}
+          language={generalSettings.language}
+          languageDisabled={
+            systemConfigQuery.data === undefined ||
+            updateGeneralSettingsMutation.isPending
+          }
           managedBranchPrefix={generalSettings.managedBranchPrefix}
           managedBranchPrefixDisabled={
             systemConfigQuery.data === undefined ||
             updateGeneralSettingsMutation.isPending
+          }
+          onComputerUseEnabledChange={(enabled) =>
+            updateGeneralSettingsMutation.mutate({
+              ...generalSettings,
+              computerUseEnabled: enabled,
+            })
+          }
+          onLanguageChange={(nextLanguage) =>
+            updateGeneralSettingsMutation.mutate({
+              ...generalSettings,
+              language: nextLanguage,
+            })
           }
           onManagedBranchPrefixChange={async (prefix) => {
             await updateGeneralSettingsMutation.mutateAsync({
@@ -1267,21 +1579,26 @@ export function SettingsView() {
             })
           }
         />
-        <CliSkillsSettingsSection />
-        <VoiceInputSettingsSection />
-        <DebugSettingsSection
-          enabled={generalSettings.showUnhandledProviderEvents}
-          disabled={
-            systemConfigQuery.data === undefined ||
-            updateGeneralSettingsMutation.isPending
-          }
-          onEnabledChange={(enabled) =>
-            updateGeneralSettingsMutation.mutate({
-              ...generalSettings,
-              showUnhandledProviderEvents: enabled,
-            })
-          }
-        />
+        {settingsSurface === "unsupported-bb" ? (
+          <CliSkillsSettingsSection />
+        ) : (
+          <>
+            <VoiceInputSettingsSection />
+            <DebugSettingsSection
+              enabled={generalSettings.showUnhandledProviderEvents}
+              disabled={
+                systemConfigQuery.data === undefined ||
+                updateGeneralSettingsMutation.isPending
+              }
+              onEnabledChange={(enabled) =>
+                updateGeneralSettingsMutation.mutate({
+                  ...generalSettings,
+                  showUnhandledProviderEvents: enabled,
+                })
+              }
+            />
+          </>
+        )}
       </>
     );
   }

@@ -1039,6 +1039,9 @@ export function translateCodexEventToDeltas(
         {
           kind: "thread.identity",
           providerThreadId: handledEvent.params.thread.id,
+          ...(handledEvent.params.thread.sessionId !== undefined
+            ? { providerSessionId: handledEvent.params.thread.sessionId }
+            : {}),
         },
       ];
       if (handledEvent.params.thread.preview) {
@@ -1050,6 +1053,7 @@ export function translateCodexEventToDeltas(
       return deltas;
     }
     case "thread/archived":
+    case "thread/deleted":
     case "thread/unarchived":
       return [];
     case "thread/name/updated":
@@ -1284,6 +1288,14 @@ export function translateCodexEventToDeltas(
         },
       ];
     }
+    case "warning":
+      return [
+        {
+          kind: "provider.warning",
+          category: "general",
+          summary: handledEvent.params.message,
+        },
+      ];
     case "deprecationNotice":
       return [
         {

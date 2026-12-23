@@ -12,6 +12,7 @@ import {
   type AppCommandId,
   type AppDefaultKeybindings,
   type AppKeybindingOverrides,
+  type AppLocale,
   type AppShortcut,
 } from "@bb/domain";
 import { Button } from "@bb/shared-ui/button";
@@ -50,6 +51,8 @@ import {
 } from "@/components/ui/settings-section";
 import { AppCommandShortcutPill } from "@/components/commands/AppCommandShortcutHint";
 import { getBbDesktopInfo } from "@/lib/bb-desktop";
+import { appSettingsMessage } from "@/lib/app-i18n";
+import { useAppLocale } from "@/lib/app-locale";
 
 const EMPTY_KEYBINDINGS: AppDefaultKeybindings = [];
 const EMPTY_OVERRIDES: AppKeybindingOverrides = [];
@@ -87,6 +90,7 @@ function areNullableAppShortcutsEqual(
 interface ShortcutRecorderProps {
   command: AppCommandId;
   disabled: boolean;
+  locale: AppLocale;
   onChange(command: AppCommandId, shortcut: AppShortcut): void;
   onRecordingChange(command: AppCommandId | null): void;
   recording: boolean;
@@ -97,6 +101,7 @@ const ShortcutRecorder = memo(
   function ShortcutRecorder({
     command,
     disabled,
+    locale,
     onChange,
     onRecordingChange,
     recording,
@@ -106,7 +111,8 @@ const ShortcutRecorder = memo(
     const [error, setError] = useState<string | null>(null);
     const shortcutPresentation =
       shortcut === null ? null : presentShortcut(shortcut, platform);
-    const formattedShortcut = shortcutPresentation?.label ?? "unassigned";
+    const formattedShortcut =
+      shortcutPresentation?.label ?? appSettingsMessage(locale, "Unassigned");
 
     function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
       if (!recording) return;
@@ -119,11 +125,16 @@ const ShortcutRecorder = memo(
       }
       const next = appShortcutFromInput(event, platform);
       if (next === null) {
-        setError("Press a non-modifier key.");
+        setError(appSettingsMessage(locale, "Press a non-modifier key."));
         return;
       }
       if (!canAssignAppShortcut(command, next)) {
-        setError("Use Command, Control, or Alt with a key.");
+        setError(
+          appSettingsMessage(
+            locale,
+            "Use Command, Control, or Alt with a key.",
+          ),
+        );
         return;
       }
       setError(null);
@@ -136,8 +147,19 @@ const ShortcutRecorder = memo(
         <Button
           aria-label={
             recording
-              ? `Recording shortcut for ${getAppCommandMetadata(command).label}. Press keys or Escape to cancel.`
-              : `Record shortcut for ${getAppCommandMetadata(command).label}, current shortcut ${formattedShortcut}`
+              ? appSettingsMessage(
+                  locale,
+                  "Recording shortcut for {command}. Press keys or Escape to cancel.",
+                  { command: getAppCommandMetadata(command).label },
+                )
+              : appSettingsMessage(
+                  locale,
+                  "Record shortcut for {command}, current shortcut {shortcut}",
+                  {
+                    command: getAppCommandMetadata(command).label,
+                    shortcut: formattedShortcut,
+                  },
+                )
           }
           aria-pressed={recording}
           className={cn(
@@ -160,9 +182,9 @@ const ShortcutRecorder = memo(
           variant="outline"
         >
           {recording ? (
-            "Press keys"
+            appSettingsMessage(locale, "Press keys")
           ) : shortcutPresentation === null ? (
-            "Unassigned"
+            appSettingsMessage(locale, "Unassigned")
           ) : (
             <AppCommandShortcutPill
               className={SETTINGS_SHORTCUT_PILL_CLASS}
@@ -182,6 +204,7 @@ const ShortcutRecorder = memo(
     return (
       left.command === right.command &&
       left.disabled === right.disabled &&
+      left.locale === right.locale &&
       left.onChange === right.onChange &&
       left.onRecordingChange === right.onRecordingChange &&
       left.recording === right.recording &&
@@ -191,6 +214,7 @@ const ShortcutRecorder = memo(
 );
 
 interface KeyboardCommandRowProps {
+  locale: AppLocale;
   model: KeyboardCommandRowModel;
   onChange(command: AppCommandId, shortcut: AppShortcut | null): void;
   onReset(command: AppCommandId): void;
@@ -310,6 +334,7 @@ function areKeyboardCommandRowModelsEqual(
 
 const KeyboardCommandRow = memo(
   function KeyboardCommandRow({
+    locale,
     model,
     onChange,
     onReset,
@@ -354,19 +379,42 @@ const KeyboardCommandRow = memo(
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <p className="text-sm text-foreground">{metadata.label}</p>
-            {desktopOnly ? <SettingsBadge>Desktop</SettingsBadge> : null}
-            {customized ? <SettingsBadge>Custom</SettingsBadge> : null}
+            {desktopOnly ? (
+              <SettingsBadge>
+                {appSettingsMessage(locale, "Desktop")}
+              </SettingsBadge>
+            ) : null}
+            {customized ? (
+              <SettingsBadge>
+                {appSettingsMessage(locale, "Custom")}
+              </SettingsBadge>
+            ) : null}
           </div>
           <p className="mt-0.5 text-xs leading-snug text-subtle-foreground/75">
             {metadata.description}
           </p>
           {splitDefaults !== null || sharedDefaultShortcut !== null ? (
             <div
-              aria-label={`${splitDefaults === null ? "Default shortcut" : "Default shortcuts"} for ${metadata.label}`}
+              aria-label={
+                splitDefaults === null
+                  ? appSettingsMessage(
+                      locale,
+                      "Default shortcut for {command}",
+                      { command: metadata.label },
+                    )
+                  : appSettingsMessage(
+                      locale,
+                      "Default shortcuts for {command}",
+                      { command: metadata.label },
+                    )
+              }
               className="mt-1.5 flex flex-wrap items-center gap-1.5"
             >
               <span className="text-xs text-subtle-foreground/75">
-                {splitDefaults === null ? "Default:" : "Defaults:"}
+                {appSettingsMessage(
+                  locale,
+                  splitDefaults === null ? "Default:" : "Defaults:",
+                )}
               </span>
               {sharedDefaultShortcut !== null ? (
                 <AppCommandShortcutPill
@@ -381,7 +429,10 @@ const KeyboardCommandRow = memo(
                     key={entry.label}
                   >
                     <span className="inline-flex items-center bg-muted/40 px-1.5 text-2xs leading-none text-subtle-foreground">
-                      {entry.label}
+                      {appSettingsMessage(
+                        locale,
+                        entry.label === "Web" ? "Web" : "Desktop",
+                      )}
                     </span>
                     <AppCommandShortcutPill
                       ariaHidden={false}
@@ -395,11 +446,15 @@ const KeyboardCommandRow = memo(
           ) : null}
           {conflicts.length > 0 ? (
             <p className="mt-1 text-xs text-warning-text">
-              Also used by{" "}
-              {conflicts
-                .map((candidate) => getAppCommandMetadata(candidate).label)
-                .join(", ")}
-              . Context determines which command runs.
+              {appSettingsMessage(
+                locale,
+                "Also used by {commands}. Context determines which command runs.",
+                {
+                  commands: conflicts
+                    .map((candidate) => getAppCommandMetadata(candidate).label)
+                    .join(", "),
+                },
+              )}
             </p>
           ) : null}
         </div>
@@ -407,13 +462,18 @@ const KeyboardCommandRow = memo(
           <ShortcutRecorder
             command={command}
             disabled={!availableOnClient}
+            locale={locale}
             onChange={onChange}
             onRecordingChange={onRecordingChange}
             recording={recording}
             shortcut={shortcut}
           />
           <Button
-            aria-label={`Clear shortcut for ${metadata.label}`}
+            aria-label={appSettingsMessage(
+              locale,
+              "Clear shortcut for {command}",
+              { command: metadata.label },
+            )}
             className="size-7"
             disabled={!availableOnClient || shortcut === null}
             onClick={() => onChange(command, null)}
@@ -424,7 +484,11 @@ const KeyboardCommandRow = memo(
             <Icon name="X" className="size-3.5" />
           </Button>
           <Button
-            aria-label={`Reset shortcut for ${metadata.label}`}
+            aria-label={appSettingsMessage(
+              locale,
+              "Reset shortcut for {command}",
+              { command: metadata.label },
+            )}
             className="size-7"
             disabled={!availableOnClient || !customized}
             onClick={() => onReset(command)}
@@ -440,6 +504,7 @@ const KeyboardCommandRow = memo(
   },
   function areKeyboardCommandRowPropsEqual(left, right) {
     return (
+      left.locale === right.locale &&
       left.onChange === right.onChange &&
       left.onReset === right.onReset &&
       left.onRecordingChange === right.onRecordingChange &&
@@ -452,6 +517,7 @@ const KeyboardCommandRow = memo(
 );
 
 export function KeyboardSettingsSection() {
+  const locale = useAppLocale();
   const systemConfig = useSystemConfig();
   const updateGeneralSettings = useUpdateGeneralSettings();
   const {
@@ -598,19 +664,32 @@ export function KeyboardSettingsSection() {
           type="button"
           variant="outline"
         >
-          Reset all
+          {appSettingsMessage(locale, "Reset all")}
         </Button>
       }
-      description="Click a shortcut, then press its new keys. Changes sync to every bb window."
-      title="Keyboard shortcuts"
+      description={appSettingsMessage(
+        locale,
+        "Click a shortcut, then press its new keys. Changes sync to every ThinkDeepWide window.",
+      )}
+      title={appSettingsMessage(locale, "Keyboard shortcuts")}
     >
       <div className="space-y-5">
         <SettingsWithControl
-          description="Show shortcut badges after holding Command or Control."
-          label="Show keyboard hints when holding CMD / Control"
+          itemId="keyboard.hints"
+          description={appSettingsMessage(
+            locale,
+            "Show shortcut badges after holding Command or Control.",
+          )}
+          label={appSettingsMessage(
+            locale,
+            "Show keyboard hints when holding CMD / Control",
+          )}
         >
           <Switch
-            aria-label="Show keyboard hints when holding CMD / Control"
+            aria-label={appSettingsMessage(
+              locale,
+              "Show keyboard hints when holding CMD / Control",
+            )}
             checked={generalSettings.showKeyboardHints}
             disabled={
               systemConfig.data === undefined || updateGeneralSettings.isPending
@@ -624,12 +703,13 @@ export function KeyboardSettingsSection() {
           />
         </SettingsWithControl>
         <Input
-          aria-label="Search keyboard shortcuts"
+          id="keyboard.shortcuts"
+          data-settings-item="keyboard.shortcuts"
+          aria-label={appSettingsMessage(locale, "Search keyboard shortcuts")}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search shortcuts"
+          placeholder={appSettingsMessage(locale, "Search shortcuts")}
           value={search}
         />
-        {}
         <fieldset
           className={cn(
             "m-0 min-w-0 space-y-5 border-0 p-0",
@@ -650,6 +730,7 @@ export function KeyboardSettingsSection() {
                   return (
                     <KeyboardCommandRow
                       key={metadata.command}
+                      locale={locale}
                       model={model}
                       onChange={updateCommand}
                       onReset={resetCommand}
@@ -665,7 +746,9 @@ export function KeyboardSettingsSection() {
           ))}
           {visibleGroups.length === 0 ? (
             <p className="py-6 text-center text-sm text-subtle-foreground">
-              No shortcuts match “{search}”.
+              {appSettingsMessage(locale, "No shortcuts match “{search}”.", {
+                search,
+              })}
             </p>
           ) : null}
         </fieldset>

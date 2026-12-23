@@ -5,9 +5,26 @@ import type {
 import type { MarkdownMessageDirectiveOpenThreadPanel } from "@/components/ui/markdown-message-directives";
 import type { PluginMessageActionSlot } from "./plugin-slots";
 
+export function pluginMessageActionMatchesSurface(
+  slot: Pick<PluginMessageActionSlot, "experimental_surfaces">,
+  surface: "message" | "selection",
+): boolean {
+  const surfaces = slot.experimental_surfaces;
+  return surfaces === undefined || surfaces.includes(surface);
+}
+
+export function pluginMessageActionMatchesRole(
+  slot: Pick<PluginMessageActionSlot, "experimental_roles">,
+  role: ThreadChatMessageReference["role"],
+): boolean {
+  const roles = slot.experimental_roles;
+  return roles === undefined || roles.includes(role);
+}
+
 interface RunPluginMessageActionArgs {
   slot: PluginMessageActionSlot;
   threadId: string;
+  experimental_rootThreadId: string;
   message: ThreadChatMessageReference;
   selectedText?: string;
   openThreadPanel: MarkdownMessageDirectiveOpenThreadPanel | undefined;
@@ -16,12 +33,14 @@ interface RunPluginMessageActionArgs {
 export function runPluginMessageAction({
   slot,
   threadId,
+  experimental_rootThreadId,
   message,
   selectedText,
   openThreadPanel,
 }: RunPluginMessageActionArgs): void {
   const context: PluginMessageActionContext = {
     threadId,
+    experimental_rootThreadId,
     message,
     ...(selectedText !== undefined ? { selectedText } : {}),
     openPanel: (options) => {

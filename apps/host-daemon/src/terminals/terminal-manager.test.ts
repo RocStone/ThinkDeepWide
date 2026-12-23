@@ -201,6 +201,11 @@ function createFakeRuntime(): AgentRuntime {
   const steerTurnResult: SteerTurnResult = { status: "steered" };
   return {
     ensureProvider: vi.fn(async () => undefined),
+    providerMcpList: vi.fn(async () => ({ supported: false as const })),
+    providerMcpLogin: vi.fn(async () => ({ supported: false as const })),
+    providerMcpCancel: vi.fn(async () => ({ supported: false as const })),
+    providerMcpWait: vi.fn(async () => ({ supported: false as const })),
+    providerMcpReload: vi.fn(async () => ({ supported: false as const })),
     startThread: vi.fn(async () => ({
       providerThreadId: "provider-thread",
     })),
@@ -215,8 +220,22 @@ function createFakeRuntime(): AgentRuntime {
     steerTurn: vi.fn(async () => steerTurnResult),
     stopThread: vi.fn(async () => ({ providerCheckpointId: null })),
     clearThreadGoal: vi.fn(async () => ({ cleared: true })),
+    setThreadGoal: vi.fn(async () => ({
+      goal: {
+        threadId: "provider-thread",
+        objective: "goal",
+        status: "active" as const,
+        tokenBudget: null,
+        tokensUsed: 0,
+        timeUsedSeconds: 0,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      confirmed: true,
+    })),
     renameThread: vi.fn(async () => undefined),
     archiveThread: vi.fn(async () => undefined),
+    deleteThread: vi.fn(async () => undefined),
     unarchiveThread: vi.fn(async () => undefined),
     listModels: vi.fn(async () => ({ models: [], selectedOnlyModels: [] })),
     providerHealth: vi.fn(async () => ({ supported: false as const })),
@@ -275,6 +294,17 @@ function createFakeWorkspace(path: string): HostWorkspace {
     commit: vi.fn(async () => ({
       commitSha: "commit-1",
       commitSubject: "commit",
+    })),
+    push: vi.fn(async () => ({
+      repository: "acme/bb",
+      branch: "main",
+      commitSha: "abcdefabcdefabcdefabcdefabcdefabcdefabcd",
+    })),
+    squashMergeInto: vi.fn(async () => ({
+      merged: true,
+      commitSha: "commit-1",
+      commitSubject: "squash",
+      targetBranch: "main",
     })),
     reset: vi.fn(async () => undefined),
     runPullRequestAction: vi.fn(async () => undefined),

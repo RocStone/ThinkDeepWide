@@ -70,6 +70,12 @@ export const rpcContract = defineRpcContract({
       }),
     ]),
   },
+  create: {
+    input: fileSchema.extend({
+      kind: z.enum(["file", "directory"]),
+    }),
+    output: z.object({ path: z.string() }),
+  },
 });
 
 function isBundleStale(moduleDir: string, bundleDir: string): boolean {
@@ -269,6 +275,28 @@ export default async function plugin(bb: BbPluginApi) {
       return result.outcome === "written"
         ? { outcome: "written" as const, sha256: result.sha256 }
         : { outcome: "conflict" as const, currentSha256: result.currentSha256 };
+    },
+
+    async create({ path: filePath, source, kind }) {
+      const target = await resolveTarget(source, filePath);
+      if (kind === "directory") {
+        await bb.sdk.files.mkdir({
+          ...target,
+          recursive: true,
+        });
+      } else {
+        const result = await bb.sdk.files.write({
+          ...target,
+          content: "",
+          contentEncoding: "utf8",
+          createParents: true,
+          expectedSha256: null,
+        });
+        if (result.outcome !== "written") {
+          throw new Error("Could not create this file");
+        }
+      }
+      return { path: relativeTo(target.rootPath, target.path) };
     },
   });
 }

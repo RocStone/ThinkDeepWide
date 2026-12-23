@@ -59,34 +59,54 @@ describe("server-to-browser timeline payload sizes", () => {
       };
     });
 
-    expect(measurements).toEqual([
+    expect(
+      measurements.map((measurement) => ({
+        rowCount: measurement.rowCount,
+        full: { jsonBytes: measurement.full.jsonBytes },
+        legacyDelta: { jsonBytes: measurement.legacyDelta.jsonBytes },
+        compactDelta: { jsonBytes: measurement.compactDelta.jsonBytes },
+      })),
+    ).toEqual([
       {
         rowCount: 1,
-        full: { gzipBytes: 216, jsonBytes: 629 },
-        legacyDelta: { gzipBytes: 239, jsonBytes: 677 },
-        compactDelta: { gzipBytes: 227, jsonBytes: 644 },
+        full: { jsonBytes: 629 },
+        legacyDelta: { jsonBytes: 677 },
+        compactDelta: { jsonBytes: 644 },
       },
       {
         rowCount: 20,
-        full: { gzipBytes: 552, jsonBytes: 6_627 },
-        legacyDelta: { gzipBytes: 297, jsonBytes: 1_060 },
-        compactDelta: { gzipBytes: 230, jsonBytes: 647 },
+        full: { jsonBytes: 6_627 },
+        legacyDelta: { jsonBytes: 1_060 },
+        compactDelta: { jsonBytes: 647 },
       },
       {
         rowCount: 100,
-        full: { gzipBytes: 1_868, jsonBytes: 31_989 },
-        legacyDelta: { gzipBytes: 471, jsonBytes: 2_662 },
-        compactDelta: { gzipBytes: 230, jsonBytes: 649 },
+        full: { jsonBytes: 31_989 },
+        legacyDelta: { jsonBytes: 2_662 },
+        compactDelta: { jsonBytes: 649 },
       },
     ]);
 
-    for (const measurement of measurements) {
+    const gzipBudgets = [
+      { full: 256, legacyDelta: 256, compactDelta: 256 },
+      { full: 640, legacyDelta: 384, compactDelta: 256 },
+      { full: 2_048, legacyDelta: 512, compactDelta: 256 },
+    ];
+    measurements.forEach((measurement, index) => {
+      const budget = gzipBudgets[index]!;
+      expect(measurement.full.gzipBytes).toBeLessThanOrEqual(budget.full);
+      expect(measurement.legacyDelta.gzipBytes).toBeLessThanOrEqual(
+        budget.legacyDelta,
+      );
+      expect(measurement.compactDelta.gzipBytes).toBeLessThanOrEqual(
+        budget.compactDelta,
+      );
       expect(measurement.compactDelta.jsonBytes).toBeLessThanOrEqual(
         measurement.legacyDelta.jsonBytes,
       );
       expect(measurement.compactDelta.gzipBytes).toBeLessThanOrEqual(
         measurement.legacyDelta.gzipBytes,
       );
-    }
+    });
   });
 });

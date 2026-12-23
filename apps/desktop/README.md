@@ -1,8 +1,12 @@
 # @bb/desktop
 
-macOS and Linux Electron shell for bb. The desktop app loads the existing bb
-web UI and uses the packaged `bb-app` launcher for server and host-daemon
-lifecycle.
+macOS and Linux Electron shell for ThinkDeepWide. The desktop app loads the
+ThinkDeepWide web UI. On macOS, the packaged app and the Dev shell connect to a
+shared Server/Host runtime in the product data directory; the first client
+starts a detached packaged `bb-app` runtime and each client keeps a connection
+lease. The runtime stops after the last client leaves. The Dev page remains
+Vite-served and its source Server/Host is managed by the development launcher.
+Linux keeps the existing Electron-owned `bb-app` lifecycle.
 
 ## Development
 
@@ -19,13 +23,16 @@ That starts the source dev server and the Electron shell through
 pnpm exec turbo run dev --filter=@bb/desktop
 ```
 
-The dev script builds `bb-app`, compiles the Electron main/preload files, and
-opens Electron directly. By default it uses the same checkout-scoped
-`~/.bb-dev/<checkout-instance>` data directory and deterministic high ports as
-the main repo dev launcher; it prints the resolved data dir, server URL, and
-Electron user-data dir at startup. It intentionally overwrites inherited
+The dev script builds the `bb-app` package, compiles the Electron main/preload files, and
+opens Electron directly. When started through `scripts/bb-dev-app`, the
+development launcher owns the source Server/Host processes. By default it uses
+the same product session data directory, `~/.thinkdeepwide`, as the packaged
+app and deterministic high ports as the main repo dev launcher. Use the launcher's `--isolated-data` option when
+the checkout needs its own `~/.thinkdeepwide-dev/<checkout-instance>` directory.
+The launcher prints the resolved data dir, server URL, and Electron user-data
+dir at startup. It intentionally overwrites inherited
 `BB_DATA_DIR`, `BB_SERVER_PORT`, `BB_SERVER_URL`, and `BB_HOST_DAEMON_PORT` so a
-desktop dev run launched from an existing bb session still targets the current
+desktop dev run launched from an existing ThinkDeepWide session still targets the current
 checkout. Set `BB_DESKTOP_USER_DATA_DIR` to override only Electron's user-data
 directory.
 
@@ -36,9 +43,11 @@ The launcher probes the checkout's Vite app port at startup and adapts:
   needed. It still attaches to the same running server/daemon for all API/WS
   traffic. The launcher prints `app <url> (Vite dev server — live reload)`. This
   is the fast loop for iterating on the desktop UI.
-- **`pnpm dev` is not running**: the shell starts its own `bb-app` runtime and
-  loads the built UI it serves, so you must rebuild (re-run this task) to pick up
-  source changes. The launcher prints `app (own bb-app runtime — …)`.
+- **`pnpm dev` is not running**: the shell starts or attaches to a packaged
+  `bb-app` runtime and loads the built UI it serves, so you must rebuild
+  (re-run this task) to pick up source changes. On macOS this runtime is
+  detached and shared by clients; on Linux it remains Electron-owned. The
+  launcher prints `app (own packaged bb-app runtime — …)`.
 
 The override is plumbed via `BB_DESKTOP_APP_URL`, which the launcher only sets
 when Vite is confirmed reachable; it is never set in packaged builds, so
@@ -73,20 +82,18 @@ pnpm exec turbo run desktop:build --filter=@bb/desktop
 pnpm exec turbo run smoke:packaged --filter=@bb/desktop
 ```
 
-Artifacts are written under `apps/desktop/release/`. The macOS build is Apple
-Silicon arm64-only; Intel Macs are not a target. Without signing secrets, local builds
-sign with a code-signing identity auto-discovered from the keychain and skip
-notarization. A valid signature matters even for local builds: macOS
-provenance-tracks unsigned apps, forcing syspolicyd to evaluate every exec in
-the app's process tree, which can stall process launches system-wide. On
-machines with no keychain identity (or with `CSC_IDENTITY_AUTO_DISCOVERY=false`,
-as CI sets for workflow-artifact-only builds), artifacts remain unsigned and
-macOS shows the normal Gatekeeper warning on first launch.
+产物默认写入 `apps/desktop/release/`，macOS 目标为 arm64。日常本地打包复用 `scripts/run-electron-builder.mjs --mac --dir --arm64`；输出目录可通过 `-c.directories.output=/绝对路径` 指定，无须修改脚本。入口从本机钥匙串发现带私钥的有效 Apple Development 证书，将证书指纹和团队标识保存到 `apps/desktop/.macos-signing.local.json`，该文件已被 Git 忽略；可用 `ROC_MACOS_SIGNING_CONFIG` 指定其他本地路径。后续优先复用配置中的证书；证书失效或缺失时重新发现同团队证书，多个候选时提示选择，不自动更换团队。首次使用只有一个候选时自动保存；没有候选时，先在 Xcode → Settings → Accounts → Manage Certificates 中获取 Apple Development 证书，再运行打包，脚本会自动发现并保存配置。配置只保存选择信息，私钥始终留在钥匙串，复制配置不能替代导入证书及私钥；换电脑也可以在同一 Apple 团队申请当地证书。签名后仍校验 Apple 证书链、选定证书、团队及应用标识。首次切换身份时按系统提示授权，后续授权延续须通过两版升级验收。本机真实验收表明，自签证书即使保持同一身份规则，钥匙串仍按每个构建的代码哈希保存访问分区，不能用于跨版本免重复授权；完整发布凭据走既有证书与公证流程，不能与本地身份混用来替换已授权应用。
 
 ### Linux (AppImage, x64)
 
 Linux packaging targets x64 glibc-based distributions. Install `python3`,
-`make`, and `g++` so node-gyp can build node-pty during dependency installation.
+`make`, and a C++20-capable `g++` so node-gyp can build native dependencies
+when compatible prebuilt binaries are unavailable. This also applies to enrolled
+SSH Hosts: the host-only package includes `better-sqlite3`. On the tested Linux
+(glibc 2.28), its Node 26 prebuild required glibc 2.29 and the default GCC 8
+could not compile the fallback; the already installed GCC Toolset 14 succeeded.
+Select that toolchain in the dedicated Host provider environment when needed;
+do not change system libraries or the compiler for unrelated tasks.
 
 From the repo root, build an unpacked app, an AppImage distribution, or smoke
 test the current packaged output with:
@@ -105,7 +112,7 @@ Linux users whose window manager supplies all window controls can remove the
 native Electron title bar with `--no-window-frame`:
 
 ```bash
-./bb-x86_64.AppImage --no-window-frame
+./thinkdeepwide-<version>-<arch>.AppImage --no-window-frame
 ```
 
 The native frame remains the default. Changing this startup option requires a
@@ -115,7 +122,7 @@ Linux users can opt into a transparent Electron window with
 `--transparent-window`:
 
 ```bash
-./bb-x86_64.AppImage --transparent-window
+./thinkdeepwide-<version>-<arch>.AppImage --transparent-window
 ```
 
 The window remains opaque by default. Transparency also requires a compositor
@@ -169,70 +176,43 @@ CI enforces this lockstep. Direct edits that leave
 versions fail the build. Never edit either package version directly for a
 release; use `scripts/bump-version.mjs` so both files move together.
 
-The desktop release tag uses the locked version: `desktop-v<version>` for
-immutable releases and `desktop-latest` for the moving pointer.
+The product release source is the public `RocStone/ThinkDeepWide` repository.
+Use versioned stable tags (`v<app version>`) and upload the complete release before
+publishing. The desktop updater uses the GitHub provider to discover each release
+and its platform metadata; filenames may contain the version and architecture.
+The old moving `desktop-latest` workflow is not the product publishing procedure.
+Existing GitHub Actions remain disabled; this change does not publish anything.
 
-`build-desktop.yml` builds macOS and Linux in parallel jobs, then publishes
-both from one job. The moving release resets all of its assets on each publish,
-so a single publisher is what keeps one platform from deleting the other's
-binaries. Each platform has its own update feed file inside the same release
-tag:
+| Platform | Artifacts | Update metadata |
+| --- | --- | --- |
+| macOS | `.dmg` for first install; `.zip` for automatic updates (arm64) | `latest-mac.yml` |
+| Linux | `.AppImage` (x64) | `latest-linux.yml` |
+| Windows | NSIS (x64; native acceptance pending) | `latest.yml` |
 
-| Platform | Artifacts              | electron-updater metadata | Version feed                 |
-| -------- | ---------------------- | ------------------------- | ---------------------------- |
-| macOS    | `.dmg`, `.zip` (arm64) | `latest-mac.yml`          | `desktop-version.json`       |
-| Linux    | `.AppImage` (x64)      | `latest-linux.yml`        | `desktop-version-linux.json` |
+The optional `desktop-version*.json` feeds are only used on builds without
+in-place update support. They must match the release metadata. Stable auto-update
+uses only native updater state, avoiding competing version feeds. Keep old
+release assets; do not rename generated packages without regenerating metadata.
 
-macOS keeps the unsuffixed feed name because released macOS builds already
-request it. Linux artifacts are unsigned; only the macOS binaries wait on the
-Apple signing secrets.
+Dev shells and Nightly do not consume stable updates, including with old debug
+override environment variables. `BB_DESKTOP_RELEASE_CHANNEL=nightly` still selects
+the distinct Nightly identity for builds, but does not enable update checks.
 
-## Nightly channel
+## Bilingual DMG
 
-The scheduled `publish-bb-app.yml` workflow runs from `main` every day at
-3:00 AM Pacific (`America/Los_Angeles`, including daylight-saving changes). It
-derives a unique version such as `0.34.1-nightly.<run-id>.<attempt>` without
-committing that version, publishes `bb-app` with the npm `nightly` dist-tag,
-and builds the desktop app from that same lockstep version.
+`scripts/generate-dmg-background.swift` renders a Finder background and an
+`Installation.txt` file from `assets/install-guide.json`. Packaging runs the
+renderer automatically and uses the actual app icon plus an Applications shortcut.
+The complete English instructions precede the complete Chinese instructions.
+Unnotarized builds explain Open Anyway and apologize while Developer ID is being
+arranged. Notarized builds show only installation instructions. Generated images
+and text under `build/dmg/` are not committed.
 
-To publish or dry-run the channel manually from `main`, dispatch the same
-workflow with `npm_tag=nightly`. A non-dry run publishes both npm and desktop;
-a dry run validates only the npm package path.
-
-A stable release also refreshes the channel. A non-dry `npm_tag=latest` run
-publishes the release, then derives the next nightly version from the release
-commit and publishes npm and desktop nightly again. Without this step the
-nightly channel stays below `latest` until the next scheduled run.
-
-The nightly desktop is a separate installation:
-
-- product name: `bb Nightly`
-- bundle identifier: `dev.bb.desktop.nightly`
-- Linux binary name: `bb-nightly`, so it never shadows stable `bb` on PATH
-- app/update release: `desktop-nightly`
-- update metadata: `nightly-mac.yml` and `nightly-linux.yml`
-- version feeds: `desktop-version.json` (macOS) and
-  `desktop-version-linux.json` (Linux)
-- icon: `assets/icon-nightly.icns` and `assets/icon-nightly.png`
-
-Download it from
-[`desktop-nightly`](https://github.com/get-bb/bb/releases/tag/desktop-nightly)
-or run the CLI build with:
-
-```bash
-npx bb-app@nightly
-```
-
-Stable and nightly desktop bundles can coexist. Electron-owned preferences,
-window state, and process supervision use separate application data
-directories; the embedded bb runtime still uses the normal `~/.bb` data and
-default server port unless the corresponding environment variables are
-overridden.
-
-Nightly builds set `BB_DESKTOP_RELEASE_CHANNEL=nightly` at build time. The value
-is baked into the Electron main/preload bundles and selects the nightly product
-identity, yellow icon, and update URLs. Omit the variable (or set it to
-`latest`) for stable and local builds.
+The current local package has an Apple Development signature; it is not Developer
+ID-signed or notarized. Signature validation stays enabled. A Gatekeeper exception
+cannot repair an updater signature rejection. Developer ID migration requires a
+separate upgrade check; a one-time manual DMG install may be necessary.
+See product release and installation rules.
 
 ## About panel
 
@@ -258,7 +238,7 @@ failing the build.
 ## macOS signing + notarization
 
 The desktop package is ready for Developer ID signing and Apple notarization.
-Local builds with no secrets sign via keychain auto-discovery and skip
+Local builds use the pinned certificate described under Packaging and skip
 notarization. To activate signed and notarized release artifacts, add these
 GitHub Actions secrets:
 
@@ -271,36 +251,23 @@ GitHub Actions secrets:
 | `APPLE_APP_PASSWORD`         | App-specific password from `appleid.apple.com` under Sign-In and Security.                                                                                                             |
 | `APPLE_TEAM_ID`              | Developer Team ID from `developer.apple.com/account` membership details.                                                                                                               |
 
-Once those secrets are present, the next `Build Desktop` workflow run with
-`publish=true` and `release_channel=stable` signs the `.app`, notarizes it, and
-publishes the signed `.dmg` / `.zip` assets to `desktop-latest`. If no required
-signing secrets are configured, the workflow still builds unsigned artifacts, but
-the release job publishes only `desktop-version.json` and withholds unsigned
-binaries from `desktop-latest`. If only some required signing secrets are set,
-the workflow fails before packaging so a misconfigured release cannot silently
-produce unsigned or signed-but-not-notarized artifacts.
+The local packaging wrapper uses the pinned Apple Development identity when full
+release credentials are absent. It enables Developer ID signing and notarization
+when all required release credentials are provided; partial credentials fail.
+No release is published as part of local validation. Public release checks and
+Developer ID migration remain unverified until actual release artifacts exist.
 
-## Auto-update
-
-The renderer update toast keeps using `desktop-version.json` as the lightweight
-feature surface. The installer path uses `electron-updater` against the same
-`desktop-latest` release asset directory and reads `latest-mac.yml`. These
-checks run in parallel on launch, hourly, and when the app becomes active: the
-JSON feed can show "update available" even when CI has published metadata only,
-while the Electron updater only flips the toast to "ready to install" after a
-signed update has actually downloaded. Local dev builds skip Electron auto-update
-unless `BB_DESKTOP_AUTO_UPDATE=1` is set.
-
-`bb Nightly` follows the equivalent isolated `desktop-nightly` release and
-`nightly-mac.yml`; it never reads or moves the stable feed. The scheduled
-workflow requires the complete signing/notarization secret set before
-publishing nightly desktop assets.
+Installed stable builds check on startup, hourly, and after activation when the
+last attempt is at least 15 minutes old. Updates download in the background; the
+sidebar icon appears only when installation is ready. Restart requires confirmation
+and ordinary quit does not install. A failed download or verification offers retry
+and the public release page for manual installation.
 
 To verify a downloaded or unpacked build:
 
 ```bash
-spctl --assess --verbose /path/to/bb.app
-codesign --verify --deep --strict --verbose=2 /path/to/bb.app
+spctl --assess --verbose /path/to/ThinkDeepWide.app
+codesign --verify --deep --strict --verbose=2 /path/to/ThinkDeepWide.app
 ```
 
 ## Debugging
@@ -309,22 +276,25 @@ Use the View menu to toggle DevTools. To open them automatically on launch, set
 `BB_DESKTOP_OPEN_DEVTOOLS=1`:
 
 ```bash
-BB_DESKTOP_OPEN_DEVTOOLS=1 apps/desktop/release/mac-arm64/bb.app/Contents/MacOS/bb
+BB_DESKTOP_OPEN_DEVTOOLS=1 apps/desktop/release/mac-arm64/ThinkDeepWide.app/Contents/MacOS/ThinkDeepWide
 ```
 
-When the desktop app spawns `bb-app`, server and daemon logs land under
-`~/.bb/logs/` or `$BB_DATA_DIR/logs/` when `BB_DATA_DIR` is set.
+On macOS, the desktop app attaches to or starts the detached shared `bb-app`
+runtime; on Linux it may spawn an Electron-owned runtime. Server and daemon
+logs land under `~/.thinkdeepwide/logs/` or `$BB_DATA_DIR/logs/` when
+`BB_DATA_DIR` is set.
 
-To verify attach-if-found manually, start a compatible bb first, then launch the
-desktop app:
+To verify attach-if-found manually, start a compatible ThinkDeepWide runtime
+with the repository launcher first, then launch the desktop app:
 
 ```bash
-npx bb-app@latest
+scripts/bb-dev-app current
 pnpm exec turbo run dev --filter=@bb/desktop
 ```
 
-The desktop supervisor handles normal quits plus `SIGINT` and `SIGTERM`, and it
-writes a PID file so the next launch can reap a stale Electron-owned `bb-app`
-launcher. Hard crashes such as process aborts, segfaults, or kernel-level kills
-cannot run cleanup in the crashing process; the startup PID-file reap is the
-recovery path for those cases.
+The desktop supervisor handles normal quits plus `SIGINT` and `SIGTERM`. On
+macOS, closing the desktop client's lease lets the detached shared runtime exit
+when no client remains. Linux writes a PID file so the next launch can reap a
+stale Electron-owned `bb-app` launcher. Hard crashes such as process aborts,
+segfaults, or kernel-level kills cannot run cleanup in the crashing process; the
+Linux startup PID-file reap is the recovery path for those cases.

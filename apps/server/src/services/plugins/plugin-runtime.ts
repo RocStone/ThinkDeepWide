@@ -1316,6 +1316,7 @@ export function createPluginRuntime(context: PluginRuntimeContext) {
       reportAgentToolProblem: (message) => {
         reportAgentToolProblem(row.id, message);
       },
+      forkThread: deps.forkThread,
       requestQueueDrain: () => {
         // Unwired in isolated plugin-runtime tests, which have no thread
         // queue to walk; asking for a drain there is honestly a no-op.
@@ -1333,6 +1334,12 @@ export function createPluginRuntime(context: PluginRuntimeContext) {
           pluginId: row.id,
         });
       },
+      startQuickSummaryJob: deps.startQuickSummaryJob,
+      startFinalEnrichmentJob: deps.startFinalEnrichmentJob,
+      cancelQuickSummaryJobsForThread: deps.cancelQuickSummaryJobsForThread,
+      cancelPluginHelperJobsForNodes: deps.cancelPluginHelperJobsForNodes,
+      getQuickSummaryJob: deps.getQuickSummaryJob,
+      getFinalEnrichmentJob: deps.getFinalEnrichmentJob,
       ensureSharedPortTunnel: (hostId) => {
         if (!deps.ensureSharedPortTunnel) {
           throw new Error("host shared-port control plane is unavailable");

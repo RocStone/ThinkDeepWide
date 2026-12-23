@@ -79,10 +79,10 @@ icons by its namespaced glyph (`"<pluginId>/<name>"`, an entry of
 `bb.branding.experimental_icons`; the plugin id must be this plugin's and
 the name declared, else the plugin fails to load). A path-shaped SVG is
 served as declared behind `nosniff` and a `default-src 'none'` CSP; it is
-not in the manifest, so `bb plugin build` cannot check it — keep it free of
+not in the manifest, so `tdw plugin build` cannot check it — keep it free of
 the script vectors the build refuses in a logo. A path or a declared
 icon is served to clients as a `logoUrl` and drawn as a `currentColor`
-mask, so a monochrome mark follows the bb theme (and the declared
+mask, so a monochrome mark follows the tdw theme (and the declared
 `strings.iconTint`) with no frontend bundle — this is how every provider bb
 ships gets its brand mark; core vendors none. A full-colour logo renders as a silhouette. A glyph name carries no
 bytes, so there is no `logoUrl` and clients draw the glyph from the shared
@@ -127,8 +127,8 @@ other surface. Disabling the plugin removes the provider (open threads show a
 provider-unavailable state instead of erroring). The provider picker lists
 providers in plugin install order (bundled first-party plugins first); the
 user reorders them and picks a default in Settings → Providers
-(`bb settings general providerOrder '["my-agent","codex"]'` and
-`bb settings general defaultProviderId my-agent`).
+(`tdw settings general providerOrder '["my-agent","codex"]'` and
+`tdw settings general defaultProviderId my-agent`).
 
 `experimental_bridgeOptions` must be a plain JSON object no larger than 64
 KiB. It is validated and frozen at registration, then carried on every bridge
@@ -238,7 +238,7 @@ artifact cannot import bb's private `@bb/*` workspace packages; an installed
 plugin could not resolve them.
 
 The bridge speaks the canonical Provider Bridge Protocol — line-delimited
-JSON-RPC 2.0 over stdio, documented in `docs/provider-bridge-protocol.md`.
+JSON-RPC 2.0 over stdio, documented in `docs/reference/provider-bridge-protocol.md`.
 Minimum correct surface: the `initialize` handshake
 (`{protocolVersion, capabilities}`, protocol version 2 — the runtime rejects
 any other version at spawn), `thread/start` / `thread/resume` answering

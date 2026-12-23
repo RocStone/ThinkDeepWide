@@ -2,6 +2,7 @@ import { matchPath } from "react-router-dom";
 import {
   PLUGIN_PANEL_ROUTE_PATH,
   ROUTE_PATTERNS,
+  SETTINGS_ROUTE_PATH,
   TOOLS_ROUTE_PATH,
   stripRoutePathSuffix,
 } from "@bb/client-core";
@@ -87,6 +88,13 @@ export function isToolsRoutePath(pathname: string): boolean {
   return (
     pathname === TOOLS_ROUTE_PATH ||
     matchPath(`${TOOLS_ROUTE_PATH}/*`, pathname) !== null
+  );
+}
+
+export function isGlobalSettingsPath(pathname: string): boolean {
+  return (
+    pathname === SETTINGS_ROUTE_PATH ||
+    pathname.startsWith(`${SETTINGS_ROUTE_PATH}/`)
   );
 }
 

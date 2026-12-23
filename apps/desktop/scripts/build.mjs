@@ -1,10 +1,17 @@
 import { execFileSync } from "node:child_process";
-import { readFile, rm } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { build } from "esbuild";
 import { resolveDesktopReleaseChannel } from "./desktop-release-channel.mjs";
+import {
+  javaScriptBuildOptions,
+  writeJavaScriptBuildManifest,
+} from "../../../scripts/javascript-build-profile.mjs";
 
 const packageRoot = process.cwd();
+const buildEnvironment = process.argv.includes("--development")
+  ? { ...process.env, TDW_JAVASCRIPT_BUILD_PROFILE: "development" }
+  : process.env;
 const distDir = resolve(packageRoot, "dist");
 const packageJsonPath = resolve(packageRoot, "package.json");
 const pluginSdkPackageJsonPath = resolve(
@@ -59,12 +66,13 @@ function readBuildDate(env) {
   return new Date().toISOString();
 }
 
-await rm(distDir, { force: true, recursive: true });
-
 const desktopVersion = readPackageVersion(
   await readFile(packageJsonPath, "utf8"),
   "apps/desktop/package.json",
 );
+
+await rm(distDir, { force: true, recursive: true });
+
 const pluginSdkVersion = readPackageVersion(
   await readFile(pluginSdkPackageJsonPath, "utf8"),
   "packages/plugin-sdk/package.json",
@@ -74,6 +82,7 @@ const desktopCommit = readBuildCommit(process.env);
 const desktopBuildDate = readBuildDate(process.env);
 
 const commonOptions = {
+  ...javaScriptBuildOptions(buildEnvironment),
   bundle: true,
   define: {
     "process.env.BB_DESKTOP_BUILD_DATE": JSON.stringify(desktopBuildDate),
@@ -85,9 +94,7 @@ const commonOptions = {
     ),
     "process.env.BB_DESKTOP_VERSION": JSON.stringify(desktopVersion),
   },
-  legalComments: "none",
   platform: "node",
-  sourcemap: true,
   target: "node24",
 };
 
@@ -131,6 +138,15 @@ await Promise.all([
   }),
   build({
     ...commonOptions,
+    entryPoints: [
+      resolve(packageRoot, "src", "production-data-dialog-preload.ts"),
+    ],
+    external: ["electron"],
+    format: "cjs",
+    outfile: resolve(distDir, "production-data-dialog-preload.cjs"),
+  }),
+  build({
+    ...commonOptions,
     entryPoints: [resolve(packageRoot, "src", "bb-app-bridge.ts")],
     external: ["bb-app", "bb-app/*"],
     format: "esm",
@@ -139,3 +155,52 @@ await Promise.all([
 ]);
 
 process.stdout.write("@bb/desktop: built Electron entries\n");
+await writeJavaScriptBuildManifest(
+  resolve(distDir, "javascript-build-profile.json"),
+  buildEnvironment,
+);
+const licensesDir = resolve(distDir, "licenses");
+await mkdir(licensesDir, { recursive: true });
+const engineLicenseSnapshots = [
+  {
+    sourceCommit: "f9341187e",
+    source: resolve(
+      packageRoot,
+      "assets/licenses/codex-LICENSE-f9341187e.txt",
+    ),
+    target: resolve(licensesDir, "codex-LICENSE.txt"),
+  },
+  {
+    sourceCommit: "f9341187e",
+    source: resolve(
+      packageRoot,
+      "assets/licenses/codex-NOTICE-f9341187e.txt",
+    ),
+    target: resolve(licensesDir, "codex-NOTICE.txt"),
+  },
+  {
+    sourceCommit: "c3461b24",
+    source: resolve(
+      packageRoot,
+      "assets/licenses/grok-LICENSE-c3461b24.txt",
+    ),
+    target: resolve(licensesDir, "grok-LICENSE.txt"),
+  },
+  {
+    sourceCommit: "c3461b24",
+    source: resolve(
+      packageRoot,
+      "assets/licenses/grok-THIRD-PARTY-NOTICES-c3461b24.txt",
+    ),
+    target: resolve(licensesDir, "grok-THIRD-PARTY-NOTICES.txt"),
+  },
+];
+await Promise.all([
+  copyFile(
+    resolve(packageRoot, "../../LICENSE"),
+    resolve(licensesDir, "bb-LICENSE.txt"),
+  ),
+  ...engineLicenseSnapshots.map(({ source, target }) =>
+    copyFile(source, target),
+  ),
+]);

@@ -206,7 +206,7 @@ describe("store-installed official plugins", () => {
           provenance: "catalog",
           catalogEntryId: "fixture",
           catalogMarketplaceName: "bb-official",
-          publisherLabel: "BB Official",
+          publisherLabel: "Included in ThinkDeepWide",
           status: "running",
         },
       ]);

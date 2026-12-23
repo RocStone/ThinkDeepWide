@@ -6,6 +6,7 @@ import { resetChatGptCloudflareCookiesForTests } from "../ai/chatgpt-fetch.js";
 import {
   __testing,
   getCodexProviderHealth,
+  getCodexProviderInstallationStatus,
   getCodexProviderUsage,
 } from "./provider-maintenance.js";
 
@@ -154,6 +155,30 @@ describe("Codex credential health and usage", () => {
         .splice(0)
         .map((dir) => fs.rm(dir, { force: true, recursive: true })),
     );
+  });
+
+  it("Grok test: a managed App Server does not offer official CLI install or login", async () => {
+    const appServer = path.join(homeDir, "bin", "codex-app-server");
+    await fs.writeFile(appServer, '#!/bin/sh\necho "codex-cli 0.153.4"\n', {
+      mode: 0o755,
+    });
+    vi.stubEnv("BB_CODEX_APP_SERVER_PATH", appServer);
+
+    await expect(getCodexProviderHealth()).resolves.toMatchObject({
+      health: {
+        canInstall: false,
+        canUpdate: false,
+        loginCommand: null,
+        installedVersion: "0.153.4",
+      },
+    });
+    await expect(getCodexProviderInstallationStatus()).resolves.toMatchObject({
+      installed: true,
+      installAction: null,
+      needsUpdate: false,
+      npmPackageName: null,
+      currentVersion: "0.153.4",
+    });
   });
 
   it("reports unauthenticated when auth.json is missing", async () => {

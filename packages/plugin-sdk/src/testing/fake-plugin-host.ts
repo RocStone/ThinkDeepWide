@@ -61,6 +61,7 @@ import type {
   PluginCliContext,
   PluginCliExecutionResult,
   PluginCliResult,
+  PluginHelperJobs,
   PluginHookHandler,
   PluginHookName,
   PluginHooks,
@@ -75,6 +76,7 @@ import type {
   PluginKvStorage,
   PluginLogger,
   PluginMentionItem,
+  PluginMentionResolveContext,
   PluginMentionSearchContext,
   PluginMentionTrigger,
   PluginAiServiceDeclaration,
@@ -233,15 +235,54 @@ export interface FakeAgentToolRecord {
   ): PluginAgentToolResult | Promise<PluginAgentToolResult>;
 }
 
+function normalizeExperimentalLabelByLocale(
+  providerId: string,
+  value: unknown,
+): Readonly<Partial<Record<"en" | "zh-Hans", string>>> | null {
+  if (value === undefined) return null;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(
+      `mention provider "${providerId}" experimental_labelByLocale must be an object`,
+    );
+  }
+  const source = value as Record<string, unknown>;
+  for (const key of Object.keys(source)) {
+    if (key !== "en" && key !== "zh-Hans") {
+      throw new Error(
+        `mention provider "${providerId}" experimental_labelByLocale has unsupported locale ${JSON.stringify(key)}`,
+      );
+    }
+  }
+  const normalized: Partial<Record<"en" | "zh-Hans", string>> = {};
+  for (const locale of ["en", "zh-Hans"] as const) {
+    const label = source[locale];
+    if (label === undefined) continue;
+    if (typeof label !== "string" || label.trim().length === 0) {
+      throw new Error(
+        `mention provider "${providerId}" experimental_labelByLocale.${locale} must be a non-empty string`,
+      );
+    }
+    normalized[locale] = label.trim();
+  }
+  return normalized;
+}
+
 export interface FakeMentionProviderRecord {
   id: string;
   label: string;
+  experimentalLabelByLocale: Readonly<
+    Partial<Record<"en" | "zh-Hans", string>>
+  > | null;
   triggers: readonly PluginMentionTrigger[];
   search: (
     ctx: PluginMentionSearchContext,
   ) => PluginMentionItem[] | Promise<PluginMentionItem[]>;
   resolve: (
     itemId: string,
+  ) => { context: string } | Promise<{ context: string }>;
+  experimentalResolveMany?: (
+    itemIds: readonly string[],
+    context: PluginMentionResolveContext,
   ) => { context: string } | Promise<{ context: string }>;
 }
 
@@ -522,6 +563,8 @@ export interface CreateFakePluginHostOptions {
   experimental_callHostRpc?: (
     call: ExperimentalFakeHostRpcCall,
   ) => unknown | Promise<unknown>;
+  /** Optional Server-owned helper job behavior for plugin tests. */
+  helperJobs?: PluginHelperJobs;
 }
 
 export interface FakePluginHost {
@@ -1716,12 +1759,30 @@ function createFakePluginHostInternal(
           `mention provider "${id}" must provide a resolve(itemId) function`,
         );
       }
+      if (
+        provider.experimental_resolveMany !== undefined &&
+        typeof provider.experimental_resolveMany !== "function"
+      ) {
+        throw new Error(
+          `mention provider "${id}" experimental_resolveMany must be a function`,
+        );
+      }
       mentionProviders.push({
         id,
         label: provider.label.trim(),
+        experimentalLabelByLocale: normalizeExperimentalLabelByLocale(
+          id,
+          provider.experimental_labelByLocale,
+        ),
         triggers: normalizeMentionProviderTriggers(id, provider.triggers),
         search: provider.search.bind(provider),
         resolve: provider.resolve.bind(provider),
+        ...(provider.experimental_resolveMany === undefined
+          ? {}
+          : {
+              experimentalResolveMany:
+                provider.experimental_resolveMany.bind(provider),
+            }),
       });
     },
   };
@@ -1772,6 +1833,8 @@ function createFakePluginHostInternal(
   const threadEventHandlers: {
     [E in PluginThreadEventName]: Array<PluginThreadEventHandler<E>>;
   } = {
+    "experimental_thread.turnAccepted": [],
+    "experimental_thread.turnCompleted": [],
     "thread.created": [],
     "thread.active": [],
     "thread.idle": [],
@@ -2112,6 +2175,32 @@ function createFakePluginHostInternal(
     providers,
     ui,
     events,
+    experimental_helperJobs: options.helperJobs ?? {
+      startQuickSummary() {
+        assertLive();
+        return "skipped";
+      },
+      cancelForThread() {
+        assertLive();
+        return 0;
+      },
+      experimental_cancelForNodes() {
+        assertLive();
+        return 0;
+      },
+      getQuickSummary() {
+        assertLive();
+        return null;
+      },
+      startFinalEnrichment() {
+        assertLive();
+        return "skipped";
+      },
+      getFinalEnrichment() {
+        assertLive();
+        return null;
+      },
+    },
     experimental_hooks,
     status,
     server,
@@ -2216,6 +2305,10 @@ function createFakePluginHostInternal(
           "message.dispatched":
             threadEventHandlers["message.dispatched"].length,
           "turn.failed": threadEventHandlers["turn.failed"].length,
+          "experimental_thread.turnAccepted":
+            threadEventHandlers["experimental_thread.turnAccepted"].length,
+          "experimental_thread.turnCompleted":
+            threadEventHandlers["experimental_thread.turnCompleted"].length,
         };
       },
       get hooks() {
@@ -2621,6 +2714,8 @@ function createFakePluginHostInternal(
       return record.execute(parsed.value, {
         threadId: ctx?.threadId ?? "thread-test",
         projectId: ctx?.projectId ?? "project-test",
+        experimental_turnId: ctx?.experimental_turnId ?? "turn-test",
+        experimental_toolCallId: ctx?.experimental_toolCallId ?? "call-test",
         signal: ctx?.signal ?? new AbortController().signal,
       });
     },

@@ -36,10 +36,12 @@ interface AcpAgentRequestArgs<TResult> {
   method: string;
   params: unknown;
   resultSchema: z.ZodType<TResult>;
+  timeoutMs?: number;
 }
 
 export interface AcpAgentConnection {
   request<TResult>(args: AcpAgentRequestArgs<TResult>): Promise<TResult>;
+  isResponseLoss?(error: unknown): boolean;
   notify(method: string, params: unknown): void;
   kill(): void;
   readonly exited: boolean;
@@ -62,9 +64,17 @@ export class AcpAgentResponseError extends Error {
   }
 }
 
+export class AcpAgentRequestTimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AcpAgentRequestTimeoutError";
+  }
+}
+
 interface PendingAgentRequest {
   resolve(value: unknown): void;
   reject(error: Error): void;
+  timeout: NodeJS.Timeout | null;
 }
 
 interface ParsedAgentMessage {
@@ -155,6 +165,9 @@ export function createAcpAgentConnection(
 
   function rejectAllPending(error: Error): void {
     for (const [, request] of pending) {
+      if (request.timeout !== null) {
+        clearTimeout(request.timeout);
+      }
       request.reject(error);
     }
     pending.clear();
@@ -226,6 +239,9 @@ export function createAcpAgentConnection(
           return;
         }
         pending.delete(numericId);
+        if (request.timeout !== null) {
+          clearTimeout(request.timeout);
+        }
         if (message.error) {
           request.reject(
             new AcpAgentResponseError(
@@ -315,7 +331,7 @@ export function createAcpAgentConnection(
       return stopping || exited;
     },
 
-    request({ method, params, resultSchema }) {
+    request({ method, params, resultSchema, timeoutMs }) {
       if (stopping || exited) {
         return Promise.reject(
           new AcpAgentExitedError(
@@ -326,7 +342,7 @@ export function createAcpAgentConnection(
       const id = nextRequestId;
       nextRequestId += 1;
       return new Promise((resolve, reject) => {
-        pending.set(id, {
+        const entry: PendingAgentRequest = {
           resolve: (value) => {
             const parsed = resultSchema.safeParse(value);
             if (parsed.success) {
@@ -340,9 +356,26 @@ export function createAcpAgentConnection(
             }
           },
           reject,
-        });
+          timeout: null,
+        };
+        if (timeoutMs !== undefined) {
+          entry.timeout = setTimeout(() => {
+            pending.delete(id);
+            reject(
+              new AcpAgentRequestTimeoutError(
+                `ACP agent did not answer ${method} within ${timeoutMs}ms`,
+              ),
+            );
+          }, timeoutMs);
+          entry.timeout.unref?.();
+        }
+        pending.set(id, entry);
         writeLine({ jsonrpc: "2.0", id, method, params });
       });
+    },
+
+    isResponseLoss(error) {
+      return error instanceof AcpAgentRequestTimeoutError;
     },
 
     notify(method, params) {

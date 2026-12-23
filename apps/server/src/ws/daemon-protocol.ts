@@ -1,4 +1,4 @@
-import { heartbeatSession } from "@bb/db";
+import { heartbeatSession, makeThreadDeletionCleanupsDueForHost } from "@bb/db";
 import {
   hasHostDaemonWebSocketProtocol,
   hostDaemonDaemonWsMessageSchema,
@@ -19,6 +19,7 @@ import {
   notifyDaemonEnvironmentChange,
   recordDaemonEnvironmentMetadataChange,
 } from "../internal/environment-changes.js";
+import { runThreadDeletionCleanupSweep } from "../services/threads/thread-deletion-cleanup.js";
 import { requestQueuedMessageDispatch } from "../services/threads/queued-message-dispatch.js";
 import { runEventLoopWorkSync } from "../services/system/event-loop-work.js";
 import { decodeSocketPayload } from "./decode-payload.js";
@@ -94,6 +95,18 @@ export function onDaemonSocketOpen(
     hostId: args.hostId,
     kind: "host-connected",
   });
+  makeThreadDeletionCleanupsDueForHost(deps.db, {
+    hostId: args.hostId,
+    now: Date.now(),
+  });
+  void runThreadDeletionCleanupSweep(deps, { hostId: args.hostId }).catch(
+    (err: unknown) => {
+      deps.logger.warn(
+        { err, hostId: args.hostId },
+        "Thread deletion recovery failed",
+      );
+    },
+  );
 }
 
 export function onDaemonSocketMessage(

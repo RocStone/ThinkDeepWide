@@ -179,8 +179,7 @@ for (const providerId of providers) {
           sharedEnvironmentId,
         ]);
       } finally {
-        await ctx.runtime.shutdown();
-        cleanup(ctx);
+        await cleanup(ctx);
       }
     }, 95_000);
   });

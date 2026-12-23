@@ -203,6 +203,7 @@ function isReopenableSecondaryPanelTab(
       return true;
     case "thread-info":
     case "git-diff":
+    case "workspace-files":
     case "plugin-page-fixed":
     case "new-tab":
     case "terminal":

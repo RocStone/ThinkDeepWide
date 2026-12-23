@@ -162,7 +162,7 @@ function providerSupportsThreadRename(
   return registration.info.capabilities.supportsThreadRename;
 }
 
-function providerSupportsThreadArchiveForwarding(
+export function providerSupportsThreadArchiveForwarding(
   registry: ProviderRegistryService,
   providerId: string,
 ): boolean {

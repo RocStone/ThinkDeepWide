@@ -579,9 +579,9 @@ describe("bb-app launcher", () => {
       homeDir: "/home/tester",
     });
 
-    expect(context.dataDir).toBe("/home/tester/.bb");
-    expect(context.configFile).toBe("/home/tester/.bb/config.json");
-    expect(context.envFile).toBe("/home/tester/.bb/env.json");
+    expect(context.dataDir).toBe("/home/tester/.thinkdeepwide");
+    expect(context.configFile).toBe("/home/tester/.thinkdeepwide/config.json");
+    expect(context.envFile).toBe("/home/tester/.thinkdeepwide/env.json");
     expect(context.serverPort).toBe(38886);
     expect(context.daemonPort).toBe(38887);
     expect(context.serverUrl).toBe("http://127.0.0.1:38886");
@@ -591,6 +591,26 @@ describe("bb-app launcher", () => {
     expect(context.daemonEntry).toBe(
       "/repo/packages/bb-app/host-daemon/dist/daemon-bundle.mjs",
     );
+    expect(context.appVersion).toBe("0.0.0-dev");
+  });
+
+  it("uses the owning desktop version instead of an older bundled launcher version", () => {
+    const context = resolveBbAppStartContext({
+      entrypointUrl: pathToFileURL(
+        resolve(import.meta.dirname, "../dist/bb-app.js"),
+      ).href,
+      env: { BB_APP_VERSION: " 0.42.2 " },
+      homeDir: "/home/tester",
+    });
+    expect(context.appVersion).toBe("0.42.2");
+  });
+
+  it("ignores an empty owning desktop version", () => {
+    const context = resolveBbAppStartContext({
+      entrypointUrl: pathToFileURL("/repo/packages/bb-app/dist/bb-app.js").href,
+      env: { BB_APP_VERSION: " " },
+      homeDir: "/home/tester",
+    });
     expect(context.appVersion).toBe("0.0.0-dev");
   });
 
@@ -671,7 +691,7 @@ describe("bb-app launcher", () => {
     });
   });
 
-  it("keeps CLI commands on the bb binary", () => {
+  it("keeps CLI commands on the tdw binary", () => {
     expect(resolveBbAppCommand(["status"])).toEqual({
       command: "status",
       kind: "invalid",
@@ -998,6 +1018,49 @@ describe("bb-app launcher", () => {
     expect(runtime.env.OPENAI_API_KEY).toBe("stored-openai-key");
     expect(runtime.serverEnv.BB_LOG_LEVEL).toBe("debug");
     expect(runtime.serverEnv.OPENAI_API_KEY).toBe("stored-openai-key");
+  });
+
+  it("keeps packaged engines after loading conflicting saved configuration", async ({
+    onTestFinished,
+  }) => {
+    const dataDir = mkdtempSync(join(tmpdir(), "tdw-packaged-engines-"));
+    onTestFinished(() => rmSync(dataDir, { recursive: true, force: true }));
+    const engineDir = join(dataDir, "Application Resources", "engines");
+    writeFileSync(
+      join(dataDir, "config.json"),
+      JSON.stringify({
+        config: {
+          BB_CODEX_APP_SERVER_PATH: "/obsolete/codex",
+        },
+      }),
+    );
+    writeFileSync(
+      join(dataDir, "env.json"),
+      JSON.stringify({
+        env: {
+          BB_DESKTOP_PACKAGED_ENGINES_DIR: "/obsolete/engines",
+          BB_CODEX_APP_SERVER_PATH: "/official/codex",
+          BB_GROK_CLI_PATH: "/official/grok",
+        },
+      }),
+    );
+    const runtime = await resolveBbAppRuntimeState({
+      entrypointUrl: pathToFileURL("/repo/packages/bb-app/dist/bb-app.js").href,
+      env: { BB_DATA_DIR: dataDir, BB_DESKTOP_PACKAGED_ENGINES_DIR: engineDir },
+      homeDir: "/home/tester",
+      options: { help: false },
+      serverUrlMode: "local",
+    });
+    const suffix = process.platform === "win32" ? ".exe" : "";
+    for (const env of [runtime.env, runtime.serverEnv]) {
+      expect(env.BB_DESKTOP_PACKAGED_ENGINES_DIR).toBe(engineDir);
+      expect(env.BB_CODEX_APP_SERVER_PATH).toBe(
+        join(engineDir, `codex-app-server${suffix}`),
+      );
+      expect(env.BB_GROK_CLI_PATH).toBe(
+        join(engineDir, `xai-grok-pager${suffix}`),
+      );
+    }
   });
 
   it("applies the worktree policy after conflicting saved environment values", async () => {
@@ -2145,16 +2208,16 @@ describe("bb-app launcher", () => {
   it("limits npm package metadata to documented runtimes", () => {
     const metadata = readPackageMetadata();
 
-    expect(metadata.engines.node).toBe("^22.19.0 || ^24.0.0 || ^26.0.0");
+    expect(metadata.engines.node).toBe("^26.0.0");
     expect(metadata.files).toContain(
       "host-daemon/dist/bb-plugin-host-worker.mjs",
     );
-    expect(metadata.files).toContain("host-daemon/dist/bb");
-    expect(metadata.files).toContain("host-daemon/dist/bb-chunks");
-    expect(metadata.os).toEqual(["darwin", "linux"]);
+    expect(metadata.files).toContain("host-daemon/dist/tdw");
+    expect(metadata.files).toContain("host-daemon/dist/tdw-chunks");
+    expect(metadata.os).toEqual(["darwin", "linux", "win32"]);
   });
 
-  it("requires the bundled CLI's chunk directory next to host-daemon/dist/bb", () => {
+  it("requires the bundled CLI's chunk directory next to host-daemon/dist/tdw", () => {
     const packageRoot = mkdtempSync(join(tmpdir(), "bb-app-artifacts-"));
     try {
       const context = resolveBbAppStartContext({
@@ -2165,7 +2228,7 @@ describe("bb-app launcher", () => {
       for (const artifact of [
         context.serverEntry,
         context.daemonEntry,
-        join(context.daemonBundleDir, "bb"),
+        join(context.daemonBundleDir, "tdw"),
         join(context.daemonBundleDir, "bb-provider-bridge-worker.mjs"),
         join(context.daemonBundleDir, "bb-parcel-watcher-child.mjs"),
         join(context.daemonBundleDir, "bb-plugin-host-worker.mjs"),
@@ -2176,10 +2239,10 @@ describe("bb-app launcher", () => {
       }
 
       const missingChunks =
-        /^Missing bundled bb CLI chunks at .*\/host-daemon\/dist\/bb-chunks\. Rebuild bb-app/;
+        /^Missing bundled ThinkDeepWide CLI chunks at .*\/host-daemon\/dist\/tdw-chunks\. Rebuild bb-app/;
       expect(() => assertBbAppArtifacts(context)).toThrow(missingChunks);
 
-      const chunkDir = join(context.daemonBundleDir, "bb-chunks");
+      const chunkDir = join(context.daemonBundleDir, "tdw-chunks");
       mkdirSync(chunkDir);
       expect(() => assertBbAppArtifacts(context)).toThrow(missingChunks);
 
@@ -2206,11 +2269,11 @@ describe("bb-app launcher", () => {
     );
     const packageRoot = mkdtempSync(join(tmpdir(), "bb-app-prune-"));
     try {
-      const chunkDir = join(packageRoot, "host-daemon", "dist", "bb-chunks");
+      const chunkDir = join(packageRoot, "host-daemon", "dist", "tdw-chunks");
       mkdirSync(chunkDir, { recursive: true });
       writeFileSync(
-        join(packageRoot, "host-daemon", "dist", "bb"),
-        'import"./bb-chunks/chunk-LIVE.js";\n',
+        join(packageRoot, "host-daemon", "dist", "tdw"),
+        'import"./tdw-chunks/chunk-LIVE.js";\n',
       );
       writeFileSync(join(chunkDir, "chunk-LIVE.js"), "export var a=1;\n");
       writeFileSync(join(chunkDir, "chunk-STALE.js"), "export var s=1;\n");
@@ -2219,7 +2282,7 @@ describe("bb-app launcher", () => {
         JSON.stringify({
           name: "bb-app-prune-fixture",
           version: "0.0.1",
-          files: ["host-daemon/dist/bb", "host-daemon/dist/bb-chunks"],
+          files: ["host-daemon/dist/tdw", "host-daemon/dist/tdw-chunks"],
         }),
       );
 

@@ -1,7 +1,7 @@
 /**
  * Builds the Monaco bundle this plugin serves, into `dist/monaco`.
  *
- * Monaco cannot go through `bb plugin build` with everything else: that
+ * Monaco cannot go through `tdw plugin build` with everything else: that
  * config emits one file with no code splitting, so Monaco would parse at app
  * boot for every user — including everyone who never opens a file — and its
  * worker could not be emitted at all. Building it here instead keeps it
@@ -38,11 +38,11 @@ const shared = {
   minify: true,
   legalComments: "none",
   absWorkingDir: pluginRoot,
-  // Monaco's contributions style their icons with a webfont. Inlining it
+  // Monaco icons and Markdown formulas use webfonts. Inlining them
   // keeps the served bundle to the three files the loader knows how to
   // fetch, rather than adding an asset whose URL would have to resolve
   // relative to the preview lease.
-  loader: { ".ttf": "dataurl" },
+  loader: { ".ttf": "dataurl", ".woff": "dataurl", ".woff2": "dataurl" },
 };
 
 // Two entries, not one: the worker runs in its own global scope and must be
@@ -66,9 +66,22 @@ await esbuild.build({
 // discovering it by hand.
 const inputs = Object.keys(editor.metafile.inputs);
 const output = await readFile(path.join(outDir, "editor.js"), "utf8");
+const css = await readFile(path.join(outDir, "editor.css"), "utf8");
 const missing = [
-  ["language grammars", () => inputs.some((i) => i.includes("languages/definitions/") || i.includes("basic-languages"))],
-  ["editor contributions", () => inputs.some((i) => i.includes("editor/contrib/"))],
+  [
+    "language grammars",
+    () =>
+      inputs.some(
+        (i) =>
+          i.includes("languages/definitions/") || i.includes("basic-languages"),
+      ),
+  ],
+  [
+    "editor contributions",
+    () => inputs.some((i) => i.includes("editor/contrib/")),
+  ],
+  ["Markdown formula styles", () => css.includes(".katex")],
+  ["embedded formula fonts", () => css.includes("data:font/woff2;base64,")],
   ["find widget", () => output.includes("find-widget")],
   ["folding", () => output.includes("foldRecursively")],
   ["word navigation", () => output.includes("cursorWordLeft")],

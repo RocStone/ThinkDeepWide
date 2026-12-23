@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 
 const DEFAULT_DIST_DIR = "apps/app/dist";
 const DEFAULT_COMPRESSION_CONCURRENCY = 8;
-const MIN_COMPRESS_BYTES = 1024;
+export const MIN_COMPRESS_BYTES = 1024;
 const COMPRESSIBLE_EXTENSIONS = new Set([
   ".css",
   ".html",

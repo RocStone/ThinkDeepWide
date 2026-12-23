@@ -20,6 +20,7 @@ import {
   isStandaloneBuiltinCompactCommand,
   parseStoredThreadEvent,
   systemErrorEventDataSchema,
+  systemGitHubActionsAttentionEventDataSchema,
   threadScope,
   turnRequestEventDataSchema,
 } from "@bb/domain";
@@ -36,6 +37,7 @@ import type {
   ThreadEventType,
   ResolvedThreadExecutionOptions,
   SystemErrorEventData,
+  SystemGitHubActionsAttentionEventData,
   SystemThreadInterruptedReason,
   SystemMessageKind,
   SystemMessageSubject,
@@ -150,6 +152,11 @@ interface AppendThreadProvisioningEventArgs {
 interface BuildCwdBranchEntriesArgs {
   branchName: string | null;
   path: string;
+}
+
+interface AppendGitHubActionsAttentionEventArgs
+  extends SystemGitHubActionsAttentionEventData {
+  threadId: string;
 }
 
 interface AppendThreadInterruptedEventArgs {
@@ -789,6 +796,26 @@ export function appendThreadInterruptedEventInTransaction(
     data: {
       reason: args.reason,
     },
+  });
+}
+
+export function appendGitHubActionsAttentionEventInTransaction(
+  db: DbTransaction,
+  args: AppendGitHubActionsAttentionEventArgs,
+): number {
+  return appendThreadEventInTransaction(db, {
+    threadId: args.threadId,
+    type: "system/github-actions/attention",
+    scope: threadScope(),
+    data: systemGitHubActionsAttentionEventDataSchema.parse({
+      repository: args.repository,
+      branch: args.branch,
+      commitSha: args.commitSha,
+      runId: args.runId,
+      attempt: args.attempt,
+      conclusion: args.conclusion,
+      runUrl: args.runUrl,
+    }),
   });
 }
 

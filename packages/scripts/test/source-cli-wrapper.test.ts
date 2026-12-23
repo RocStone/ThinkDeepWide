@@ -29,9 +29,9 @@ function buildCleanEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-function runSourceBb(args: string[]): Promise<SourceCliResult> {
+function runSourceCli(args: string[]): Promise<SourceCliResult> {
   return new Promise((resolvePromise, rejectPromise) => {
-    const child = spawn("pnpm", ["--silent", "bb", ...args], {
+    const child = spawn("pnpm", ["--silent", "tdw", ...args], {
       cwd: repoRoot,
       env: buildCleanEnv(),
     });
@@ -70,7 +70,7 @@ afterEach(() => {
 
 describe("source CLI wrapper", () => {
   it("keeps --json stdout parseable when the prepare build writes progress", async () => {
-    const result = await runSourceBb(["status", "--json"]);
+    const result = await runSourceCli(["status", "--json"]);
 
     if (result.code !== 0 || result.signal !== null) {
       throw new Error(

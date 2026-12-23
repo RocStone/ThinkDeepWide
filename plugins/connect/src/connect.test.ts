@@ -231,7 +231,7 @@ describe("parseSharePort / serverOwnPort", () => {
     expect(() => parseSharePort("nope")).toThrow(SharePortError);
   });
 
-  it("reads the bb server port from the loopback base URL", () => {
+  it("reads the ThinkDeepWide server port from the loopback base URL", () => {
     expect(serverOwnPort("http://127.0.0.1:38886")).toBe(38886);
     expect(serverOwnPort("http://127.0.0.1")).toBe(80);
   });
@@ -2355,16 +2355,16 @@ describe("connect CLI", () => {
     return host;
   }
 
-  it("bare `bb connect` prints a how-to, not an argument error", async () => {
+  it("bare `tdw connect` prints a how-to, not an argument error", async () => {
     const { harness } = await loadCli();
     const result = await harness.runCli([]);
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain("getbb.app");
-    expect(result.stdout).toContain("bb connect status");
-    expect(result.stdout).toContain("bb connect expose");
+    expect(result.stdout).toContain("tdw connect status");
+    expect(result.stdout).toContain("tdw connect expose");
   });
 
-  it("`bb connect --code --server` pairs verbatim (the dashboard command)", async () => {
+  it("`tdw connect --code --server` pairs verbatim (the dashboard command)", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(
@@ -2388,7 +2388,7 @@ describe("connect CLI", () => {
     );
   });
 
-  it("`bb connect status` and `bb connect off` round-trip", async () => {
+  it("`tdw connect status` and `tdw connect off` round-trip", async () => {
     const { harness } = await loadCli();
     const before = await harness.runCli(["status"]);
     expect(before.exitCode).toBe(0);
@@ -2501,7 +2501,7 @@ describe("connect CLI", () => {
     const result = await harness.runCli(["machine-code"]);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain('"Mobile app" experiment');
-    expect(result.stderr).toContain("bb settings experiment mobileApp true");
+    expect(result.stderr).toContain("tdw settings experiment mobileApp true");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

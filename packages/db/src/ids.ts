@@ -58,6 +58,14 @@ export function createPendingInteractionId(): string {
   return createId("pint");
 }
 
+export function createComputerUseRunId(): string {
+  return createId("curun");
+}
+
+export function createComputerUseActionId(): string {
+  return createId("cuact");
+}
+
 export function createHostDaemonSessionId(): string {
   return createId("hses");
 }

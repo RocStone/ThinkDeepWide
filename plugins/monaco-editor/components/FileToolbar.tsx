@@ -4,6 +4,8 @@ import { cn } from "@bb/shared-ui/lib/utils";
 
 export type SaveIndicator = "clean" | "dirty" | "saving" | "error";
 
+export type FileViewMode = "preview" | "source";
+
 export interface FileToolbarProps {
   path: string;
   indicator: SaveIndicator;
@@ -11,6 +13,9 @@ export interface FileToolbarProps {
   onRefresh: () => void;
   isFilesOpen: boolean;
   onToggleFiles: () => void;
+  isMarkdown: boolean;
+  viewMode: FileViewMode;
+  onViewModeChange: (mode: FileViewMode) => void;
 }
 
 export function FileToolbar({
@@ -20,6 +25,9 @@ export function FileToolbar({
   onRefresh,
   isFilesOpen,
   onToggleFiles,
+  isMarkdown,
+  viewMode,
+  onViewModeChange,
 }: FileToolbarProps) {
   return (
     <div className="flex h-9 shrink-0 items-center gap-2 bg-surface-raised px-4">
@@ -37,6 +45,24 @@ export function FileToolbar({
           <RotateIcon className={cn(isRefreshing && "animate-spin")} />
         </ToolbarButton>
       </div>
+      {isMarkdown ? (
+        <div
+          className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-border p-0.5"
+          role="tablist"
+          aria-label="Markdown view"
+        >
+          <ViewModeButton
+            label="Preview"
+            pressed={viewMode === "preview"}
+            onClick={() => onViewModeChange("preview")}
+          />
+          <ViewModeButton
+            label="Source"
+            pressed={viewMode === "source"}
+            onClick={() => onViewModeChange("source")}
+          />
+        </div>
+      ) : null}
       <SaveDot indicator={indicator} />
       <ToolbarButton
         label={isFilesOpen ? "Hide files" : "Show in files"}
@@ -46,6 +72,34 @@ export function FileToolbar({
         <TreeIcon />
       </ToolbarButton>
     </div>
+  );
+}
+
+function ViewModeButton({
+  label,
+  pressed,
+  onClick,
+}: {
+  label: string;
+  pressed: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={pressed}
+      onClick={onClick}
+      className={cn(
+        "h-6 cursor-pointer rounded-sm px-2 text-xs",
+        "focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none",
+        pressed
+          ? "bg-state-hover font-medium text-foreground"
+          : "text-muted-foreground hover:text-foreground",
+      )}
+    >
+      {label}
+    </button>
   );
 }
 

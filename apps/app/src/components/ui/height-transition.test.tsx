@@ -24,6 +24,25 @@ afterEach(() => {
 });
 
 describe("HeightTransition", () => {
+  it("Grok test: hides collapsed Working... from the accessibility tree", () => {
+    const view = render(
+      <HeightTransition visible={false}>
+        <span>Working...</span>
+      </HeightTransition>,
+    );
+
+    const hidden = view.getByText("Working...").closest("[aria-hidden='true']");
+    expect(hidden).not.toBeNull();
+
+    view.rerender(
+      <HeightTransition visible>
+        <span>Working...</span>
+      </HeightTransition>,
+    );
+
+    expect(view.getByText("Working...").closest("[aria-hidden='true']")).toBeNull();
+  });
+
   it("pauses descendant animations while preserving collapsed content state", () => {
     const view = render(
       <HeightTransition visible={false}>

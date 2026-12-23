@@ -8,13 +8,18 @@ import {
   type HostDaemonSettledCommandType,
   type ProviderCliInstallEvent,
 } from "@bb/host-daemon-contract";
+import fs from "node:fs/promises";
+import path from "node:path";
 import semver from "semver";
 import {
   ExpectedCommandDispatchError,
+  requireExistingEnvironment,
   resolveRuntimeBridgeLaunch,
   type CommandOf,
   type CommandDispatchOptions,
 } from "./command-dispatch-support.js";
+import { executeTypedMcpComputerUseAction } from "./computer-use/typed-mcp-client.js";
+import { resolveCodexComputerUseHostPaths } from "./codex-computer-use.js";
 import {
   cancelEnvironmentProvision,
   provisionEnvironment,
@@ -38,6 +43,7 @@ import {
   checkHostPathsExist,
   listHostFiles,
   listHostPaths,
+  preflightWorkspacePaths,
   readHostFile,
   readHostFileMetadata,
   readHostRelativeFile,
@@ -50,6 +56,12 @@ import {
 } from "./command-handlers/path-mutations.js";
 import { resolveInteractiveRequest } from "./command-handlers/interactive.js";
 import { pickHostFolder } from "./command-handlers/native-folder-picker.js";
+import {
+  listProviderMcp,
+  loginProviderMcp,
+  cancelProviderMcp,
+  reloadProviderMcp,
+} from "./command-handlers/provider-mcp.js";
 import {
   ProviderInstallationInProgressError,
   streamProviderInstallation,
@@ -65,7 +77,13 @@ import {
   startThread,
   submitTurn,
 } from "./command-handlers/thread.js";
-import { WorkspaceError } from "@bb/host-workspace";
+import {
+  listGitHubActionsRuns,
+  readGitHubActionsRunDetails,
+  WorkspaceError,
+} from "@bb/host-workspace";
+import { squashMerge } from "./command-handlers/workspace.js";
+
 import {
   cloneProject,
   inspectProjectPath,
@@ -79,6 +97,83 @@ import {
 import { userExecutableProcessOptions } from "./user-executable-env.js";
 
 const THREAD_STOP_ACTIVE_TURN_WAIT_MS = 5_000;
+const COMPUTER_USE_ACTION_TIMEOUT_MS = 45_000;
+
+async function computerUseHostPaths(options: CommandDispatchOptions) {
+  return (
+    options.codexComputerUseHostPaths ??
+    (await resolveCodexComputerUseHostPaths({
+      ...(options.codexHome === undefined
+        ? {}
+        : { codexHome: options.codexHome }),
+    }))
+  );
+}
+const CODEX_THREAD_PRIVATE_ARTIFACT_SUBDIRECTORIES = [
+  "thread-writer-locks",
+  "shell_snapshots",
+] as const;
+
+async function removeCodexThreadPrivateArtifacts(args: {
+  sessionStateHome: string;
+  providerThreadId: string;
+}): Promise<void> {
+  for (const subdirectory of CODEX_THREAD_PRIVATE_ARTIFACT_SUBDIRECTORIES) {
+    const directory = path.resolve(args.sessionStateHome, subdirectory);
+    let fileNames: string[];
+    try {
+      fileNames = await fs.readdir(directory);
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "ENOENT"
+      ) {
+        continue;
+      }
+      throw error;
+    }
+    const ownedFileNames = fileNames.filter(
+      (fileName) =>
+        fileName === `${args.providerThreadId}.lock` ||
+        fileName.startsWith(`${args.providerThreadId}.`),
+    );
+    await Promise.all(
+      ownedFileNames.map((fileName) =>
+        fs.rm(path.resolve(directory, fileName), { force: true }),
+      ),
+    );
+  }
+}
+
+function threadStorageCleanupPath(args: {
+  threadId: string;
+  threadStorageRootPath: string;
+}): string {
+  // `threadId` is product data, not an arbitrary Host path. Keep the cleanup
+  // target to one direct child of the daemon-owned storage root even if a
+  // malformed command reaches this boundary.
+  if (
+    args.threadId === "." ||
+    args.threadId === ".." ||
+    args.threadId.includes("/") ||
+    args.threadId.includes("\\")
+  ) {
+    throw new ExpectedCommandDispatchError(
+      "invalid_path",
+      "Thread storage cleanup requires a single Thread identifier",
+    );
+  }
+  const rootPath = path.resolve(args.threadStorageRootPath);
+  const targetPath = path.resolve(rootPath, args.threadId);
+  if (path.dirname(targetPath) !== rootPath) {
+    throw new ExpectedCommandDispatchError(
+      "invalid_path",
+      "Thread storage cleanup escapes the daemon storage root",
+    );
+  }
+  return targetPath;
+}
 
 export {
   CommandDispatchError,
@@ -385,6 +480,25 @@ const commandHandlers: CommandHandlerMap = {
     await options.eventSink.flush();
     return result;
   },
+  "thread.goal.set": async (command, options) => {
+    const entry = await ensureThreadRuntime(command, options);
+    const result = await entry.runtime.setThreadGoal({
+      threadId: command.threadId,
+      objective: command.objective,
+      status: command.status,
+    });
+    await options.eventSink.flush();
+    return result;
+  },
+  "thread.goal.status.set": async (command, options) => {
+    const entry = await ensureThreadRuntime(command, options);
+    const result = await entry.runtime.setThreadGoal({
+      threadId: command.threadId,
+      status: command.status,
+    });
+    await options.eventSink.flush();
+    return result;
+  },
   "thread.plan.cancel": async (command, options) => {
     const owners = options.runtimeManager.listThreadOwnerEntries(
       command.threadId,
@@ -438,6 +552,90 @@ const commandHandlers: CommandHandlerMap = {
       bridgeLaunch,
     });
     return {};
+  },
+  "thread.delete_cleanup": async (command, options) => {
+    let disposition: "deleted" | "retained" = "deleted";
+    const providerThreadId = command.providerThreadId;
+    if (providerThreadId !== null) {
+      const environmentEntry = await options.runtimeManager.getOrAwait(
+        command.environmentId,
+      );
+      if (environmentEntry?.runtime.hasThread(command.threadId)) {
+        // An idle Codex Thread can still have a live rollout writer owned by
+        // its environment App Server. Stop forgets the hosted Thread and waits
+        // for that thread-scoped process to exit before maintenance deletes
+        // the rollout through a separate App Server process.
+        await environmentEntry.runtime.stopThread({
+          threadId: command.threadId,
+        });
+      }
+      const providerThreadTarget = {
+        threadId: command.threadId,
+        providerId: command.providerId,
+        providerThreadId,
+        ...(command.bridgeLaunch !== undefined
+          ? {
+              bridgeLaunch: await resolveRuntimeBridgeLaunch(
+                command.bridgeLaunch,
+                options,
+              ),
+            }
+          : {}),
+      };
+      try {
+        await options.runtimeManager.withProviderMaintenanceRuntime(
+          { dataDir: options.dataDir },
+          (runtime) => runtime.deleteThread(providerThreadTarget),
+        );
+      } catch (error) {
+        if (
+          command.providerId !== "codex" ||
+          !(error instanceof Error) ||
+          error.message !==
+            `cannot delete thread ${providerThreadId}: forked history still references it`
+        ) {
+          throw error;
+        }
+        // The Engine is authoritative for rollout references. A protected
+        // permanent delete rejects a retained ancestor; archive that same
+        // execution Thread so surviving descendants can still resolve it.
+        const retainedArchiveLaunch =
+          command.bridgeLaunch !== undefined
+            ? await resolveRuntimeBridgeLaunch(command.bridgeLaunch, options)
+            : undefined;
+        await options.runtimeManager.withProviderMaintenanceRuntime(
+          { dataDir: options.dataDir },
+          (runtime) =>
+            runtime.archiveThread({
+              threadId: command.threadId,
+              providerId: command.providerId,
+              providerThreadId,
+              ...(retainedArchiveLaunch !== undefined
+                ? { bridgeLaunch: retainedArchiveLaunch }
+                : {}),
+            }),
+        );
+        disposition = "retained";
+      }
+      if (
+        command.providerId === "codex" &&
+        options.codexSessionStateHome !== undefined
+      ) {
+        await removeCodexThreadPrivateArtifacts({
+          sessionStateHome: options.codexSessionStateHome,
+          providerThreadId,
+        });
+      }
+    }
+
+    await fs.rm(
+      threadStorageCleanupPath({
+        threadId: command.threadId,
+        threadStorageRootPath: options.threadStorageRootPath,
+      }),
+      { recursive: true, force: true },
+    );
+    return { disposition };
   },
   "thread.unarchive": async (command, options) => {
     const bridgeLaunch = await resolveRuntimeBridgeLaunch(
@@ -511,6 +709,19 @@ const commandHandlers: CommandHandlerMap = {
       noVerify: true,
     });
   },
+  "workspace.push": async (command, options) => {
+    const entry = await requireResolvedWorkspaceForCommand({
+      dataDir: options.dataDir,
+      environmentId: command.environmentId,
+      requireGit: true,
+      requireManagedWorktree: true,
+      runtimeManager: options.runtimeManager,
+      workspaceContext: command.workspaceContext,
+    });
+    return entry.workspace.push();
+  },
+  "workspace.squash_merge": squashMerge,
+
   "workspace.pull_request_action": async (command, options) => {
     const entry = await requireResolvedWorkspaceForCommand({
       dataDir: options.dataDir,
@@ -552,9 +763,71 @@ const commandHandlers: CommandHandlerMap = {
     }
     return {};
   },
+  "computer_use.action.execute": async (command, options) => {
+    const launchPaths = await computerUseHostPaths(options);
+    if (!launchPaths) {
+      return {
+        outcome: "not-executed",
+        checkedAt: Date.now(),
+        failureCode: "driver-missing",
+        failureMessage: "The signed Codex Computer Use driver is unavailable",
+      };
+    }
+    const environment = await requireExistingEnvironment(
+      command.environmentId,
+      options.runtimeManager,
+    );
+    const execute = (signal?: AbortSignal) =>
+      executeTypedMcpComputerUseAction({
+        approvedProposal: command.proposal,
+        providerThreadId: command.providerThreadId,
+        providerToolCallId: command.providerToolCallId,
+        providerTurnId: command.providerTurnId,
+        launch: {
+          ...launchPaths,
+          sandboxCwd: environment.path,
+        },
+        ...(signal ? { signal } : {}),
+      });
+    return options.computerUseActionController
+      ? options.computerUseActionController.run({
+          actionId: command.actionId,
+          threadId: command.threadId,
+          timeoutMs: COMPUTER_USE_ACTION_TIMEOUT_MS,
+          execute,
+        })
+      : execute();
+  },
 };
 
 const onlineRpcHandlers: OnlineRpcHandlerMap = {
+  "computer_use.action.cancel": async (command, options) => ({
+    cancelled:
+      options.computerUseActionController?.cancelAction({
+        actionId: command.actionId,
+        threadId: command.threadId,
+      }) ?? false,
+  }),
+  "computer_use.capability.read": async (_command, options) => {
+    const launchPaths = await computerUseHostPaths(options);
+    return {
+      state:
+        process.platform !== "darwin"
+          ? "unsupported"
+          : launchPaths
+            ? "ready"
+            : "unavailable",
+      supportedActions:
+        process.platform === "darwin" && launchPaths ? ["scroll"] : [],
+      reasonCode:
+        process.platform !== "darwin"
+          ? "unsupported-platform"
+          : launchPaths
+            ? null
+            : "driver-missing",
+      checkedAt: Date.now(),
+    };
+  },
   "connect-tunnel.ensure-identity": async (_command, options) => {
     if (!options.ensureConnectTunnelIdentity) {
       throw new Error("bb connect tunnel identity is unavailable");
@@ -568,6 +841,7 @@ const onlineRpcHandlers: OnlineRpcHandlerMap = {
   "host.remove_path": removeHostPath,
   "host.browse_directory": browseHostDirectory,
   "host.paths_exist": checkHostPathsExist,
+  "host.preflight_workspace_paths": preflightWorkspacePaths,
   "project.inspect": async (command, options) =>
     inspectProjectPath(
       command.path,
@@ -632,6 +906,10 @@ const onlineRpcHandlers: OnlineRpcHandlerMap = {
       bridgeLaunch,
     });
   },
+  "provider.mcp.list": listProviderMcp,
+  "provider.mcp.oauth.login": loginProviderMcp,
+  "provider.mcp.oauth.cancel": cancelProviderMcp,
+  "provider.mcp.reload": reloadProviderMcp,
   "provider.installation.status": async (command, options) => {
     const bridgeLaunch = await resolveRuntimeBridgeLaunch(
       command.bridgeLaunch,
@@ -797,6 +1075,14 @@ const onlineRpcHandlers: OnlineRpcHandlerMap = {
         return { outcome: "unavailable", message: lookup.message };
     }
   },
+  "github.actions_runs": async ({ repository, branch, commitSha }) => ({
+    runs: await listGitHubActionsRuns({ repository, branch, commitSha }),
+  }),
+  "github.actions_run_details": async ({ repository, runId }) => ({
+    source: "github-actions" as const,
+    trust: "untrusted" as const,
+    content: await readGitHubActionsRunDetails({ repository, runId }),
+  }),
 };
 
 export async function dispatchCommand<

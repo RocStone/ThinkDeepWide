@@ -19,7 +19,7 @@
     "@better-auth/drizzle-adapter": "^1.6.23",
     "@cloudflare/workers-types": "^4.20260610.0",
     "@types/better-sqlite3": "^7.6.12",
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.0.0",
     "better-sqlite3": "12.10.0",
     "better-auth": "^1.6.23",
     "esbuild": "^0.28.1",

@@ -67,8 +67,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
   const appDir = resolve(selfDir, "../../app");
   const appDistDir = join(appDir, "dist");
   const isProduction = process.env.NODE_ENV === "production";
-  const staticDir =
-    isProduction && existsSync(appDistDir) ? appDistDir : undefined;
+  const staticDir = existsSync(appDistDir) ? appDistDir : undefined;
   const runtimeConfig: ServerRuntimeConfig = {
     appVersion: serverConfig.BB_APP_VERSION,
     builtinSkillsRootPath: resolveBuiltinSkillsRootPath(),

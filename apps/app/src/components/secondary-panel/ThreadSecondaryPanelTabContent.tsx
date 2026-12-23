@@ -5,9 +5,11 @@ import type { MarkdownLinkRouting } from "@/components/ui/markdown-link-routing.
 import { Skeleton } from "@bb/shared-ui/skeleton";
 import { EmptyStatePanel } from "@bb/shared-ui/empty-state";
 import {
+  useEnvironment,
   useEnvironmentDiffFiles,
   useEnvironmentFilePreview,
 } from "@/hooks/queries/environment-queries";
+import { useHosts } from "@/hooks/queries/host-queries";
 import { useProjectFilePreview } from "@/hooks/queries/project-queries";
 import {
   useThreadHostFilePreview,
@@ -32,6 +34,7 @@ import {
   SecondaryPanelFilePreview,
   ThreadStorageFilePreview,
 } from "./ThreadStorageFilePreview";
+import { useAppLocale } from "@/lib/app-locale";
 
 const GIT_DIFF_SKELETON_FILE_COUNT = 3;
 const PANEL_SCROLL_SLOT_CLASS =
@@ -309,6 +312,13 @@ export function WorkspaceFilePreviewTabContent({
   statusLabel,
   threadId,
 }: WorkspaceFilePreviewTabContentProps) {
+  const appLocale = useAppLocale();
+  const environmentQuery = useEnvironment(environmentId);
+  const hostsQuery = useHosts({ enabled: environmentQuery.data !== undefined });
+  const workspaceHost = hostsQuery.data?.find(
+    (host) => host.id === environmentQuery.data?.hostId,
+  );
+  const isWorkspaceHostDisconnected = workspaceHost?.status === "disconnected";
   const {
     data: workspaceFilePreview,
     error: workspaceFilePreviewError,
@@ -320,25 +330,37 @@ export function WorkspaceFilePreviewTabContent({
   });
 
   return (
-    <SecondaryPanelFilePreview
-      activePath={activePath}
-      copyPath={copyPath}
-      error={workspaceFilePreviewError}
-      filePreview={workspaceFilePreview}
-      htmlPreviewUrl={
-        threadId && source?.kind === "working-tree"
-          ? buildThreadWorktreeRawContentUrl(threadId, activePath)
-          : null
-      }
-      isLoading={isWorkspaceFilePreviewLoading}
-      isRefreshing={isWorkspaceFilePreviewFetching}
-      lineRange={lineRange}
-      markdownLinkRouting={markdownLinkRouting}
-      onSelectionAddToChat={onSelectionAddToChat}
-      onOpenInEditor={onOpenInEditor}
-      onRefresh={() => void refetchWorkspaceFilePreview()}
-      statusLabel={statusLabel}
-    />
+    <div className="flex min-h-0 flex-1 flex-col">
+      {isWorkspaceHostDisconnected ? (
+        <p
+          role="status"
+          className="border-b border-surface-destructive-border bg-surface-destructive px-4 py-2 text-xs text-destructive"
+        >
+          {appLocale === "zh-Hans"
+            ? "主机已断开连接，预览内容可能已过期。"
+            : "Host disconnected. Preview content may be stale."}
+        </p>
+      ) : null}
+      <SecondaryPanelFilePreview
+        activePath={activePath}
+        copyPath={copyPath}
+        error={workspaceFilePreviewError}
+        filePreview={workspaceFilePreview}
+        htmlPreviewUrl={
+          threadId && source?.kind === "working-tree"
+            ? buildThreadWorktreeRawContentUrl(threadId, activePath)
+            : null
+        }
+        isLoading={isWorkspaceFilePreviewLoading}
+        isRefreshing={isWorkspaceFilePreviewFetching}
+        lineRange={lineRange}
+        markdownLinkRouting={markdownLinkRouting}
+        onSelectionAddToChat={onSelectionAddToChat}
+        onOpenInEditor={onOpenInEditor}
+        onRefresh={() => void refetchWorkspaceFilePreview()}
+        statusLabel={statusLabel}
+      />
+    </div>
   );
 }
 

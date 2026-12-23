@@ -24,7 +24,9 @@ const PROJECT_PROMPT_HISTORY_QUERY_KEY = "projectPromptHistory";
 export const SIDEBAR_NAVIGATION_QUERY_KEY = "sidebarNavigation";
 export const THREADS_QUERY_KEY = "threads";
 const THREAD_SEARCH_QUERY_KEY = "threadSearch";
-const THREADS_DISABLED_QUERY_KEY = "threadsDisabled";
+export const THREADS_DISABLED_QUERY_KEY = "threadsDisabled";
+const THREAD_GOAL_QUERY_KEY = "threadGoal";
+const THREAD_COMPUTER_USE_QUERY_KEY = "threadComputerUse";
 export const THREAD_QUERY_KEY = "thread";
 const THREAD_TABS_QUERY_KEY = "threadTabs";
 const THREAD_DETAIL_BOOTSTRAP_QUERY_KEY = "threadDetailBootstrap";
@@ -38,6 +40,7 @@ const PROJECT_COMMANDS_QUERY_KEY = "projectCommands";
 const THREAD_STORAGE_FILES_QUERY_KEY = "threadStorageFiles";
 const THREAD_STORAGE_LOCATION_QUERY_KEY = "threadStorageLocation";
 const THREAD_STORAGE_PATHS_QUERY_KEY = "threadStoragePaths";
+const THREAD_WORKSPACE_DIRECTORY_QUERY_KEY = "threadWorkspaceDirectory";
 const THREAD_STORAGE_FILE_PREVIEW_QUERY_KEY = "threadStorageFilePreview";
 const THREAD_HOST_FILE_PREVIEW_QUERY_KEY = "threadHostFilePreview";
 const HOST_FILE_PREVIEW_QUERY_KEY = "hostFilePreview";
@@ -52,6 +55,7 @@ const ENVIRONMENT_DIFF_FILE_QUERY_KEY = "environmentDiffFile";
 const ENVIRONMENT_FILE_PREVIEW_QUERY_KEY = "environmentFilePreview";
 const ENVIRONMENT_PATHS_QUERY_KEY = "environmentPaths";
 export const THREAD_TIMELINE_QUERY_KEY = "threadTimeline";
+export const THREAD_TIMELINE_SNAPSHOT_QUERY_KEY = "threadTimelineSnapshot";
 const THREAD_CONVERSATION_OUTLINE_QUERY_KEY = "threadConversationOutline";
 const THREAD_TIMELINE_TURN_SUMMARY_DETAILS_QUERY_KEY =
   "threadTimelineTurnSummaryDetails";
@@ -63,6 +67,7 @@ const SYSTEM_VERSION_QUERY_KEY = "systemVersion";
 const HOST_PROVIDER_CLI_STATUS_QUERY_KEY = "hostProviderCliStatus";
 const SYSTEM_USAGE_LIMITS_QUERY_KEY = "systemUsageLimits";
 const SYSTEM_PROVIDER_STATES_QUERY_KEY = "systemProviderStates";
+const SYSTEM_MCP_QUERY_KEY = "systemMcp";
 const HOST_PATH_EXISTENCE_QUERY_KEY = "hostPathExistence";
 const PROJECT_SKILLS_QUERY_KEY = "projectSkills";
 export const SKILL_CONTENT_QUERY_KEY = "skillContent";
@@ -98,6 +103,10 @@ export interface ArchivedThreadsListFilters {
 }
 
 export const ARCHIVED_THREADS_LIST_KIND = "archivedList";
+export const SIDEBAR_ACTIVE_THREADS_QUERY_KEY = [
+  THREADS_QUERY_KEY,
+  "sidebar-active-pages",
+] as const;
 
 type HostsQueryKey = readonly [typeof HOSTS_QUERY_KEY];
 type HostQueryId = string | null | undefined;
@@ -258,6 +267,12 @@ type ThreadStoragePathsQueryKey = readonly [
   string,
   PathListOptions,
 ];
+type ThreadWorkspaceDirectoryQueryKey = readonly [
+  typeof THREAD_WORKSPACE_DIRECTORY_QUERY_KEY,
+  string,
+  string | null | undefined,
+  string,
+];
 type AllThreadStorageFilesQueryKeyPrefix = readonly [
   typeof THREAD_STORAGE_FILES_QUERY_KEY,
 ];
@@ -336,6 +351,18 @@ type EnvironmentMergeBaseBranchesQueryKeyPrefix = readonly [
 type ThreadTimelineQueryKey = readonly [
   typeof THREAD_TIMELINE_QUERY_KEY,
   string,
+];
+type ThreadTimelineSnapshotQueryKey = readonly [
+  typeof THREAD_TIMELINE_SNAPSHOT_QUERY_KEY,
+  string,
+  string,
+];
+type ThreadTimelineSnapshotQueryKeyPrefix = readonly [
+  typeof THREAD_TIMELINE_SNAPSHOT_QUERY_KEY,
+  string,
+];
+type AllThreadTimelineSnapshotQueryKeyPrefix = readonly [
+  typeof THREAD_TIMELINE_SNAPSHOT_QUERY_KEY,
 ];
 type ThreadConversationOutlineQueryKey = readonly [
   typeof THREAD_CONVERSATION_OUTLINE_QUERY_KEY,
@@ -458,6 +485,12 @@ type SystemUsageLimitsQueryKey = readonly [
 ];
 type SystemProviderStatesQueryKey = readonly [
   typeof SYSTEM_PROVIDER_STATES_QUERY_KEY,
+  string | null,
+  string | null,
+];
+type SystemMcpQueryKey = readonly [
+  typeof SYSTEM_MCP_QUERY_KEY,
+  string | null,
   string | null,
   string | null,
 ];
@@ -670,6 +703,14 @@ export function threadQueryKey(threadId: string): ThreadQueryKey {
   return [THREAD_QUERY_KEY, threadId];
 }
 
+export function threadGoalQueryKey(threadId: string) {
+  return [THREAD_GOAL_QUERY_KEY, threadId] as const;
+}
+
+export function threadComputerUseQueryKey(threadId: string) {
+  return [THREAD_COMPUTER_USE_QUERY_KEY, threadId] as const;
+}
+
 export function threadTabsQueryKey(threadId: string): ThreadTabsQueryKey {
   return [THREAD_TABS_QUERY_KEY, threadId];
 }
@@ -779,6 +820,14 @@ export function threadStoragePathsQueryKey(
   options: PathListOptions = DEFAULT_FILE_ONLY_PATH_LIST_OPTIONS,
 ): ThreadStoragePathsQueryKey {
   return [THREAD_STORAGE_PATHS_QUERY_KEY, threadId, options];
+}
+
+export function threadWorkspaceDirectoryQueryKey(
+  threadId: string,
+  environmentId: string | null | undefined,
+  path: string,
+): ThreadWorkspaceDirectoryQueryKey {
+  return [THREAD_WORKSPACE_DIRECTORY_QUERY_KEY, threadId, environmentId, path];
 }
 
 export function allThreadStorageFilesQueryKeyPrefix(): AllThreadStorageFilesQueryKeyPrefix {
@@ -899,6 +948,27 @@ export function threadTimelineQueryKey(
   threadId: string,
 ): ThreadTimelineQueryKey {
   return [THREAD_TIMELINE_QUERY_KEY, threadId];
+}
+
+export function threadTimelineSnapshotQueryKey(
+  threadId: string,
+  throughSequence: number | null,
+): ThreadTimelineSnapshotQueryKey {
+  return [
+    THREAD_TIMELINE_SNAPSHOT_QUERY_KEY,
+    threadId,
+    throughSequence === null ? "live" : String(throughSequence),
+  ];
+}
+
+export function threadTimelineSnapshotQueryKeyPrefix(
+  threadId: string,
+): ThreadTimelineSnapshotQueryKeyPrefix {
+  return [THREAD_TIMELINE_SNAPSHOT_QUERY_KEY, threadId];
+}
+
+export function allThreadTimelineSnapshotQueryKeyPrefix(): AllThreadTimelineSnapshotQueryKeyPrefix {
+  return [THREAD_TIMELINE_SNAPSHOT_QUERY_KEY];
 }
 
 export function threadConversationOutlineQueryKey(
@@ -1099,6 +1169,19 @@ export function systemProviderStatesQueryKey(
   args: Pick<SystemExecutionOptionsQueryKeyArgs, "environmentId" | "hostId">,
 ): SystemProviderStatesQueryKey {
   return [SYSTEM_PROVIDER_STATES_QUERY_KEY, args.environmentId, args.hostId];
+}
+
+export function systemMcpQueryKey(args: {
+  hostId: string | null;
+  providerId: string | null;
+  threadId?: string | null;
+}): SystemMcpQueryKey {
+  return [
+    SYSTEM_MCP_QUERY_KEY,
+    args.hostId,
+    args.providerId,
+    args.threadId ?? null,
+  ];
 }
 
 interface SystemExecutionOptionsQueryKeyArgs {

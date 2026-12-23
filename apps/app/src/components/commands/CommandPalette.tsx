@@ -44,6 +44,7 @@ import {
   type PluginSettingsCandidate,
 } from "@/components/settings/plugin-settings-entries";
 import { useSettingsNavSections } from "@/components/settings/settings-nav";
+import { useAppLocale } from "@/lib/app-locale";
 import { appQueryClient } from "@/lib/app-query-client";
 import {
   ThreadPaletteResults,
@@ -78,6 +79,7 @@ export function CommandPalette({ threadId, projectId }: CommandPaletteProps) {
     readonly PluginSettingsCandidate[]
   >([]);
   const pluginSlots = usePluginSlots();
+  const locale = useAppLocale();
   const sections = useSettingsNavSections(pluginSlots.fileOpeners);
   const pluginSettingsEntries = useMemo(
     () =>
@@ -90,13 +92,14 @@ export function CommandPalette({ threadId, projectId }: CommandPaletteProps) {
   const settingsActions = useMemo(
     () =>
       buildSettingsPaletteActions({
+        locale,
         navigate: (path) => {
           void navigate(path);
         },
         pluginEntries: pluginSettingsEntries,
         sections,
       }),
-    [navigate, pluginSettingsEntries, sections],
+    [locale, navigate, pluginSettingsEntries, sections],
   );
   const pluginPageActions = useMemo(
     () =>

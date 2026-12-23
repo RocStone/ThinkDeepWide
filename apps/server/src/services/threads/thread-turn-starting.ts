@@ -8,7 +8,7 @@ import {
 } from "./queue-waits.js";
 import { getActiveTurnId } from "./thread-events.js";
 
-type TurnStartingDeps = Pick<AppDeps, "db" | "hub" | "logger">;
+type TurnStartingDeps = Pick<AppDeps, "db" | "hub" | "logger" | "config">;
 
 export type QueueInputForStartingTurnResult =
   | { kind: "dispatched" }

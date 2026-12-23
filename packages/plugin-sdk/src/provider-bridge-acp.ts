@@ -34,11 +34,11 @@
  * named by id in the registration's bridge options (`acpDialect`). The
  * dialect registry itself is not public yet: no plugin has needed to supply
  * one, and its shape (process-global, unversioned hooks) is still open — see
- * docs/api_to_audit.md.
+ * docs/reference/plugin-api-audit.md.
  *
  * Curated by hand — named exports only, never `export *`. Value exports
  * carry the `experimental_` prefix every new plugin API member ships with
- * (see docs/api_to_audit.md); types are unprefixed. Exports no plugin
+ * (see docs/reference/plugin-api-audit.md); types are unprefixed. Exports no plugin
  * consumes are not published: the surface grows with a consumer, not ahead
  * of one.
  */
@@ -69,7 +69,7 @@ export type { AcpLaunchSpec } from "@bb/provider-bridge-acp";
  * profile it used to derive from the spec carried the same fields under
  * other names, and nothing outside the bridge produced or consumed it. Kept
  * as an alias because 0.4.x published the name; scheduled for removal at the
- * next major (docs/api_to_audit.md).
+ * next major (docs/reference/plugin-api-audit.md).
  */
 export type AcpAgentProfile = AcpLaunchSpec;
 

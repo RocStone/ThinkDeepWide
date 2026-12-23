@@ -1,0 +1,2 @@
+ALTER TABLE `threads` ADD `origin_plugin_operation_id` text;--> statement-breakpoint
+CREATE UNIQUE INDEX `threads_origin_plugin_operation_unique` ON `threads` (`origin_plugin_id`,`origin_plugin_operation_id`) WHERE "threads"."origin_plugin_operation_id" IS NOT NULL;

@@ -18,6 +18,7 @@ import {
   BUNDLED_MARKETPLACE_GENERATED_DIRECTORY,
   BUNDLED_MARKETPLACE_NAME,
 } from "../src/services/plugin-catalog/bundled-marketplace-paths.js";
+import { BUILTIN_PUBLISHER_LABEL } from "../src/services/plugin-catalog/marketplace-manifest.js";
 import { BUNDLED_PLUGINS } from "../src/services/plugins/builtin-registry.js";
 
 const run = promisify(execFile);
@@ -210,6 +211,10 @@ function marketplaceIcon(pluginName: string, declared: string) {
   return { url: `./${pluginName}/${relative}` };
 }
 
+export function bundledPluginAuthor(_pluginName: string) {
+  return { name: "BB", github: "get-bb" };
+}
+
 export async function generateBbOfficialMarketplace(args: {
   repositoryRoot: string;
   catalogFieldsPath: string;
@@ -262,7 +267,7 @@ export async function generateBbOfficialMarketplace(args: {
         description: manifest.bb.description,
         icon: marketplaceIcon(plugin.name, declaredIcon),
         tags: [],
-        author: { name: "BB" },
+        author: bundledPluginAuthor(plugin.name),
         source: { bundled: { plugin: plugin.name } },
         category: catalog.category,
         screenshots: catalog.screenshots,
@@ -274,13 +279,13 @@ export async function generateBbOfficialMarketplace(args: {
   const document = {
     schemaVersion: 2,
     name: BUNDLED_MARKETPLACE_NAME,
-    displayName: "BB Official",
-    description: "Plugins that ship with bb.",
+    displayName: BUILTIN_PUBLISHER_LABEL,
+    description: "Plugins included with ThinkDeepWide.",
     categories: PLUGIN_CATALOG_CATEGORIES,
     collections: [
       {
         id: "bb-official",
-        displayName: "BB Official",
+        displayName: BUILTIN_PUBLISHER_LABEL,
         pluginIds: entries.map((entry) => entry.id),
       },
     ],

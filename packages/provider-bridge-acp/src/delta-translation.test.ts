@@ -108,6 +108,20 @@ function completedItems(events: ThreadEvent[]) {
 }
 
 describe("acp delta translation (bridge-shared invariants)", () => {
+  it("persists Grok native prompt positions and clears them between turns", () => {
+    const translator = createAcpDeltaTranslator({ dialect: resolveAcpDialect({ dialectId: "grok", command: "grok" }) });
+    translator.translateAcpEvent(turnStartedEvent());
+    translator.translateAcpEvent(updateEvent({
+      sessionUpdate: "user_message_chunk", content: { type: "text", text: "prompt" },
+      _meta: { promptIndex: 7 },
+    }));
+    expect(translator.translateAcpEvent(turnCompletedEvent("end_turn"))).toContainEqual(
+      expect.objectContaining({ kind: "turn.boundary", providerCheckpointId: "grok-prompt-index:7" }),
+    );
+    translator.translateAcpEvent(turnStartedEvent());
+    const next = translator.translateAcpEvent(turnCompletedEvent("end_turn"));
+    expect(next.find((delta) => delta.kind === "turn.boundary")).not.toHaveProperty("providerCheckpointId");
+  });
   it("does not synthesize a turn for updates that arrive after turn completion", () => {
     const harness = createHarness();
     harness.translate(turnStartedEvent());

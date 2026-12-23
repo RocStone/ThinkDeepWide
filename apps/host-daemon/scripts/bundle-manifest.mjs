@@ -49,12 +49,12 @@ export const bundleTargets = [
     banner: NODE_ESM_REQUIRE_BANNER,
     entryPoint: resolve(workspaceRoot, "apps", "cli", "src", "index.ts"),
     executable: true,
-    label: "bb cli",
-    outfile: resolve(packageRoot, "dist", "bb"),
+    label: "tdw cli",
+    outfile: resolve(packageRoot, "dist", "tdw"),
     // The CLI `import()`s each command group on demand; chunks land in
-    // dist/bb-chunks, which packages/bb-app ships next to this entry.
+    // dist/tdw-chunks, which packages/bb-app ships next to this entry.
     splitting: true,
-    // The packaged CLI has no workspace on disk, so `bb plugin types` for a
+    // The packaged CLI has no workspace on disk, so `tdw plugin types` for a
     // vendored-layout plugin gets the SDK declarations inlined (see
     // packages/templates/src/plugin-sdk-dts.ts). Dev bundles read them from
     // packages/plugin-sdk/bundled-types instead.
@@ -74,5 +74,18 @@ export const bundleTargets = [
     ),
     label: "parcel watcher child",
     outfile: resolve(packageRoot, "dist", "bb-parcel-watcher-child.mjs"),
+  },
+  {
+    // A dead NFS mount can wedge a filesystem syscall. This per-request child
+    // keeps that syscall out of the daemon's shared libuv filesystem pool.
+    banner: NODE_ESM_REQUIRE_BANNER,
+    entryPoint: resolve(
+      packageRoot,
+      "src",
+      "command-handlers",
+      "directory-browser-child.ts",
+    ),
+    label: "directory browser child",
+    outfile: resolve(packageRoot, "dist", "bb-directory-browser-child.mjs"),
   },
 ];

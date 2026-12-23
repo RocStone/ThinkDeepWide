@@ -165,7 +165,7 @@ describe("public provider installation routes", () => {
         "acp-cursor",
       ]);
       expect(Object.values(body).map((status) => status.displayName)).toEqual([
-        "Codex",
+        "Modified Codex",
         "Claude Code",
         "Pi",
         "Cursor",
@@ -178,7 +178,7 @@ describe("public provider installation routes", () => {
               ? request.command.providerId
               : null,
           ),
-      ).toEqual([]);
+      ).toEqual(["grok"]);
       expect(
         responder.requests
           .filter(
@@ -227,7 +227,7 @@ describe("public provider installation routes", () => {
       const body = (await readJson(response)) as ProviderCliStatusResponse;
       expect(Object.keys(body)).toEqual(["codex", "pi", "acp-cursor"]);
       expect(Object.values(body).map((status) => status.displayName)).toEqual([
-        "Codex",
+        "Modified Codex",
         "Pi",
         "Cursor",
       ]);

@@ -260,6 +260,27 @@ export async function resolveExistingThreadExecutionPlan(
   if (!thread) {
     throw new ApiError(404, "thread_not_found", "Thread not found");
   }
+  return resolveThreadExecutionPlan(deps, { ...args, thread, lastExecution });
+}
+
+export async function resolveThreadExecutionPlan(
+  deps: Pick<AppDeps, "db" | "providerRegistry">,
+  args: ResolveExistingThreadExecutionPlanArgs & {
+    thread: Pick<
+      NonNullable<ReturnType<typeof getThread>>,
+      | "id"
+      | "projectId"
+      | "providerId"
+      | "parentThreadId"
+      | "originKind"
+      | "modelOverride"
+      | "reasoningLevelOverride"
+      | "environmentId"
+    >;
+    lastExecution: ReturnType<typeof getLastExecutionOptions>;
+  },
+): Promise<ExistingThreadExecutionPlan> {
+  const { thread, lastExecution } = args;
   const rawProjectExecution =
     args.projectDefaults === undefined
       ? getProjectExecutionDefaults(deps.db, {

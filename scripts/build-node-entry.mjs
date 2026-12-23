@@ -6,7 +6,7 @@ const [entryPointArg, outfileArg, ...flags] = process.argv.slice(2);
 
 if (!entryPointArg || !outfileArg) {
   throw new Error(
-    "Usage: node scripts/build-node-entry.mjs <entrypoint> <outfile> [--clean-dist] [--executable] [--split] [--external <pattern>] [--copy-dir <from> <to>]",
+    "Usage: node scripts/build-node-entry.mjs <entrypoint> <outfile> [--clean-dist] [--executable] [--split] [--distribution] [--external <pattern>] [--copy-dir <from> <to>]",
   );
 }
 
@@ -52,6 +52,11 @@ function parseCopyDirectories(args) {
 
 await buildNodeEsmEntry({
   cleanDist: flags.includes("--clean-dist"),
+  define: {
+    ...(flags.includes("--distribution")
+      ? { __TDW_DISTRIBUTION_BUILD__: "true" }
+      : {}),
+  },
   entryPoint: path.resolve(packageRoot, entryPointArg),
   executable: flags.includes("--executable"),
   external: parseExternalPatterns(flags),

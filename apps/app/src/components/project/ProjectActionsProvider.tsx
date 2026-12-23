@@ -66,7 +66,7 @@ export function ProjectActionsProvider({
   const addLocalSource = useAddLocalProjectSource();
   const { mutate: updateProjectMutate } = updateProject;
   const { mutate: deleteProjectMutate } = deleteProject;
-  const { mutate: addLocalSourceMutate } = addLocalSource;
+  const { mutateAsync: addLocalSourceMutateAsync } = addLocalSource;
 
   const renameDialog = useDialogState<ProjectRenameDialogTarget>();
   const deleteDialog = useDialogState<ProjectDeleteDialogTarget>();
@@ -75,14 +75,18 @@ export function ProjectActionsProvider({
   const { onClose: closeDeleteDialog, onOpen: openDeleteDialog } = deleteDialog;
 
   const addLocalSourceSubmit = useCallback(
-    ({ path, hostId, target, closeDialog }: LocalPathSubmitParams) => {
-      if (target.kind !== "add-source") return;
-      addLocalSourceMutate(
-        { projectId: target.projectId, path, hostId },
-        { onSuccess: closeDialog },
-      );
+    async ({ path, hostId, target, closeDialog }: LocalPathSubmitParams) => {
+      if (target.kind !== "add-source") {
+        throw new Error("This path entry cannot add a project source.");
+      }
+      await addLocalSourceMutateAsync({
+        projectId: target.projectId,
+        path,
+        hostId,
+      });
+      closeDialog();
     },
-    [addLocalSourceMutate],
+    [addLocalSourceMutateAsync],
   );
   const addLocalSourcePicker = useLocalPathPicker({
     isPending: addLocalSource.isPending,

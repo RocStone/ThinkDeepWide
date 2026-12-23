@@ -26,8 +26,16 @@ import type {
   PromptHistoryResponse,
   SendQueuedMessageResponse,
   ThreadArchiveAllResponse,
+  ThreadGitHubActionsAttentionDetailsResponse,
+  ThreadPushResponse,
   ThreadChildSummaryResponse,
+  AcceptedTurnProjectionQuery,
+  AcceptedTurnProjectionResponse,
   ThreadConversationOutlineResponse,
+  ThreadProjectionsRequest,
+  ThreadProjectionsResponse,
+  ThreadTurnProjectionsRequest,
+  ThreadTurnProjectionsResponse,
   ThreadCountGroupBy,
   ThreadCountQuery,
   ThreadCountResponse,
@@ -43,6 +51,7 @@ import type {
   ThreadStorageFileListResponse,
   ThreadStorageLocationResponse,
   ThreadStoragePathListResponse,
+  ThreadWorkspaceDirectoryResponse,
   ThreadTabsResponse,
   ThreadTimelineResponse,
   ThreadWithIncludesResponse,
@@ -63,6 +72,11 @@ import type {
   ThreadEventsQuery,
   ThreadEventWaitQuery,
   ThreadGetQuery,
+  ThreadGoalEditRequest,
+  ThreadGoalGetResponse,
+  ThreadGoalMutationResponse,
+  ThreadGoalSetRequest,
+  ThreadGoalStatusSetRequest,
   ThreadListQuery,
   ThreadSearchQuery,
   ThreadStorageFilesQuery,
@@ -78,6 +92,16 @@ import { signalRequestArgs, type CreateSdkAreaArgs } from "./common.js";
 export const DEFAULT_THREAD_WAIT_TIMEOUT_MS = 20 * 60 * 1000;
 export const DEFAULT_THREAD_WAIT_POLL_INTERVAL_MS = 250;
 
+export interface ThreadProjectionsArgs {
+  threadIds: ThreadProjectionsRequest["threadIds"];
+  signal?: AbortSignal;
+}
+
+export interface ThreadTurnProjectionsArgs {
+  items: ThreadTurnProjectionsRequest["items"];
+  signal?: AbortSignal;
+}
+
 export interface ThreadListArgs {
   archived?: boolean;
   sectionId?: string;
@@ -87,6 +111,7 @@ export interface ThreadListArgs {
   offset?: number;
   originKind?: ThreadListQuery["originKind"];
   originPluginId?: string;
+  originPluginOperationId?: string;
   parentThreadId?: string;
   projectId?: string;
   signal?: AbortSignal;
@@ -181,6 +206,8 @@ export type ThreadEditMessageResult = EditMessageResponse;
 export type ThreadStopResult = { ok: true };
 export type ThreadCompactResult = { ok: true };
 export type ThreadBannerActionResult = { ok: true };
+export type ThreadGoalGetResult = ThreadGoalGetResponse;
+export type ThreadGoalMutationResult = ThreadGoalMutationResponse;
 export type ThreadUnarchiveResult = { ok: true };
 export type ThreadArchiveAllResult = ThreadArchiveAllResponse;
 export type ThreadReadStateResult = ThreadResponse;
@@ -200,9 +227,13 @@ export type ThreadTabsUpdateResult = ThreadTabsResponse;
 export type ThreadStorageFilesResult = ThreadStorageFileListResponse;
 export type ThreadStorageLocationResult = ThreadStorageLocationResponse;
 export type ThreadStoragePathsResult = ThreadStoragePathListResponse;
+export type ThreadWorkspaceDirectoryResult = ThreadWorkspaceDirectoryResponse;
 export type ThreadChildSummaryResult = ThreadChildSummaryResponse;
 export type ThreadDefaultExecutionOptionsResult = ResolvedThreadExecutionOptions | null;
 export type ThreadConversationOutlineResult = ThreadConversationOutlineResponse;
+export type ThreadAcceptedTurnsResult = AcceptedTurnProjectionResponse;
+export type ThreadProjectionsResult = ThreadProjectionsResponse;
+export type ThreadTurnProjectionsResult = ThreadTurnProjectionsResponse;
 export type ThreadTimelineTurnSummaryDetailsResult =
   TimelineTurnSummaryDetailsResponse;
 
@@ -272,8 +303,25 @@ export interface ThreadActionArgs {
   threadId: string;
 }
 
+export interface ThreadGoalSetArgs extends ThreadGoalSetRequest {
+  threadId: string;
+}
+
+export interface ThreadGoalEditArgs extends ThreadGoalEditRequest {
+  threadId: string;
+}
+
+export interface ThreadGoalStatusSetArgs extends ThreadGoalStatusSetRequest {
+  threadId: string;
+}
+
 export interface ThreadStatusArgs extends ThreadActionArgs {
   signal?: AbortSignal;
+}
+
+export interface ThreadAcceptedTurnsArgs extends ThreadStatusArgs {
+  afterSequence?: string;
+  limit?: string;
 }
 
 export interface ThreadPromptHistoryArgs extends PromptHistoryQuery {
@@ -314,7 +362,7 @@ export interface ThreadQueuedMessageGroupBoundaryArgs extends SetQueuedMessageGr
 
 /**
  * Both filters are genuinely absent by default: no filter lists every live
- * queued row in the workspace, which is what `bb thread queue list` with no
+ * queued row in the workspace, which is what `tdw thread queue list` with no
  * thread and a limiter plugin's own bookkeeping ask for.
  */
 export interface ThreadQueueListArgs {
@@ -330,6 +378,12 @@ export interface ThreadStorageFilesArgs extends ThreadStorageFilesQuery {
 }
 
 export interface ThreadStoragePathsArgs extends ThreadStoragePathsQuery {
+  signal?: AbortSignal;
+  threadId: string;
+}
+
+export interface ThreadWorkspaceDirectoryArgs {
+  path?: string;
   signal?: AbortSignal;
   threadId: string;
 }
@@ -455,7 +509,7 @@ export class ThreadWaitUnreachableError extends Error {
   }) {
     super(
       `Thread ${args.threadId} is in status ${args.currentStatus} and will not reach idle by waiting alone. ` +
-        `Inspect it with 'bb thread show ${args.threadId}' and recover by sending a follow-up.`,
+        `Inspect it with 'tdw thread show ${args.threadId}' and recover by sending a follow-up.`,
     );
     this.name = "ThreadWaitUnreachableError";
     this.currentStatus = args.currentStatus;
@@ -526,14 +580,32 @@ export interface ThreadQueueArea {
 export interface ThreadsArea {
   archive(args: ThreadActionArgs): Promise<ThreadArchiveResult>;
   archiveAll(args: ThreadActionArgs): Promise<ThreadArchiveAllResult>;
+  push(args: ThreadActionArgs): Promise<ThreadPushResponse>;
+  githubActionsAttentionDetails(args: {
+    threadId: string;
+    sourceSeq: number;
+  }): Promise<ThreadGitHubActionsAttentionDetailsResponse>;
   childSummary(args: ThreadStatusArgs): Promise<ThreadChildSummaryResult>;
   compact(args: ThreadActionArgs): Promise<ThreadCompactResult>;
   cancelPlan(args: ThreadActionArgs): Promise<ThreadBannerActionResult>;
   clearContext(args: ThreadActionArgs): Promise<ThreadBannerActionResult>;
   clearGoal(args: ThreadActionArgs): Promise<ThreadBannerActionResult>;
+  getGoal(args: ThreadStatusArgs): Promise<ThreadGoalGetResult>;
+  setGoal(args: ThreadGoalSetArgs): Promise<ThreadGoalMutationResult>;
+  setGoalStatus(
+    args: ThreadGoalStatusSetArgs,
+  ): Promise<ThreadGoalMutationResult>;
+  editGoal(args: ThreadGoalEditArgs): Promise<ThreadGoalMutationResult>;
   conversationOutline(
     args: ThreadStatusArgs,
   ): Promise<ThreadConversationOutlineResult>;
+  acceptedTurns(
+    args: ThreadAcceptedTurnsArgs,
+  ): Promise<ThreadAcceptedTurnsResult>;
+  projections(args: ThreadProjectionsArgs): Promise<ThreadProjectionsResult>;
+  turnProjections(
+    args: ThreadTurnProjectionsArgs,
+  ): Promise<ThreadTurnProjectionsResult>;
   count(args?: ThreadCountArgs): Promise<ThreadCountResult>;
   defaultExecutionOptions(
     args: ThreadStatusArgs,
@@ -579,6 +651,9 @@ export interface ThreadsArea {
   storageFiles(args: ThreadStorageFilesArgs): Promise<ThreadStorageFilesResult>;
   storageLocation(args: ThreadStatusArgs): Promise<ThreadStorageLocationResult>;
   storagePaths(args: ThreadStoragePathsArgs): Promise<ThreadStoragePathsResult>;
+  workspaceDirectory(
+    args: ThreadWorkspaceDirectoryArgs,
+  ): Promise<ThreadWorkspaceDirectoryResult>;
   unarchive(args: ThreadActionArgs): Promise<ThreadUnarchiveResult>;
   unpin(args: ThreadActionArgs): Promise<ThreadMutationResult>;
   update(args: ThreadUpdateArgs): Promise<ThreadMutationResult>;
@@ -593,6 +668,9 @@ function listQuery(args: ThreadListArgs | undefined): ThreadListQuery {
     ...(args?.sectionId ? { sectionId: args.sectionId } : {}),
     ...(args?.originKind ? { originKind: args.originKind } : {}),
     ...(args?.originPluginId ? { originPluginId: args.originPluginId } : {}),
+    ...(args?.originPluginOperationId
+      ? { originPluginOperationId: args.originPluginOperationId }
+      : {}),
     ...(args?.archived === undefined
       ? {}
       : { archived: args.archived ? "true" : "false" }),
@@ -607,6 +685,17 @@ function listQuery(args: ThreadListArgs | undefined): ThreadListQuery {
     ...(args?.hasParent === undefined
       ? {}
       : { hasParent: args.hasParent ? "true" : "false" }),
+  };
+}
+
+function acceptedTurnsQuery(
+  args: ThreadAcceptedTurnsArgs,
+): AcceptedTurnProjectionQuery {
+  return {
+    ...(args.afterSequence !== undefined
+      ? { afterSequence: args.afterSequence }
+      : {}),
+    ...(args.limit !== undefined ? { limit: args.limit } : {}),
   };
 }
 
@@ -730,6 +819,9 @@ function searchQuery(args: ThreadSearchArgs): ThreadSearchQuery {
 
 function timelineQuery(args: ThreadTimelineArgs): ThreadTimelineQuery {
   return {
+    ...(args.throughSequence !== undefined
+      ? { throughSequence: args.throughSequence }
+      : {}),
     ...(args.includeNestedRows !== undefined
       ? { includeNestedRows: args.includeNestedRows }
       : {}),
@@ -1046,6 +1138,25 @@ export function createThreadsArea(args: CreateSdkAreaArgs): ThreadsArea {
         }),
       );
     },
+    async push(input) {
+      return transport.readJson(
+        transport.api.v1.threads[":id"].push.$post({
+          param: { id: input.threadId },
+        }),
+      );
+    },
+    async githubActionsAttentionDetails(input) {
+      return transport.readJson(
+        transport.api.v1.threads[":id"]["github-actions-attention"][
+          ":sourceSeq"
+        ].details.$post({
+          param: {
+            id: input.threadId,
+            sourceSeq: String(input.sourceSeq),
+          },
+        }),
+      );
+    },
     async childSummary(input) {
       return transport.readJson(
         transport.api.v1.threads[":id"]["child-summary"].$get(
@@ -1058,6 +1169,33 @@ export function createThreadsArea(args: CreateSdkAreaArgs): ThreadsArea {
       return transport.readJson(
         transport.api.v1.threads[":id"]["conversation-outline"].$get(
           { param: { id: input.threadId } },
+          ...signalRequestArgs(input.signal),
+        ),
+      );
+    },
+    async acceptedTurns(input) {
+      return transport.readJson(
+        transport.api.v1.threads[":id"]["accepted-turns"].$get(
+          {
+            param: { id: input.threadId },
+            query: acceptedTurnsQuery(input),
+          },
+          ...signalRequestArgs(input.signal),
+        ),
+      );
+    },
+    async projections(input) {
+      return transport.readJson(
+        transport.api.v1.threads.projections.$post(
+          { json: { threadIds: input.threadIds } },
+          ...signalRequestArgs(input.signal),
+        ),
+      );
+    },
+    async turnProjections(input) {
+      return transport.readJson(
+        transport.api.v1.threads["turn-projections"].$post(
+          { json: { items: input.items } },
           ...signalRequestArgs(input.signal),
         ),
       );
@@ -1275,6 +1413,44 @@ export function createThreadsArea(args: CreateSdkAreaArgs): ThreadsArea {
       );
       return { ok: true };
     },
+    async getGoal(input) {
+      return transport.readJson(
+        transport.api.v1.threads[":id"].goal.$get(
+          { param: { id: input.threadId } },
+          ...signalRequestArgs(input.signal),
+        ),
+      );
+    },
+    async setGoal(input) {
+      return transport.readJson(
+        transport.api.v1.threads[":id"].goal.$post({
+          param: { id: input.threadId },
+          json: { objective: input.objective, status: input.status },
+        }),
+      );
+    },
+    async setGoalStatus(input) {
+      return transport.readJson(
+        transport.api.v1.threads[":id"].goal.status.$patch({
+          param: { id: input.threadId },
+          json: {
+            expectedSourceSeq: input.expectedSourceSeq,
+            status: input.status,
+          },
+        }),
+      );
+    },
+    async editGoal(input) {
+      return transport.readJson(
+        transport.api.v1.threads[":id"].goal.$patch({
+          param: { id: input.threadId },
+          json: {
+            expectedSourceSeq: input.expectedSourceSeq,
+            objective: input.objective,
+          },
+        }),
+      );
+    },
     tabs,
     async timeline(input) {
       return transport.readJson(
@@ -1334,6 +1510,17 @@ export function createThreadsArea(args: CreateSdkAreaArgs): ThreadsArea {
               includeFiles: input.includeFiles,
               includeDirectories: input.includeDirectories,
             },
+          },
+          ...signalRequestArgs(input.signal),
+        ),
+      );
+    },
+    async workspaceDirectory(input) {
+      return transport.readJson(
+        transport.api.v1.threads[":id"].workspace.directory.$get(
+          {
+            param: { id: input.threadId },
+            query: { path: input.path },
           },
           ...signalRequestArgs(input.signal),
         ),

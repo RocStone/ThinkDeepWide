@@ -37,11 +37,15 @@ afterEach(() => {
 });
 
 function mockResizeObserverDeliveries(): {
+  disconnectCount: () => number;
   notifyResize: () => void;
   observerCount: () => number;
   observed: Element[];
+  unobserved: Element[];
 } {
   const observed: Element[] = [];
+  const unobserved: Element[] = [];
+  let disconnectCount = 0;
   const observers: Array<{
     callback: ResizeObserverCallback;
     instance: ResizeObserver;
@@ -64,14 +68,17 @@ function mockResizeObserverDeliveries(): {
     }
     unobserve(target: Element): void {
       this.record.targets.delete(target);
+      unobserved.push(target);
     }
     disconnect(): void {
       this.record.targets.clear();
+      disconnectCount += 1;
     }
   }
 
   vi.stubGlobal("ResizeObserver", ResizeObserverMock);
   return {
+    disconnectCount: () => disconnectCount,
     observed,
     observerCount: () => observers.length,
     notifyResize: () => {
@@ -88,13 +95,19 @@ function mockResizeObserverDeliveries(): {
         }
       });
     },
+    unobserved,
   };
 }
 
 describe("MarkdownPreview", () => {
-  it("shares one observer and observes content width only for table previews", () => {
-    const { notifyResize, observed, observerCount } =
-      mockResizeObserverDeliveries();
+  it("shares one geometry observer for table previews and cleans it up", () => {
+    const {
+      disconnectCount,
+      notifyResize,
+      observed,
+      observerCount,
+      unobserved,
+    } = mockResizeObserverDeliveries();
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
       bottom: 100,
       height: 100,
@@ -111,15 +124,19 @@ describe("MarkdownPreview", () => {
     expect(observed).toHaveLength(0);
     plain.unmount();
 
-    const { container } = render(
+    const tablePreviews = render(
       <>
         <MarkdownPreview content={"| A |\n| - |\n| B |"} />
         <MarkdownPreview content={"| C |\n| - |\n| D |"} />
       </>,
     );
-    const breakouts = Array.from(
+    const { container } = tablePreviews;
+    const tableScrollWrappers = Array.from(
       container.querySelectorAll("table"),
-      (table) => table.parentElement?.parentElement,
+      (table) => table.parentElement,
+    );
+    const tableContainers = tableScrollWrappers.map(
+      (tableScrollWrapper) => tableScrollWrapper?.parentElement,
     );
 
     expect(observerCount()).toBe(1);
@@ -130,17 +147,28 @@ describe("MarkdownPreview", () => {
       ),
     ).toBe(true);
     expect(
-      breakouts.every(
-        (breakout) => breakout?.style.getPropertyValue("--md-content-w") === "",
+      tableScrollWrappers.every(
+        (tableScrollWrapper) =>
+          tableScrollWrapper?.classList.contains("w-full") &&
+          tableScrollWrapper.classList.contains("overflow-x-auto"),
+      ),
+    ).toBe(true);
+    expect(
+      tableContainers.every((tableContainer) =>
+        tableContainer?.classList.contains("my-5"),
       ),
     ).toBe(true);
     notifyResize();
     expect(
-      breakouts.every(
-        (breakout) =>
-          breakout?.style.getPropertyValue("--md-content-w") === "320px",
+      tableScrollWrappers.every(
+        (tableScrollWrapper) => tableScrollWrapper?.style.minWidth === "100%",
       ),
     ).toBe(true);
+
+    expect(container.querySelectorAll("table")).toHaveLength(2);
+    tablePreviews.unmount();
+    expect(unobserved).toHaveLength(2);
+    expect(disconnectCount()).toBe(1);
   });
 
   it("caps the table breakout at the nearest horizontally clipped ancestor", () => {
@@ -180,8 +208,7 @@ describe("MarkdownPreview", () => {
       );
 
     const flush = renderClipped(400);
-    const flushBreakout =
-      flush.container.querySelector("table")?.parentElement?.parentElement;
+    const flushBreakout = flush.container.querySelector("table")?.parentElement;
     notifyResize();
     expect(
       flushBreakout?.style.getPropertyValue("--md-table-breakout-max"),
@@ -189,8 +216,7 @@ describe("MarkdownPreview", () => {
     flush.unmount();
 
     const roomy = renderClipped(600);
-    const roomyBreakout =
-      roomy.container.querySelector("table")?.parentElement?.parentElement;
+    const roomyBreakout = roomy.container.querySelector("table")?.parentElement;
     notifyResize();
     expect(
       roomyBreakout?.style.getPropertyValue("--md-table-breakout-max"),
@@ -209,7 +235,7 @@ describe("MarkdownPreview", () => {
       </div>,
     );
     const rootedBreakout =
-      rooted.container.querySelector("table")?.parentElement?.parentElement;
+      rooted.container.querySelector("table")?.parentElement;
     notifyResize();
     expect(
       rootedBreakout?.style.getPropertyValue("--md-table-breakout-max"),
@@ -217,11 +243,12 @@ describe("MarkdownPreview", () => {
     sheet.remove();
   });
 
-  it("skips height-only resize events for tables", () => {
+  it("defers table geometry while its content-visibility:auto ancestor is skipped", () => {
     const { notifyResize } = mockResizeObserverDeliveries();
     let width = 320;
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-      () => ({
+    const getBoundingClientRect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(() => ({
         bottom: 0,
         height: 0,
         left: 0,
@@ -231,25 +258,49 @@ describe("MarkdownPreview", () => {
         x: 0,
         y: 0,
         toJSON: () => ({}),
-      }),
+      }));
+
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(
+      function (this: Element) {
+        return Number((this as HTMLElement).dataset.width ?? width);
+      },
     );
 
     const { container } = render(
-      <MarkdownPreview content={"| A |\n| - |\n| B |"} />,
+      <div data-width="600" style={{ overflowX: "hidden" }}>
+        <MarkdownPreview content={"| A |\n| - |\n| B |"} />
+      </div>,
     );
-    const breakout = container.querySelector("table")?.parentElement
+    const content = container.querySelector(
+      "[data-markdown-preview]",
+    ) as HTMLElement;
+    const tableScrollWrapper = container.querySelector("table")
       ?.parentElement as HTMLElement;
-    expect(breakout.style.getPropertyValue("--md-content-w")).toBe("");
-    notifyResize();
-    expect(breakout.style.getPropertyValue("--md-content-w")).toBe("320px");
+    let isRelevant = true;
+    Object.defineProperty(content, "checkVisibility", {
+      configurable: true,
+      value: vi.fn(() => isRelevant),
+    });
 
-    breakout.style.setProperty("--md-content-w", "sentinel");
     notifyResize();
-    expect(breakout.style.getPropertyValue("--md-content-w")).toBe("sentinel");
+    expect(
+      tableScrollWrapper.style.getPropertyValue("--md-table-breakout-max"),
+    ).toBe("320px");
 
     width = 480;
+    isRelevant = false;
+    getBoundingClientRect.mockClear();
     notifyResize();
-    expect(breakout.style.getPropertyValue("--md-content-w")).toBe("480px");
+    expect(getBoundingClientRect).not.toHaveBeenCalled();
+    expect(
+      tableScrollWrapper.style.getPropertyValue("--md-table-breakout-max"),
+    ).toBe("320px");
+
+    isRelevant = true;
+    notifyResize();
+    expect(
+      tableScrollWrapper.style.getPropertyValue("--md-table-breakout-max"),
+    ).toBe("480px");
   });
 
   it("keeps the starting number of an ordered list", () => {
@@ -268,6 +319,88 @@ describe("MarkdownPreview", () => {
     );
     expect(container.querySelector("script")).toBeNull();
     expect(container.textContent).toContain("<script>alert(1)</script>");
+  });
+
+  it("renders untagged fences as Codex plain cards without add-to-conversation", () => {
+    const source = [
+      "这是一段被 Markdown 代码围栏包裹的文本。",
+      "其中的内容会按原样显示，不会被解析为 Markdown。",
+    ].join("\n");
+    const { container } = render(
+      <MarkdownPreview content={["```", source, "```"].join("\n")} />,
+    );
+
+    expect(
+      container.querySelector('[data-markdown-fence="plain"]'),
+    ).not.toBeNull();
+    expect(container.querySelector('[data-markdown-fence="code"]')).toBeNull();
+    expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Copy code" })).toBeNull();
+    expect(screen.queryByLabelText("Wrap long lines")).toBeNull();
+    expect(screen.queryByText("添加到对话")).toBeNull();
+    expect(screen.queryByText("TEXT")).toBeNull();
+    expect(container.querySelector("pre.bb-code-highlight")).toBeNull();
+    expect(container.querySelector("pre")?.className).toContain("font-sans");
+    expect(container.textContent).toContain(source);
+  });
+
+  it("renders plaintext language fences as the same plain card", () => {
+    const { container } = render(
+      <MarkdownPreview content={"```text\n普通 Transformer:\n```"} />,
+    );
+    expect(
+      container.querySelector('[data-markdown-fence="plain"]'),
+    ).not.toBeNull();
+    expect(screen.queryByText("TEXT")).toBeNull();
+    expect(screen.queryByText("Text")).toBeNull();
+  });
+
+  it("renders language fences as Codex code cards with a title-case label", () => {
+    const source = [
+      "def greet(name: str) -> str:",
+      '    return f"你好, {name}!"',
+    ].join("\n");
+    const { container } = render(
+      <MarkdownPreview content={["```python", source, "```"].join("\n")} />,
+    );
+
+    expect(
+      container.querySelector('[data-markdown-fence="code"]'),
+    ).not.toBeNull();
+    expect(screen.getByText("Python")).toBeTruthy();
+    expect(screen.queryByText("PYTHON")).toBeNull();
+    expect(screen.getByRole("button", { name: "Copy code" })).toBeTruthy();
+    expect(screen.queryByLabelText("Wrap long lines")).toBeNull();
+    expect(
+      container.querySelector('[data-markdown-fence="code"]')?.className,
+    ).toContain("rounded-2xl");
+    expect(container.querySelector("pre.bb-code-highlight")).not.toBeNull();
+  });
+
+  it("renders GFM tables with row rules instead of a cell grid", () => {
+    const { container } = render(
+      <MarkdownPreview
+        content={[
+          "| 项目 | 状态 | 备注 |",
+          "| --- | --- | --- |",
+          "| Markdown 表格 | 已完成 | 用于展示结构化数据 |",
+        ].join("\n")}
+      />,
+    );
+
+    const table = container.querySelector("[data-markdown-table]");
+    expect(table).not.toBeNull();
+    expect(table?.classList.contains("w-full")).toBe(true);
+    expect(table?.classList.contains("table-fixed")).toBe(true);
+    expect(table?.classList.contains("border")).toBe(false);
+    expect(container.querySelector("thead")?.className).not.toContain(
+      "bg-surface-recessed",
+    );
+    for (const cell of container.querySelectorAll("th, td")) {
+      expect(cell.classList.contains("border")).toBe(false);
+      expect(cell.className).toContain("py-3.5");
+    }
+    expect(container.querySelector("tr")?.className).toContain("border-b");
   });
 
   it("renders inline-code Markdown file paths as local file links", () => {
@@ -445,6 +578,29 @@ describe("MarkdownPreview", () => {
     expect(container.querySelector(".katex-display")).toBeNull();
   });
 
+  it("renders TeX parenthesis inline math with KaTeX", async () => {
+    const { container } = render(
+      <MarkdownPreview content={"The term is \\(\\bar{\\theta}_t\\)."} />,
+    );
+
+    await waitFor(() =>
+      expect(container.querySelector(".katex")).not.toBeNull(),
+    );
+    expect(container.querySelector(".katex-display")).toBeNull();
+    expect(container.querySelector("annotation")?.textContent).toContain(
+      "\\bar{\\theta}_t",
+    );
+  });
+
+  it("keeps unmatched TeX parenthesis as escaped text", () => {
+    const { container } = render(
+      <MarkdownPreview content={"plain \\( no close"} />,
+    );
+
+    expect(container.querySelector(".katex")).toBeNull();
+    expect(container.textContent).toContain("( no close");
+  });
+
   it("leaves single-dollar spans as literal text", () => {
     const { container } = render(
       <MarkdownPreview
@@ -455,6 +611,34 @@ describe("MarkdownPreview", () => {
     expect(container.querySelector(".katex")).toBeNull();
     expect(container.textContent).toContain("$5 to $10");
     expect(container.textContent).toContain("$x$");
+  });
+
+  it("renders a markdown-escaped asterisk in TeX as a superscript star", async () => {
+    const { container } = render(
+      <MarkdownPreview
+        content={[
+          "存在一个代表正确解的状态 \\(h^\\*\\)：",
+          "",
+          "\\[",
+          "F_\\theta(h^\\*,z)=h^\\*",
+          "\\]",
+          "",
+          "\\[",
+          "\\|h_Y-h^\\*\\|\\leq\\rho^{Y-X}\\|h_X-h^\\*\\|",
+          "\\]",
+        ].join("\n")}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(container.querySelectorAll(".katex").length).toBe(3),
+    );
+    expect(container.querySelector(".katex-error")).toBeNull();
+    const annotations = [...container.querySelectorAll("annotation")]
+      .map((node) => node.textContent ?? "")
+      .join("\n");
+    expect(annotations).toContain("h^*");
+    expect(annotations.includes("^\\*")).toBe(false);
   });
 
   it("renders display LaTeX math blocks with KaTeX", async () => {
@@ -534,5 +718,18 @@ describe("MarkdownPreview", () => {
     expect(
       container.querySelector('a[href="https://example.com"]')?.textContent,
     ).toBe("This should remain a link");
+  });
+});
+
+describe("Grok test: fenced code stays one accessible string", () => {
+  it("exposes the original shell source instead of highlighter token gaps", () => {
+    const source = "cd ThinkDeepWide\npnpm install --frozen-lockfile";
+    const { container } = render(
+      <MarkdownPreview content={["```bash", source, "```"].join("\n")} />,
+    );
+
+    const pre = container.querySelector("pre.bb-code-highlight");
+    expect(pre?.getAttribute("aria-label")).toBe(source);
+    expect(pre?.querySelector("code[aria-hidden='true']")).not.toBeNull();
   });
 });

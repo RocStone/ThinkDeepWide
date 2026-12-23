@@ -76,6 +76,36 @@ describe("TimelineSelectionMenu", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
+  it("commits an optional comment with Enter and does not use Add to chat", () => {
+    const onAddToChat = vi.fn();
+    const onAnnotate = vi.fn();
+    const onDismiss = vi.fn();
+    const selection = makeSelection({
+      quote: { exact: "selected text", prefix: "the ", suffix: " here" },
+    });
+    render(
+      <TimelineSelectionMenu
+        selection={selection}
+        onAddToChat={onAddToChat}
+        onAnnotate={onAnnotate}
+        onDismiss={onDismiss}
+      />,
+    );
+
+    const comment = screen.getByRole("textbox", {
+      name: "Add an optional comment",
+    });
+    fireEvent.change(comment, { target: { value: "tighten this claim" } });
+    fireEvent.submit(comment.closest("form")!);
+
+    expect(onAnnotate).toHaveBeenCalledWith(selection, "tighten this claim");
+    expect(onAddToChat).not.toHaveBeenCalled();
+    expect(onDismiss).toHaveBeenCalledOnce();
+    expect(
+      screen.getByRole("button", { name: "Add to chat" }).className,
+    ).toContain("whitespace-nowrap");
+  });
+
   it("renders from a pointer release point without a physical anchor node", () => {
     const { container } = render(
       <TimelineSelectionMenu

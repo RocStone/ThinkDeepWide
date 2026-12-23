@@ -15,6 +15,22 @@ export function emitPluginThreadCreated(thread: Thread): void {
   emitter?.emitThreadCreated(thread);
 }
 
+export function emitPluginThreadTurnAccepted(
+  args: Parameters<
+    PluginThreadEventEmitter["emitExperimentalThreadTurnAccepted"]
+  >[0],
+): void {
+  emitter?.emitExperimentalThreadTurnAccepted(args);
+}
+
+export function emitPluginThreadTurnCompleted(
+  args: Parameters<
+    PluginThreadEventEmitter["emitExperimentalThreadTurnCompleted"]
+  >[0],
+): void {
+  emitter?.emitExperimentalThreadTurnCompleted(args);
+}
+
 /**
  * Called after a thread is archived (archiveThreadWithLifecycleEffects),
  * including cascade archives.

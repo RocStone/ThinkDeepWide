@@ -41,6 +41,7 @@ import {
   type PromptBoxHandle,
   type TypeaheadConfig,
 } from "@/components/promptbox/PromptBoxInternal";
+import { FollowUpComposerFooter } from "./FollowUpComposerFooter";
 import { usePromptVoice } from "@/components/promptbox/usePromptVoice";
 import { PermissionModePicker } from "@/components/pickers/PermissionModePicker";
 import {
@@ -175,6 +176,7 @@ export interface FollowUpPromptBoxProps {
   isPrimaryComposer?: boolean;
   showScrollToBottomButton?: boolean;
   pendingInteraction?: ReactNode;
+  header?: ReactNode;
 }
 
 type FollowUpPromptBoxWithComposerProps = Omit<
@@ -197,6 +199,8 @@ function FollowUpPromptBoxStackOnly({
   const hostDraft = usePluginComposerHostDraft(pluginComposerHost ?? null);
   const composerView = usePluginComposerViewModel({
     scope: composerScope ?? DEFAULT_FOLLOW_UP_COMPOSER_SCOPE,
+    experimentalSelectedConversationNodeId:
+      pluginComposerHost?.experimentalSelectedConversationNodeId,
     layout: "expanded",
     text: hostDraft?.text ?? "",
     attachmentCount: hostDraft?.attachments.length ?? 0,
@@ -247,6 +251,7 @@ function FollowUpPromptBoxWithComposer({
   isPrimaryComposer = true,
   showScrollToBottomButton = true,
   pendingInteraction = null,
+  header,
 }: FollowUpPromptBoxWithComposerProps) {
   const submitMode = composer.submitMode;
   const hasPendingInteraction =
@@ -277,6 +282,8 @@ function FollowUpPromptBoxWithComposer({
     useState<ComposerView["layout"]>("expanded");
   const composerView = usePluginComposerViewModel({
     scope: composerScope ?? DEFAULT_FOLLOW_UP_COMPOSER_SCOPE,
+    experimentalSelectedConversationNodeId:
+      pluginComposerHost?.experimentalSelectedConversationNodeId,
     layout: composerLayout,
     text: composer.message,
     attachmentCount,
@@ -305,11 +312,19 @@ function FollowUpPromptBoxWithComposer({
   >(null);
   const isWidePromptBoxCollapsed =
     widePromptBoxCollapsedFor === collapseResetKey;
+  const isVoiceExpanded =
+    voice.state === "recording" || voice.state === "transcribing";
+  const useDesktopTypeToExpand = isPrimaryComposer && !isCompactViewport;
+  const hasComposerContent =
+    composer.message.trim().length > 0 || attachmentCount > 0;
   const isPromptBoxCompact =
-    isWidePromptBoxCollapsed || (isCompactViewport && !isInteractionExpanded);
+    !isVoiceExpanded &&
+    (isWidePromptBoxCollapsed ||
+      ((isCompactViewport || useDesktopTypeToExpand) &&
+        !isInteractionExpanded));
   const compactConfig = useMemo(
     () =>
-      isCompactViewport || isWidePromptBoxCollapsed
+      isCompactViewport || isWidePromptBoxCollapsed || useDesktopTypeToExpand
         ? {
             isCompact: isPromptBoxCompact,
             placeholder: composer.compactPromptPlaceholder,
@@ -320,6 +335,7 @@ function FollowUpPromptBoxWithComposer({
       isCompactViewport,
       isPromptBoxCompact,
       isWidePromptBoxCollapsed,
+      useDesktopTypeToExpand,
     ],
   );
   const setInteractionExpanded = useCallback((nextExpanded: boolean) => {
@@ -392,6 +408,9 @@ function FollowUpPromptBoxWithComposer({
       cancelPendingFocusLoss();
       setWidePromptBoxCollapsedFor(null);
       if (interactionExpandedRef.current) return;
+      if (useDesktopTypeToExpand && !hasComposerContent) {
+        return;
+      }
       if (
         !isCompactViewport ||
         !isPointerCoarse ||
@@ -451,11 +470,19 @@ function FollowUpPromptBoxWithComposer({
     },
     [
       cancelPendingFocusLoss,
+      hasComposerContent,
       isCompactViewport,
       isPointerCoarse,
       setInteractionExpanded,
+      useDesktopTypeToExpand,
     ],
   );
+  useLayoutEffect(() => {
+    if (!useDesktopTypeToExpand || !hasComposerContent) return;
+    const composerElement = composerInteractionRef.current;
+    if (!composerElement?.contains(document.activeElement)) return;
+    setInteractionExpanded(true);
+  }, [hasComposerContent, setInteractionExpanded, useDesktopTypeToExpand]);
   const scheduleCollapseAfterFocusLoss = useCallback(
     (event: ReactFocusEvent) => {
       cancelPendingFocusLoss();
@@ -546,6 +573,13 @@ function FollowUpPromptBoxWithComposer({
     interactionExpandedRef.current = false;
     setIsInteractionExpanded(false);
     setWidePromptBoxCollapsedFor(collapseResetKey);
+    const activeElement = document.activeElement;
+    if (
+      activeElement instanceof HTMLElement &&
+      composerInteractionRef.current?.contains(activeElement)
+    ) {
+      activeElement.blur();
+    }
   }, [cancelPendingFocusExpansion, cancelPendingFocusLoss, collapseResetKey]);
   const collapseIfFocused = useCallback(() => {
     const activeElement = document.activeElement;
@@ -764,22 +798,25 @@ function FollowUpPromptBoxWithComposer({
         editorLayout="thread"
         onCollapse={isCompactViewport ? undefined : collapseWidePromptBox}
         footerStart={footerStart}
+        header={header}
       />
       {!isPromptBoxCompact ? (
-        <div
-          data-follow-up-composer-footer=""
-          className="mt-1 flex min-h-6 max-h-6 select-none items-center justify-between gap-2 overflow-hidden pl-[15px] pr-3.5 opacity-100 transition-[max-height,min-height,margin-top,opacity] duration-[180ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
-        >
-          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-            {environmentSummary}
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {permissionControl}
-            {contextWindowUsage ? (
-              <ThreadContextWindowIndicator usage={contextWindowUsage} />
-            ) : null}
-          </div>
-        </div>
+        <FollowUpComposerFooter
+          environment={environmentSummary}
+          percentages={
+            composerScope ? (
+              <ComposerBannersSlot placement="below-composer" />
+            ) : null
+          }
+          controls={
+            <>
+              {permissionControl}
+              {contextWindowUsage ? (
+                <ThreadContextWindowIndicator usage={contextWindowUsage} />
+              ) : null}
+            </>
+          }
+        />
       ) : null}
     </div>
   );

@@ -15,9 +15,12 @@ import type {
   TimelineWorkflowWorkRow,
 } from "@bb/server-contract";
 import {
+  computerUseActionStatusSchema,
+  computerUseTimelineMetadataSchema,
   isBackgroundAgentTaskType,
   readTerminalOutputLines,
   type ActiveThinking,
+  type ComputerUseActionStatus,
   type Thread,
   type ThreadEventItemPresentation,
   type ThreadTimelineActivePromptMode,
@@ -97,6 +100,7 @@ interface BuildThreadTimelineFromEventsArgs {
 }
 
 export interface ThreadTimelineFromEventsResult {
+  activeTurnId: string | null;
   activePromptMode: ThreadTimelineActivePromptMode | null;
   activeThinking: ActiveThinking | null;
   activeWorkflows: TimelineWorkflowWorkRow[];
@@ -205,7 +209,7 @@ type TimelineWorkflowMessage = Extract<
  * do not carry their own extra fields in the read model. */
 type TimelineGenericSystemOperationKind = Exclude<
   TimelineSystemOperationKind,
-  "parent-change"
+  "parent-change" | "computer-use"
 >;
 
 function operationKindForMessage(
@@ -224,6 +228,9 @@ function operationKindForMessage(
     case "provider-environment":
       return "generic";
     case "operation":
+      if (message.threadOperation?.rawOperation === "computer_use") {
+        return "computer-use";
+      }
       return parentChange !== null ? "parent-change" : "generic";
     default:
       return assertNever(message.opType);
@@ -275,6 +282,54 @@ function buildGenericOperationSystemRow({
     detail: buildTimelineOperationDetail(message),
     status: message.status ?? null,
     completedAt: message.completedAt,
+  };
+}
+
+function computerUseTimelineRowStatus(
+  actionStatus: ComputerUseActionStatus,
+): TimelineRowStatus {
+  switch (actionStatus) {
+    case "awaiting-confirmation":
+    case "executing":
+    case "verifying":
+      return "pending";
+    case "verified":
+    case "rejected":
+    case "invalidated":
+    case "cancelled":
+      return "completed";
+    case "failed":
+      return "error";
+  }
+}
+
+function buildComputerUseSystemRow({
+  base,
+  message,
+}: {
+  base: TimelineRowBase;
+  message: TimelineOperationMessage;
+}): TimelineSystemRow | null {
+  const parsedMetadata = computerUseTimelineMetadataSchema.safeParse(
+    message.threadOperation?.metadata,
+  );
+  const parsedActionStatus = computerUseActionStatusSchema.safeParse(
+    message.threadOperation?.rawStatus,
+  );
+  if (!parsedMetadata.success || !parsedActionStatus.success) {
+    return null;
+  }
+  return {
+    ...base,
+    kind: "system",
+    systemKind: "operation",
+    operationKind: "computer-use",
+    title: message.title,
+    detail: buildTimelineOperationDetail(message),
+    status: computerUseTimelineRowStatus(parsedActionStatus.data),
+    completedAt: message.completedAt,
+    actionStatus: parsedActionStatus.data,
+    computerUse: parsedMetadata.data,
   };
 }
 
@@ -796,6 +851,18 @@ function convertMessage(
                 message,
               }),
             ]
+          : [
+              buildGenericOperationSystemRow({
+                base,
+                message,
+                operationKind: "generic",
+              }),
+            ];
+      }
+      if (operationKind === "computer-use") {
+        const computerUseRow = buildComputerUseSystemRow({ base, message });
+        return computerUseRow !== null
+          ? [computerUseRow]
           : [
               buildGenericOperationSystemRow({
                 base,
@@ -1361,7 +1428,26 @@ export function buildThreadTimelineFromEvents(
     ),
   ];
 
+  const completedTurnIds = new Set<string>();
+  let activeTurnId: string | null = null;
+  if (args.options.isLatestPage) {
+    for (let index = args.events.length - 1; index >= 0; index--) {
+      const { event } = args.events[index]!;
+      if (event.scope.kind !== "turn") continue;
+      if (event.type === "turn/completed") {
+        completedTurnIds.add(event.scope.turnId);
+      } else if (
+        event.type === "turn/started" &&
+        !completedTurnIds.has(event.scope.turnId)
+      ) {
+        activeTurnId = event.scope.turnId;
+        break;
+      }
+    }
+  }
+
   return {
+    activeTurnId,
     activePromptMode: !args.options.isLatestPage
       ? null
       : extractThreadTimelineActivePromptMode({

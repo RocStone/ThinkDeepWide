@@ -221,6 +221,33 @@ describe("theme.css neutral ramp", () => {
   });
 });
 
+describe("theme.css response annotation marks", () => {
+  it("paints annotation marks from the timeline accent without achromatic literals", () => {
+    expect(css).toMatch(
+      /\[data-message-column\] mark\[data-response-annotation\],\s*\[data-message-column\] \.katex\[data-response-annotation\] \{/,
+    );
+    expect(css).toMatch(
+      /background-color:\s*color-mix\(\s*in oklab,\s*var\(--timeline-accent\) 22%,\s*transparent/,
+    );
+    expect(css).toMatch(
+      /\[data-message-column\] button\[data-response-annotation-badge\] \{/,
+    );
+  });
+});
+
+describe("theme.css message text size", () => {
+  it("scopes conversation text size without changing the root type scale", () => {
+    expect(css).toMatch(
+      /:root \{\s*--bb-message-font-size:\s*1rem;\s*\}/,
+    );
+    expect(css).toMatch(
+      /\[data-message-column\] \{\s*--text-sm:\s*var\(--bb-message-font-size\);\s*font-size:\s*var\(--bb-message-font-size\);\s*line-height:\s*1\.7;\s*\}/,
+    );
+    expect(css).toMatch(/\[data-markdown-preview\] \{\s*line-height:\s*1\.7;\s*\}/);
+    expect(css).toMatch(/@theme \{\s*--text-sm:\s*0\.8125rem;/);
+  });
+});
+
 describe("theme.css Cadence text tokens", () => {
   it("registers Cadence color and type utilities with Tailwind", () => {
     expect(css).toMatch(
@@ -293,6 +320,30 @@ describe("theme.css sidebar width registration", () => {
     expect(rule).toMatch(/syntax:\s*"<length>";/);
     expect(rule).toMatch(/inherits:\s*false;/);
     expect(rule).toMatch(/initial-value:\s*\d+px;/);
+  });
+});
+
+describe("theme.css markdown table geometry registration", () => {
+  it("registers --md-table-breakout-max as non-inherited without an initial value", () => {
+    const rule = css.match(
+      /@property --md-table-breakout-max\s*\{([^}]*)\}/,
+    )?.[1];
+
+    expect(rule).toBeDefined();
+    expect(rule).toMatch(/syntax:\s*"\*";/);
+    expect(rule).toMatch(/inherits:\s*false;/);
+    expect(rule).not.toMatch(/initial-value\s*:/);
+  });
+});
+
+describe("theme.css panel-resize transition scope", () => {
+  it("disables duration only for marked panel-collapse transition consumers", () => {
+    const rule = css.match(
+      /\[data-panel-resizing\] \.bb-panel-collapse-transition\s*\{([^}]*)\}/,
+    )?.[1];
+
+    expect(rule).toBeDefined();
+    expect(rule).toMatch(/transition-duration:\s*0ms;/);
   });
 });
 

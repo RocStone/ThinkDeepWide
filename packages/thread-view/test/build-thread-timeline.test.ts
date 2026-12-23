@@ -119,7 +119,19 @@ interface SystemOperationEventArgs {
   operation?: string;
   operationId?: string;
   seq: number;
-  status?: "running" | "completed" | "failed" | "pending" | "resolved";
+  status?:
+    | "running"
+    | "completed"
+    | "failed"
+    | "pending"
+    | "resolved"
+    | "awaiting-confirmation"
+    | "executing"
+    | "verifying"
+    | "verified"
+    | "rejected"
+    | "invalidated"
+    | "cancelled";
 }
 
 interface PermissionGrantLifecycleEventArgs {
@@ -950,6 +962,38 @@ function fileChangeRowIdByPath(
 }
 
 describe("buildThreadTimelineFromEvents", () => {
+  it("reports the active lifecycle turn even before it has visible work rows", () => {
+    const current = turnStartedEvent({ seq: 3 });
+    current.event = { ...current.event, scope: turnScope("turn-current") };
+    const events = [
+      turnStartedEvent({ seq: 1 }),
+      turnCompletedEvent({ seq: 2 }),
+      current,
+    ];
+    const project = (latest: boolean, input: ThreadEventWithMeta[]) =>
+      buildThreadTimelineFromEvents({
+        acceptedClientRequestContext: EMPTY_ACCEPTED_CLIENT_REQUEST_CONTEXT,
+        contextWindowEvents: [],
+        events: input,
+        options: {
+          includeNestedRows: false,
+          includeProviderUnhandledOperations: false,
+          isLatestPage: latest,
+          threadStatus: "active",
+          threadName: "",
+          turnMessageDetail: "summary",
+          workspaceRoot: null,
+        },
+      });
+    expect(project(true, events)).toMatchObject({
+      activeTurnId: "turn-current",
+    });
+    expect(project(false, events)).toMatchObject({ activeTurnId: null });
+    expect(project(true, events.slice(0, 2))).toMatchObject({
+      activeTurnId: null,
+    });
+  });
+
   it("renders one turn when daemon retry history contains duplicate turn starts", () => {
     const rows = buildTimelineRows([
       turnStartedEvent({ seq: 1 }),
@@ -2122,6 +2166,50 @@ describe("buildThreadTimelineFromEvents", () => {
         status: "error",
         title: "Provider turn stopped responding",
         detail: "No provider activity for 901s after turn/input/accepted",
+      }),
+    ]);
+  });
+
+  it("projects validated Computer Use audit fields into a dedicated row", () => {
+    const rows = buildTimelineRows([
+      systemOperationEvent({
+        message: "Verified from the updated Accessibility state",
+        metadata: {
+          actionId: "action-1",
+          runId: "run-1",
+          kind: "scroll",
+          appId: "com.apple.Safari",
+          appDisplayName: "Safari",
+          elementIndex: "7",
+          expectedElementText: "Results scroll area",
+          direction: "down",
+          pages: 0.25,
+          failureCode: null,
+        },
+        operation: "computer_use",
+        operationId: "action-1",
+        seq: 1,
+        status: "verified",
+      }),
+    ]);
+
+    expect(collectSystemRows(rows)).toEqual([
+      expect.objectContaining({
+        operationKind: "computer-use",
+        actionStatus: "verified",
+        status: "completed",
+        computerUse: {
+          actionId: "action-1",
+          runId: "run-1",
+          kind: "scroll",
+          appId: "com.apple.Safari",
+          appDisplayName: "Safari",
+          elementIndex: "7",
+          expectedElementText: "Results scroll area",
+          direction: "down",
+          pages: 0.25,
+          failureCode: null,
+        },
       }),
     ]);
   });

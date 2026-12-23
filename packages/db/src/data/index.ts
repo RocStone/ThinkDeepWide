@@ -5,6 +5,7 @@ export {
   getPersonalProject,
   getProject,
   getPublicProjectByLocalPathSource,
+  getPublicProjectLocalPathBinding,
   listProjects,
   listPublicProjects,
   markProjectDeleted,
@@ -25,6 +26,31 @@ export {
   upsertThreadConversationOutlineRecord,
 } from "./thread-conversation-outlines.js";
 export type { ThreadConversationOutlineRecord } from "./thread-conversation-outlines.js";
+
+export {
+  createComputerUseAction,
+  createComputerUseRun,
+  failInterruptedComputerUseExecutions,
+  getActiveComputerUseRunForThread,
+  getComputerUseAction,
+  getComputerUseActionByToolCall,
+  getComputerUseRun,
+  listAwaitingComputerUseActions,
+  listComputerUseActionsForRun,
+  listComputerUseActionsForThread,
+  listExecutingComputerUseActions,
+  getLatestComputerUseRunForThread,
+  updateComputerUseActionState,
+  updateComputerUseRunState,
+} from "./computer-use.js";
+export type {
+  ComputerUseActionRow,
+  ComputerUseRunRow,
+  CreateComputerUseActionInput,
+  CreateComputerUseRunInput,
+  UpdateComputerUseActionStateArgs,
+  UpdateComputerUseRunStateArgs,
+} from "./computer-use.js";
 
 export {
   createThreadSection,
@@ -52,11 +78,13 @@ export {
   getProjectSourceForProject,
   listProjectSourcesByProjectIds,
   getProjectSourceByHost,
+  getDefaultProjectSource,
   updateProjectSource,
   deleteProjectSource,
 } from "./project-sources.js";
 export {
   createThread,
+  createThreadInTransaction,
   countLiveThreadsInEnvironment,
   countThreads,
   countNonDeletedAssignedChildThreads,
@@ -88,6 +116,7 @@ export {
   deleteThread,
   archiveThread,
   markThreadDeleted,
+  markThreadAttentionRequested,
   unpinThread,
   unarchiveThread,
   applyThreadLifecycleEvent,
@@ -103,6 +132,7 @@ export type {
   CountThreadsGroupBy,
   CountThreadsOptions,
   CountThreadsResult,
+  MarkThreadAttentionRequestedArgs,
   ReorderPinnedThreadResult,
   RunningThreadRow,
   ThreadSearchHighlightRange,
@@ -263,7 +293,12 @@ export {
   listActiveBackgroundTaskCountsByThreadIds,
   listContextWindowUsageRows,
   listCompletedTurnsByThreadIds,
+  listAcceptedTurnProjectionPage,
+  listRootTokenUsageAggregatesByThreadIds,
+  listRootTurnTokenUsageByTurnIds,
+  listLatestProviderSessionIdsByThreadIds,
   listEvents,
+  listStoredEventRowsInRange,
   listRecentStoredEventRows,
   listStoredConversationOutlineEventRows,
   listTimelineSegmentAnchorsDescending,
@@ -312,9 +347,14 @@ export {
 } from "./events.js";
 export type {
   AcceptedDaemonEvent,
+  AcceptedTurnProjectionRow,
+  RootTokenUsageAggregateRow,
+  RootTurnTokenUsageRow,
   AppendDaemonEventInput,
   AppendDaemonEventsResult,
   AppendStoredThreadEventArgs,
+  ListAcceptedTurnProjectionPage,
+  ListAcceptedTurnProjectionRowsArgs,
   OpenBackgroundTaskItemRow,
   InlineOutputCharLimit,
   ScopedItemRef,
@@ -345,6 +385,7 @@ export {
   interruptPendingInteractionsForThreadIds,
   interruptPendingInteractionsForThreads,
   interruptPendingInteractionsForPlugin,
+  listActiveComputerUsePendingInteractions,
   listActivePluginPendingInteractions,
   listPendingInteractionsByThread,
   setPendingInteractionInterrupted,
@@ -441,3 +482,58 @@ export {
   shouldCompactDatabase,
   shouldRunIncrementalVacuum,
 } from "./maintenance.js";
+
+export {
+  claimDueThreadDeletionCleanup,
+  completeThreadDeletionCleanup,
+  deferThreadDeletionCleanup,
+  failThreadDeletionCleanup,
+  hasIncompleteThreadDeletionCleanups,
+  listIncompleteThreadDeletionCleanups,
+  makeThreadDeletionCleanupsDueForHost,
+  makeThreadDeletionCleanupsDueForProject,
+  recoverThreadDeletionCleanupClaims,
+  upsertThreadDeletionCleanupInTransaction,
+} from "./thread-deletion-cleanups.js";
+export type {
+  ClaimDueThreadDeletionCleanupArgs,
+  CompleteThreadDeletionCleanupArgs,
+  DeferThreadDeletionCleanupArgs,
+  FailThreadDeletionCleanupArgs,
+  HasIncompleteThreadDeletionCleanupsArgs,
+  ListIncompleteThreadDeletionCleanupsArgs,
+  MakeThreadDeletionCleanupsDueForHostArgs,
+  MakeThreadDeletionCleanupsDueForProjectArgs,
+  RecoverThreadDeletionCleanupClaimsArgs,
+  ThreadDeletionCleanupRow,
+  UpsertThreadDeletionCleanupInput,
+} from "./thread-deletion-cleanups.js";
+
+export {
+  createGitHubActionsAttentionDelivery,
+  claimDueGitHubActionsMonitor,
+  completeGitHubActionsMonitor,
+  expireGitHubActionsMonitor,
+  getGitHubActionsAttentionDelivery,
+  getGitHubActionsAttentionDeliveryByEventSequence,
+  getGitHubActionsMonitor,
+  listGitHubActionsRunAttemptsForMonitor,
+  listPendingGitHubActionsMonitors,
+  makeGitHubActionsMonitorsDueForHost,
+  recoverGitHubActionsMonitorClaims,
+  releaseGitHubActionsMonitorClaim,
+  upsertGitHubActionsMonitorInTransaction,
+  upsertGitHubActionsRunAttempt,
+} from "./github-actions-monitors.js";
+export type {
+  CreateGitHubActionsAttentionDeliveryInput,
+  CreateGitHubActionsMonitorInput,
+  ExpireGitHubActionsMonitorArgs,
+  GitHubActionsAttentionDeliveryRow,
+  ReleaseGitHubActionsMonitorClaimArgs,
+  GitHubActionsMonitorIdentity,
+  GitHubActionsMonitorRow,
+  GitHubActionsRunAttemptIdentity,
+  GitHubActionsRunAttemptRow,
+  UpsertGitHubActionsRunAttemptInput,
+} from "./github-actions-monitors.js";

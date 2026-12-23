@@ -1,3 +1,7 @@
+import {
+  TUTORIAL_ENABLED,
+  TutorialDialog,
+} from "./components/tutorial/Tutorial";
 import { lazy, Suspense, useEffect } from "react";
 import {
   Navigate,
@@ -53,16 +57,15 @@ import {
   getAutomationsRoutePath,
   getSettingsRoutePath,
   getSkillDetailRoutePath,
+  isGlobalSettingsPath,
 } from "./lib/route-paths";
 import { AppCommandProvider } from "./components/commands/AppCommandProvider";
+import { useKeepAliveBackgroundLocation } from "./components/layout/keep-alive-route-layers";
+import { useAppSettingsRouteMemory } from "./hooks/useAppSettingsRouteMemory";
+import { SettingsView } from "./views/SettingsView";
 import { ProviderCliInstallLogDialogHost } from "./components/provider-cli/provider-cli-install";
 import { RouteLoadingSkeleton } from "./components/ui/route-loading-skeleton";
 
-const SettingsView = lazy(() =>
-  import("./views/SettingsView").then((m) => ({
-    default: m.SettingsView,
-  })),
-);
 const ToolsView = lazy(() =>
   import("./views/ToolsView").then((m) => ({
     default: m.ToolsView,
@@ -202,25 +205,42 @@ export function HashNavigationScroll() {
   return null;
 }
 
-function AppRoutes() {
+function SettingsRoutes() {
   return (
-    <AppLayout>
+    <Routes>
+      <Route path={SETTINGS_ROUTE_PATH} element={<SettingsView />} />
+      <Route path={SETTINGS_SECTION_ROUTE_PATH} element={<SettingsView />} />
+      <Route path={SETTINGS_PLUGINS_ROUTE_PATH} element={<SettingsView />} />
+      <Route path={SETTINGS_PLUGIN_ROUTE_PATH} element={<SettingsView />} />
+      <Route
+        path={SETTINGS_MACHINE_ROUTE_PATH}
+        element={<MachineSettingsView />}
+      />
+    </Routes>
+  );
+}
+
+function AppRoutes() {
+  const location = useLocation();
+  const { appRoutePath } = useAppSettingsRouteMemory();
+  const settingsOpen = isGlobalSettingsPath(location.pathname);
+  const workspaceLocation = useKeepAliveBackgroundLocation(
+    settingsOpen,
+    location,
+    appRoutePath,
+  );
+
+  return (
+    <AppLayout
+      settings={
+        <Suspense fallback={null}>
+          <SettingsRoutes />
+        </Suspense>
+      }
+    >
+      {TUTORIAL_ENABLED && <TutorialDialog />}
       <Suspense fallback={null}>
-        <Routes>
-          <Route path={SETTINGS_ROUTE_PATH} element={<SettingsView />} />
-          <Route
-            path={SETTINGS_SECTION_ROUTE_PATH}
-            element={<SettingsView />}
-          />
-          <Route
-            path={SETTINGS_PLUGINS_ROUTE_PATH}
-            element={<SettingsView />}
-          />
-          <Route path={SETTINGS_PLUGIN_ROUTE_PATH} element={<SettingsView />} />
-          <Route
-            path={SETTINGS_MACHINE_ROUTE_PATH}
-            element={<MachineSettingsView />}
-          />
+        <Routes location={workspaceLocation}>
           <Route
             path={PROJECT_SETTINGS_ROUTE_PATH}
             element={<ProjectSettingsView />}
@@ -306,8 +326,8 @@ function AppRoutes() {
             }
           />
         </Routes>
-        <RouteContentPaintSignal />
       </Suspense>
+      <RouteContentPaintSignal />
     </AppLayout>
   );
 }
@@ -348,7 +368,6 @@ export function App() {
                 />
                 <Route path="*" element={<AppRoutes />} />
               </Routes>
-              {}
               <ProviderCliInstallLogDialogHost />
             </AppFileExternalNavigationHost>
           </AppNavigationUrlHost>

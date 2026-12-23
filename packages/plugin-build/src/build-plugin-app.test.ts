@@ -298,7 +298,7 @@ describe("plugin app runtime shim", () => {
     const minifiedJs = await readFile(minified.jsPath, "utf8");
     const minifiedCss = await readFile(minified.cssPath, "utf8");
     expect(minifiedJs).not.toContain("fixtureLocalResult");
-    expect(minifiedJs).not.toContain("fixture-legal-comment");
+    expect(minifiedJs).toContain("fixture-legal-comment");
     expect(minifiedJs).toContain("bb-minify");
     expect(minifiedCss).toContain(".flex-col{flex-direction:column}");
     expect(minifiedCss).toContain(".bb71-authored{color:#ff69b4;margin:0}");

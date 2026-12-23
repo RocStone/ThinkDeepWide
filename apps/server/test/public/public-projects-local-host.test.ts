@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { describe, expect, it } from "vitest";
 import {
+  createProjectSource,
   ensurePersonalProject,
+  getProjectSourceByHost,
+  listProjectSourcesByProjectIds,
   listPublicProjects,
   setExperiments,
 } from "@bb/db";
@@ -114,6 +117,82 @@ describe("public project local host routes", () => {
       );
       expect(repeatedProject.id).toBe(firstProject.id);
       expect(listPublicProjects(harness.db)).toHaveLength(1);
+    });
+  });
+
+  it("creates a folder-named project instead of reusing another project's extra source", async () => {
+    await withTestHarness(async (harness) => {
+      const leftoverHost = seedHost(harness.deps, {
+        id: "host-leftover-default",
+      });
+      const remoteHost = seedHost(harness.deps, {
+        id: "host-remote-extra-source",
+      });
+      seedPrimaryHost(harness.deps, leftoverHost.id);
+      const leftover = seedProjectWithSource(harness.deps, {
+        hostId: leftoverHost.id,
+        name: "Leftover Tree recovery",
+        path: "/tmp/leftover-tree",
+      });
+      createProjectSource(harness.db, harness.deps.hub, {
+        projectId: leftover.project.id,
+        type: "local_path",
+        hostId: remoteHost.id,
+        path: "/data/dev/projects/demo-repo",
+      });
+
+      const response = await harness.app.request("/api/v1/projects", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "demo-repo",
+          source: {
+            type: "local_path",
+            hostId: remoteHost.id,
+            path: "/data/dev/projects/demo-repo",
+          },
+        }),
+      });
+
+      expect(response.status).toBe(201);
+      const created = projectResponseSchema.parse(await readJson(response));
+      expect(created.id).not.toBe(leftover.project.id);
+      expect(
+        listPublicProjects(harness.db).map((project) => ({
+          id: project.id,
+          name: project.name,
+        })),
+      ).toEqual(
+        expect.arrayContaining([
+          { id: leftover.project.id, name: "Leftover Tree recovery" },
+          { id: created.id, name: "demo-repo" },
+        ]),
+      );
+      expect(
+        getProjectSourceByHost(
+          harness.db,
+          leftover.project.id,
+          remoteHost.id,
+        ),
+      ).toBeNull();
+      expect(
+        listProjectSourcesByProjectIds(harness.db, [leftover.project.id]).map(
+          (source) => source.path,
+        ),
+      ).toEqual(["/tmp/leftover-tree"]);
+      expect(
+        listProjectSourcesByProjectIds(harness.db, [created.id]).map(
+          (source) => ({
+            hostId: source.hostId,
+            path: source.path,
+          }),
+        ),
+      ).toEqual([
+        {
+          hostId: remoteHost.id,
+          path: "/data/dev/projects/demo-repo",
+        },
+      ]);
     });
   });
 

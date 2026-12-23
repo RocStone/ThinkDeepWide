@@ -38,13 +38,13 @@ const hosts: Host[] = [
   },
 ];
 
-describe("bb machine command output", () => {
+describe("tdw machine command output", () => {
   setupCommandOutputTestEnvironment();
 
   const register: CommandRegistrar = (program) =>
     registerMachineCommands(program, () => "http://server");
 
-  it("bb machine list --json prints the raw host list", async () => {
+  it("tdw machine list --json prints the raw host list", async () => {
     stubServerApi({ "v1.hosts.$get": vi.fn(async () => hosts) });
 
     await runCommand(["machine", "list", "--json"], register);
@@ -54,7 +54,7 @@ describe("bb machine command output", () => {
     ).toEqual(hosts);
   });
 
-  it("bb machine list renders names, IDs, status, and relative last seen", async () => {
+  it("tdw machine list renders names, IDs, status, and relative last seen", async () => {
     vi.spyOn(Date, "now").mockReturnValue(1_700_000_120_000);
     stubServerApi({ "v1.hosts.$get": vi.fn(async () => hosts) });
 
@@ -67,7 +67,7 @@ describe("bb machine command output", () => {
     ]);
   });
 
-  it("bb machine retry-update resolves the machine and requests a retry", async () => {
+  it("tdw machine retry-update resolves the machine and requests a retry", async () => {
     const retryUpdate = vi.fn(async () => ({ ok: true as const }));
     stubServerApi({
       "v1.hosts.$get": vi.fn(async () => hosts),
@@ -80,6 +80,86 @@ describe("bb machine command output", () => {
     expect(collectLogPayloads(vi.mocked(console.log))).toEqual([
       "Machine host-remote update retry requested",
     ]);
+  });
+
+  it("tdw machine directory resolves a machine name and prints one level", async () => {
+    const directory = vi.fn(async () => ({
+      directory: "/Users/builder/workspace",
+      parent: "/Users/builder",
+      entries: [
+        {
+          kind: "directory" as const,
+          name: "src",
+          path: "/Users/builder/workspace/src",
+        },
+      ],
+    }));
+    stubServerApi({
+      "v1.hosts.$get": vi.fn(async () => hosts),
+      "v1.hosts.:id.directory.$get": directory,
+    });
+
+    await runCommand(
+      ["machine", "directory", "workstation", "/Users/builder/workspace"],
+      register,
+    );
+
+    expect(directory).toHaveBeenCalledWith({
+      param: { id: "host-primary" },
+      query: { path: "/Users/builder/workspace" },
+    });
+    expect(collectLogPayloads(vi.mocked(console.log))).toEqual([
+      "Directory: /Users/builder/workspace",
+      "Parent: /Users/builder",
+      "directory\t/Users/builder/workspace/src",
+    ]);
+  });
+
+  it("tdw machine workspace-paths preflight preserves every input in JSON", async () => {
+    const preflight = vi.fn(async () => ({
+      entries: [
+        { inputPath: "~/work", ok: true as const, path: "/Users/builder/work" },
+        {
+          inputPath: "/missing",
+          ok: false as const,
+          reason: "Directory does not exist.",
+        },
+      ],
+    }));
+    stubServerApi({
+      "v1.hosts.$get": vi.fn(async () => hosts),
+      "v1.hosts.:id.workspace-paths.preflight.$post": preflight,
+    });
+
+    await runCommand(
+      [
+        "machine",
+        "workspace-paths",
+        "preflight",
+        "workstation",
+        "~/work",
+        "/missing",
+        "--json",
+      ],
+      register,
+    );
+
+    expect(preflight).toHaveBeenCalledWith({
+      param: { id: "host-primary" },
+      json: { paths: ["~/work", "/missing"] },
+    });
+    expect(
+      JSON.parse(String(vi.mocked(console.log).mock.calls[0]?.[0])),
+    ).toEqual({
+      entries: [
+        { inputPath: "~/work", ok: true, path: "/Users/builder/work" },
+        {
+          inputPath: "/missing",
+          ok: false,
+          reason: "Directory does not exist.",
+        },
+      ],
+    });
   });
 });
 

@@ -9,9 +9,11 @@ describe("getSupportedReasoningLevelsForProvider", () => {
     expect(
       getSupportedReasoningLevelsForProvider(registry, "acp-cursor"),
     ).toEqual(["low", "medium", "high", "xhigh", "max"]);
-    expect(
-      getSupportedReasoningLevelsForProvider(registry, "acp-grok"),
-    ).toEqual(["low", "medium", "high"]);
+    expect(getSupportedReasoningLevelsForProvider(registry, "grok")).toEqual([
+      "low",
+      "medium",
+      "high",
+    ]);
     expect(
       getSupportedReasoningLevelsForProvider(registry, "acp-my-agent"),
     ).toEqual([]);

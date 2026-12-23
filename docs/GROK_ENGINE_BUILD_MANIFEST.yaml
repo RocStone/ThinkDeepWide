@@ -1,0 +1,33 @@
+schema_version: 1
+status: open-source-gate-free-reference
+engine:
+  name: grok-build
+  repository: https://github.com/xai-org/grok-build
+  fork_repository: https://github.com/RocStone/thinkdeepwide-engine-grok
+  upstream_commit: 72a61251fcffb464bcc687aeb5a998e5a98ec0c9
+artifact:
+  binary: xai-grok-pager
+  product_launch: "<grokCliPath> agent stdio"
+  platforms:
+    - aarch64-apple-darwin
+    - x86_64-unknown-linux-gnu
+  build_command: "cargo build --release -p xai-grok-pager-bin --bin xai-grok-pager"
+excluded_workspace_crates:
+  - xai-grok-pager
+  - xai-grok-pager-diff
+  - xai-grok-pager-minimal
+  - xai-grok-pager-pty-harness
+  - xai-grok-pager-render
+runtime_contract:
+  cli_setting: grokCliPath
+  cli_env_override: BB_GROK_CLI_PATH
+  stdio_launch_form: "<grokCliPath> agent stdio"
+  shared_fork_tree_session_env: GROK_CHAT_TREE_INHERIT_FORK_SESSION_ID=1
+  session_state_home_setting: "BB_GROK_SESSION_STATE_HOME -> GROK_SESSION_STATE_HOME"
+  shared_grok_home: "authentication, configuration, Skills, plugins, and hooks only"
+  session_state_isolation: "Official grok CLI, ThinkDeepWide sessions, and test runs use distinct session roots."
+  no_worktree_per_tree_node: true
+notes:
+  - "Open-source ThinkDeepWide communicates via plain ACP (session/prompt) with no capability-challenge gate."
+  - "First-party ACP/session logic lives in xai-grok-shell."
+  - "Bundled engines are optional during desktop packaging; external binaries can be supplied via BB_GROK_CLI_PATH or PATH."

@@ -1,4 +1,10 @@
 import type { PendingInteraction } from "@bb/domain";
+import {
+  isApprovalPendingInteractionPayload,
+  isComputerUsePendingInteractionPayload,
+  isPluginExtensionInteractionRequestPayload,
+  isUserQuestionPendingInteractionPayload,
+} from "@bb/domain";
 import { describe, expect, it } from "vitest";
 import { buildChildThreadBlockerSummary } from "../../src/internal/interactive-requests.js";
 
@@ -14,30 +20,47 @@ function interaction(
     createdAt: 1,
     resolvedAt: null,
   };
-  switch (payload.kind) {
-    case "plugin":
-      if (origin === undefined || origin.kind !== "plugin") {
-        throw new Error("a plugin payload takes a plugin origin");
-      }
-      return { ...base, turnId: null, origin, payload, resolution: null };
-    case "approval":
-    case "user_question":
-    default: {
-      const provider = {
-        ...base,
-        turnId: "turn_1",
+  if (payload.kind === "plugin") {
+    if (origin === undefined || origin.kind !== "plugin") {
+      throw new Error("a plugin payload takes a plugin origin");
+    }
+    return { ...base, turnId: null, origin, payload, resolution: null };
+  }
+  if (isComputerUsePendingInteractionPayload(payload)) {
+    return {
+      ...base,
+      turnId: "turn_1",
+      origin: {
+        kind: "computer_use",
+        actionId: payload.subject.actionId,
+        runId: payload.subject.runId,
+      },
+      payload,
+      resolution: null,
+    };
+  }
+  if (
+    isApprovalPendingInteractionPayload(payload) ||
+    isUserQuestionPendingInteractionPayload(payload) ||
+    isPluginExtensionInteractionRequestPayload(payload)
+  ) {
+    return {
+      ...base,
+      turnId: "turn_1",
+      providerId: "acp-cursor",
+      providerThreadId: "pt_1",
+      providerRequestId: "req_1",
+      origin: {
+        kind: "provider",
         providerId: "acp-cursor",
         providerThreadId: "pt_1",
         providerRequestId: "req_1",
-        resolution: null,
-      };
-      return payload.kind === "approval"
-        ? { ...provider, payload }
-        : payload.kind === "user_question"
-          ? { ...provider, payload }
-          : { ...provider, payload };
-    }
+      },
+      resolution: null,
+      payload,
+    } as PendingInteraction;
   }
+  throw new Error("unsupported pending interaction payload");
 }
 
 describe("child-thread blocker summary", () => {

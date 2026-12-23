@@ -1,4 +1,10 @@
 import {
+  providerMcpListResultSchema,
+  providerMcpLoginResultSchema,
+  providerMcpOperationResultSchema,
+  providerMcpReloadResultSchema,
+} from "@bb/provider-bridge-protocol";
+import {
   availableModelSchema,
   discoveredWorkspacePropertiesSchema,
   dynamicToolSchema,
@@ -26,6 +32,11 @@ import {
   BRANCH_LIST_QUERY_MAX_LENGTH,
   FILE_LIST_LIMIT_MAX,
   FILE_LIST_QUERY_MAX_LENGTH,
+  computerUseActionProposalSchema,
+  computerUseCapabilityStateSchema,
+  computerUseFailureCodeSchema,
+  computerUseSupportedActionSchema,
+  threadTimelineGoalStatusSchema,
 } from "@bb/domain";
 import { z } from "zod";
 import {
@@ -50,6 +61,21 @@ export {
   HOST_ARTIFACT_MAX_BYTES,
   HOST_DAEMON_PROTOCOL_VERSION,
 } from "./protocol.js";
+
+export const hostDaemonThreadGoalStatusSchema = threadTimelineGoalStatusSchema;
+export const hostDaemonThreadGoalSchema = z
+  .object({
+    threadId: z.string().min(1),
+    objective: z.string().min(1).max(4_000),
+    status: hostDaemonThreadGoalStatusSchema,
+    tokenBudget: z.number().nullable(),
+    tokensUsed: z.number(),
+    timeUsedSeconds: z.number(),
+    createdAt: z.number(),
+    updatedAt: z.number(),
+  })
+  .strict();
+export type HostDaemonThreadGoal = z.infer<typeof hostDaemonThreadGoalSchema>;
 export {
   workspaceResolutionFailureCodeSchema,
   workspaceResolutionFailureSchema,
@@ -343,7 +369,9 @@ const turnSubmitCommandSchema = hostDaemonThreadTargetSchema
     target: turnSubmitTargetSchema,
   })
   .strict()
-  .superRefine(refineGroupedInputMatchesFlatInput);
+  .superRefine((value, ctx) => {
+    refineGroupedInputMatchesFlatInput(value, ctx);
+  });
 
 const threadStopIntentSchema = z.enum(["interrupt", "release"]);
 
@@ -359,6 +387,27 @@ export const threadStopCommandSchema = hostDaemonThreadTargetSchema
 const threadGoalClearCommandSchema = hostDaemonThreadTargetSchema
   .extend({
     type: z.literal("thread.goal.clear"),
+    options: runtimeThreadExecutionOptionsSchema,
+    bridgeLaunch: hostDaemonBridgeLaunchSchema,
+    resumeContext: turnResumeContextSchema,
+  })
+  .strict();
+
+const threadGoalSetCommandSchema = hostDaemonThreadTargetSchema
+  .extend({
+    type: z.literal("thread.goal.set"),
+    objective: z.string().trim().min(1).max(4_000),
+    status: hostDaemonThreadGoalStatusSchema,
+    options: runtimeThreadExecutionOptionsSchema,
+    bridgeLaunch: hostDaemonBridgeLaunchSchema,
+    resumeContext: turnResumeContextSchema,
+  })
+  .strict();
+
+const threadGoalStatusSetCommandSchema = hostDaemonThreadTargetSchema
+  .extend({
+    type: z.literal("thread.goal.status.set"),
+    status: hostDaemonThreadGoalStatusSchema,
     options: runtimeThreadExecutionOptionsSchema,
     bridgeLaunch: hostDaemonBridgeLaunchSchema,
     resumeContext: turnResumeContextSchema,
@@ -388,6 +437,30 @@ const threadArchiveCommandSchema = hostDaemonThreadWorkspaceTargetSchema
   })
   .strict();
 
+/**
+ * The server dispatches this only after the Thread has been tombstoned. The
+ * maintenance runtime deliberately does not need a workspace, because an
+ * Environment may be removed before a deferred cleanup retry reaches the
+ * Host. `providerThreadId` is the exact App Server permanent-delete target.
+ * `providerSessionId` is retained only as nullable Backend/Cache Session
+ * provenance: it can be shared by surviving branches and is never deleted by
+ * this command. Both can be null when no provider execution was established,
+ * in which case Host-private storage must still be removed.
+ *
+ * `bridgeLaunch` is omitted only when the Server no longer has a provider
+ * plugin to resolve; the Host then removes private storage and skips the
+ * Engine delete.
+ */
+const threadDeleteCleanupCommandSchema = hostDaemonThreadTargetSchema
+  .extend({
+    type: z.literal("thread.delete_cleanup"),
+    providerId: z.string().min(1),
+    providerSessionId: z.string().min(1).nullable(),
+    providerThreadId: z.string().min(1).nullable(),
+    bridgeLaunch: hostDaemonBridgeLaunchSchema.optional(),
+  })
+  .strict();
+
 const threadUnarchiveCommandSchema = hostDaemonThreadTargetSchema
   .extend({
     type: z.literal("thread.unarchive"),
@@ -405,6 +478,32 @@ const interactiveResolveCommandSchema = hostDaemonThreadTargetSchema
     providerThreadId: z.string().min(1),
     providerRequestId: z.string().min(1),
     resolution: pendingInteractionResolutionSchema,
+  })
+  .strict();
+
+const computerUseActionExecuteCommandSchema = hostDaemonThreadTargetSchema
+  .extend({
+    type: z.literal("computer_use.action.execute"),
+    runId: z.string().min(1),
+    actionId: z.string().min(1),
+    providerThreadId: z.string().min(1),
+    providerTurnId: z.string().min(1),
+    providerToolCallId: z.string().min(1),
+    proposal: computerUseActionProposalSchema,
+  })
+  .strict();
+
+const computerUseCapabilityReadCommandSchema = z
+  .object({
+    type: z.literal("computer_use.capability.read"),
+  })
+  .strict();
+
+const computerUseActionCancelCommandSchema = z
+  .object({
+    type: z.literal("computer_use.action.cancel"),
+    threadId: z.string().min(1),
+    actionId: z.string().min(1),
   })
   .strict();
 
@@ -519,14 +618,51 @@ const hostRemovePathCommandSchema = z
   })
   .strict();
 
-const hostBrowseDirectoryCommandSchema = z.object({
-  type: z.literal("host.browse_directory"),
-  path: z.string().min(1).optional(),
-});
+const hostBrowseDirectoryCommandSchema = z
+  .object({
+    type: z.literal("host.browse_directory"),
+    // Absolute directory to list. Omitted means the host's home directory,
+    // which the daemon resolves — a remote caller has no way to know the
+    // host's home.
+    path: z.string().min(1).optional(),
+    // When present, the requested directory and every returned entry must
+    // remain beneath this absolute root after symlink resolution. The
+    // unrestricted remote-path picker omits it; workspace browsers set it.
+    rootPath: z.string().min(1).optional(),
+  })
+  .strict()
+  .refine((command) => command.rootPath === undefined || command.path, {
+    message: "path is required when rootPath is set",
+  });
 
 const hostPathsExistCommandSchema = pathsExistRequestSchema
   .extend({
     type: z.literal("host.paths_exist"),
+  })
+  .strict();
+
+const workspacePathPreflightResultSchema = z
+  .object({
+    inputPath: z.string().min(1),
+    resolvedPath: z.string().min(1).nullable(),
+    error: z.string().min(1).nullable(),
+  })
+  .strict()
+  .refine(
+    (result) => (result.resolvedPath === null) !== (result.error === null),
+    { message: "exactly one of resolvedPath or error is required" },
+  );
+
+const hostPreflightWorkspacePathsCommandSchema = z
+  .object({
+    type: z.literal("host.preflight_workspace_paths"),
+    paths: z.array(z.string().min(1)).min(1).max(100),
+  })
+  .strict();
+
+const workspacePathPreflightResponseSchema = z
+  .object({
+    results: z.array(workspacePathPreflightResultSchema).min(1).max(100),
   })
   .strict();
 
@@ -611,11 +747,12 @@ const directoryEntrySchema = z.object({
 });
 export type DirectoryEntry = z.infer<typeof directoryEntrySchema>;
 
-const directoryListingSchema = z.object({
+export const directoryListingSchema = z.object({
   directory: z.string(),
   parent: z.string().nullable(),
   entries: z.array(directoryEntrySchema),
 });
+export type DirectoryListing = z.infer<typeof directoryListingSchema>;
 
 const hostCommandSourceSchema = z.enum(["skill", "command"]);
 export type HostCommandSource = z.infer<typeof hostCommandSourceSchema>;
@@ -985,6 +1122,20 @@ const workspaceCommitCommandSchema = hostDaemonWorkspaceTargetSchema
   })
   .strict();
 
+const workspacePushCommandSchema = hostDaemonWorkspaceTargetSchema
+  .extend({
+    type: z.literal("workspace.push"),
+  })
+  .strict();
+
+const workspaceSquashMergeCommandSchema = hostDaemonWorkspaceTargetSchema
+  .extend({
+    type: z.literal("workspace.squash_merge"),
+    targetBranch: gitBranchNameSchema,
+    commitMessage: z.string().min(1),
+  })
+  .strict();
+
 const fileReadResultSchema = z.object({
   path: z.string(),
   content: z.string(),
@@ -1204,7 +1355,62 @@ const threadStopResultSchema = z
     providerCheckpointId: z.string().min(1).nullable(),
   })
   .strict();
+const threadDeleteCleanupResultSchema = z
+  .object({ disposition: z.enum(["deleted", "retained"]) })
+  .strict();
 const emptyCommandResultSchema = z.object({});
+
+export const computerUseCapabilityReadResultSchema = z
+  .object({
+    state: computerUseCapabilityStateSchema,
+    supportedActions: z.array(computerUseSupportedActionSchema),
+    reasonCode: computerUseFailureCodeSchema.nullable(),
+    checkedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+export type ComputerUseCapabilityReadResult = z.infer<
+  typeof computerUseCapabilityReadResultSchema
+>;
+
+export const computerUseActionCancelResultSchema = z
+  .object({ cancelled: z.boolean() })
+  .strict();
+export type ComputerUseActionCancelResult = z.infer<
+  typeof computerUseActionCancelResultSchema
+>;
+
+export const computerUseActionExecuteResultSchema = z.discriminatedUnion(
+  "outcome",
+  [
+    z
+      .object({
+        outcome: z.literal("verified"),
+        verifiedAt: z.number().int().nonnegative(),
+        verificationSummary: z.string().min(1).max(500),
+      })
+      .strict(),
+    z
+      .object({
+        outcome: z.literal("not-executed"),
+        checkedAt: z.number().int().nonnegative(),
+        failureCode: computerUseFailureCodeSchema,
+        failureMessage: z.string().min(1).max(500),
+      })
+      .strict(),
+    z
+      .object({
+        outcome: z.literal("unknown-effect"),
+        failedAt: z.number().int().nonnegative(),
+        failureCode: z.literal("unknown-effect"),
+        failureMessage: z.string().min(1).max(500),
+      })
+      .strict(),
+  ],
+);
+export type ComputerUseActionExecuteResult = z.infer<
+  typeof computerUseActionExecuteResultSchema
+>;
+
 const projectPathResultSchema = z.object({ path: z.string().min(1) }).strict();
 const projectInspectResultSchema = projectPathResultSchema
   .extend({ gitRemoteUrl: z.string().min(1).nullable() })
@@ -1226,6 +1432,70 @@ const workspaceCommitResultSchema = z.object({
   commitSha: z.string().min(1),
   commitSubject: z.string().min(1),
 });
+const workspacePushResultSchema = z
+  .object({
+    repository: z.string().regex(/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/u),
+    branch: gitBranchNameSchema,
+    commitSha: z.string().regex(/^[a-f0-9]{40}$/u),
+  })
+  .strict();
+const githubActionsRunStatusSchema = z.enum([
+  "queued",
+  "in_progress",
+  "completed",
+]);
+const githubActionsRunConclusionSchema = z.enum([
+  "action_required",
+  "cancelled",
+  "failure",
+  "neutral",
+  "skipped",
+  "stale",
+  "startup_failure",
+  "success",
+  "timed_out",
+]);
+const githubActionsRunsCommandSchema = z
+  .object({
+    type: z.literal("github.actions_runs"),
+    repository: z.string().regex(/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/u),
+    branch: gitBranchNameSchema,
+    commitSha: z.string().regex(/^[a-f0-9]{40}$/u),
+  })
+  .strict();
+const githubActionsRunDetailsCommandSchema = z
+  .object({
+    type: z.literal("github.actions_run_details"),
+    repository: z.string().regex(/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/u),
+    runId: z.string().regex(/^[1-9][0-9]*$/u),
+  })
+  .strict();
+const githubActionsRunsResultSchema = z
+  .object({
+    runs: z.array(
+      z
+        .object({
+          runId: z.string().regex(/^[1-9][0-9]*$/u),
+          attempt: z.number().int().positive(),
+          status: githubActionsRunStatusSchema,
+          conclusion: githubActionsRunConclusionSchema.nullable(),
+          runUrl: z.string().url(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+const githubActionsRunDetailsResultSchema = z
+  .object({
+    source: z.literal("github-actions"),
+    trust: z.literal("untrusted"),
+    content: z.string().max(64 * 1024),
+  })
+  .strict();
+const workspaceSquashMergeResultSchema = workspaceCommitResultSchema.extend({
+  merged: z.boolean(),
+});
+
 const workspacePullRequestActionResultSchema = z.object({}).strict();
 
 export { providerUsageWindowSchema };
@@ -1241,6 +1511,41 @@ export const providerUsageResponseSchema = z.record(
   providerUsageSchema,
 );
 export type ProviderUsageResponse = z.infer<typeof providerUsageResponseSchema>;
+
+const providerMcpCommandFields = {
+  providerId: z.string().min(1),
+  bridgeLaunch: hostDaemonBridgeLaunchSchema,
+  threadId: z.string().min(1).optional(),
+  environmentId: z.string().min(1).optional(),
+};
+const providerMcpListCommandSchema = z
+  .object({
+    ...providerMcpCommandFields,
+    type: z.literal("provider.mcp.list"),
+    cursor: z.string().min(1).optional(),
+    limit: z.number().int().min(1).max(200).optional(),
+  })
+  .strict();
+const providerMcpLoginCommandSchema = z
+  .object({
+    ...providerMcpCommandFields,
+    type: z.literal("provider.mcp.oauth.login"),
+    name: z.string().min(1),
+  })
+  .strict();
+const providerMcpCancelCommandSchema = z
+  .object({
+    ...providerMcpCommandFields,
+    type: z.literal("provider.mcp.oauth.cancel"),
+    operationId: z.string().min(1),
+  })
+  .strict();
+const providerMcpReloadCommandSchema = z
+  .object({
+    ...providerMcpCommandFields,
+    type: z.literal("provider.mcp.reload"),
+  })
+  .strict();
 
 const providerUsageCommandSchema = z
   .object({
@@ -1356,6 +1661,34 @@ export const hostDaemonCommandRegistry = {
     flushEventsBeforeResult: true,
     envLane: "read",
   }),
+  "thread.goal.set": defineHostDaemonCommandDescriptor({
+    type: "thread.goal.set",
+    schema: threadGoalSetCommandSchema,
+    resultSchema: z
+      .object({
+        goal: hostDaemonThreadGoalSchema,
+        confirmed: z.boolean(),
+      })
+      .strict(),
+    transport: "settled",
+    retryable: false,
+    flushEventsBeforeResult: true,
+    envLane: "read",
+  }),
+  "thread.goal.status.set": defineHostDaemonCommandDescriptor({
+    type: "thread.goal.status.set",
+    schema: threadGoalStatusSetCommandSchema,
+    resultSchema: z
+      .object({
+        goal: hostDaemonThreadGoalSchema,
+        confirmed: z.boolean(),
+      })
+      .strict(),
+    transport: "settled",
+    retryable: false,
+    flushEventsBeforeResult: true,
+    envLane: "read",
+  }),
   "thread.plan.cancel": defineHostDaemonCommandDescriptor({
     type: "thread.plan.cancel",
     schema: threadPlanCancelCommandSchema,
@@ -1383,6 +1716,15 @@ export const hostDaemonCommandRegistry = {
     flushEventsBeforeResult: false,
     envLane: "write",
   }),
+  "thread.delete_cleanup": defineHostDaemonCommandDescriptor({
+    type: "thread.delete_cleanup",
+    schema: threadDeleteCleanupCommandSchema,
+    resultSchema: threadDeleteCleanupResultSchema,
+    transport: "settled",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: "write",
+  }),
   "thread.unarchive": defineHostDaemonCommandDescriptor({
     type: "thread.unarchive",
     schema: threadUnarchiveCommandSchema,
@@ -1396,6 +1738,15 @@ export const hostDaemonCommandRegistry = {
     type: "interactive.resolve",
     schema: interactiveResolveCommandSchema,
     resultSchema: emptyCommandResultSchema,
+    transport: "settled",
+    retryable: false,
+    flushEventsBeforeResult: true,
+    envLane: null,
+  }),
+  "computer_use.action.execute": defineHostDaemonCommandDescriptor({
+    type: "computer_use.action.execute",
+    schema: computerUseActionExecuteCommandSchema,
+    resultSchema: computerUseActionExecuteResultSchema,
     transport: "settled",
     retryable: false,
     flushEventsBeforeResult: true,
@@ -1446,6 +1797,25 @@ export const hostDaemonCommandRegistry = {
     flushEventsBeforeResult: false,
     envLane: "write",
   }),
+  "workspace.push": defineHostDaemonCommandDescriptor({
+    type: "workspace.push",
+    schema: workspacePushCommandSchema,
+    resultSchema: workspacePushResultSchema,
+    transport: "settled",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: "write",
+  }),
+  "workspace.squash_merge": defineHostDaemonCommandDescriptor({
+    type: "workspace.squash_merge",
+    schema: workspaceSquashMergeCommandSchema,
+    resultSchema: workspaceSquashMergeResultSchema,
+    transport: "settled",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: "write",
+  }),
+
   "workspace.pull_request_action": defineHostDaemonCommandDescriptor({
     type: "workspace.pull_request_action",
     schema: workspacePullRequestActionCommandSchema,
@@ -1513,6 +1883,15 @@ export const hostDaemonCommandRegistry = {
     type: "host.paths_exist",
     schema: hostPathsExistCommandSchema,
     resultSchema: pathsExistResponseSchema,
+    transport: "onlineRpc",
+    retryable: true,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "host.preflight_workspace_paths": defineHostDaemonCommandDescriptor({
+    type: "host.preflight_workspace_paths",
+    schema: hostPreflightWorkspacePathsCommandSchema,
+    resultSchema: workspacePathPreflightResponseSchema,
     transport: "onlineRpc",
     retryable: true,
     flushEventsBeforeResult: false,
@@ -1725,6 +2104,42 @@ export const hostDaemonCommandRegistry = {
     flushEventsBeforeResult: false,
     envLane: null,
   }),
+  "provider.mcp.list": defineHostDaemonCommandDescriptor({
+    type: "provider.mcp.list",
+    schema: providerMcpListCommandSchema,
+    resultSchema: providerMcpListResultSchema,
+    transport: "onlineRpc",
+    retryable: true,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "provider.mcp.oauth.login": defineHostDaemonCommandDescriptor({
+    type: "provider.mcp.oauth.login",
+    schema: providerMcpLoginCommandSchema,
+    resultSchema: providerMcpLoginResultSchema,
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "provider.mcp.oauth.cancel": defineHostDaemonCommandDescriptor({
+    type: "provider.mcp.oauth.cancel",
+    schema: providerMcpCancelCommandSchema,
+    resultSchema: providerMcpOperationResultSchema,
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "provider.mcp.reload": defineHostDaemonCommandDescriptor({
+    type: "provider.mcp.reload",
+    schema: providerMcpReloadCommandSchema,
+    resultSchema: providerMcpReloadResultSchema,
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
   "provider.usage": defineHostDaemonCommandDescriptor({
     type: "provider.usage",
     schema: providerUsageCommandSchema,
@@ -1779,6 +2194,42 @@ export const hostDaemonCommandRegistry = {
     flushEventsBeforeResult: false,
     envLane: null,
   }),
+  "github.actions_runs": defineHostDaemonCommandDescriptor({
+    type: "github.actions_runs",
+    schema: githubActionsRunsCommandSchema,
+    resultSchema: githubActionsRunsResultSchema,
+    transport: "onlineRpc",
+    retryable: true,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "github.actions_run_details": defineHostDaemonCommandDescriptor({
+    type: "github.actions_run_details",
+    schema: githubActionsRunDetailsCommandSchema,
+    resultSchema: githubActionsRunDetailsResultSchema,
+    transport: "onlineRpc",
+    retryable: true,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "computer_use.capability.read": defineHostDaemonCommandDescriptor({
+    type: "computer_use.capability.read",
+    schema: computerUseCapabilityReadCommandSchema,
+    resultSchema: computerUseCapabilityReadResultSchema,
+    transport: "onlineRpc",
+    retryable: true,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "computer_use.action.cancel": defineHostDaemonCommandDescriptor({
+    type: "computer_use.action.cancel",
+    schema: computerUseActionCancelCommandSchema,
+    resultSchema: computerUseActionCancelResultSchema,
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
 };
 
 type HostDaemonCommandRegistry = typeof hostDaemonCommandRegistry;
@@ -1803,7 +2254,9 @@ type HostDaemonRetryableOnlineRpcCommandSchema =
 type HostDaemonResultSchemaMapForTransport<
   Transport extends HostDaemonCommandTransport,
 > = {
-  [Descriptor in HostDaemonCommandDescriptorForTransport<Transport> as Descriptor["type"]]: Descriptor["resultSchema"];
+  [
+    Descriptor in HostDaemonCommandDescriptorForTransport<Transport> as Descriptor["type"]
+  ]: Descriptor["resultSchema"];
 };
 
 type HostDaemonCommandResultSchemaMap =

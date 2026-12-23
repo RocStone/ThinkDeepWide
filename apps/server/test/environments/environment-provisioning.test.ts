@@ -95,7 +95,9 @@ describe("environment reprovisioning", () => {
       );
       const managedCommand =
         requireManagedWorktreeEnvironmentProvisionLiveCommand(queued);
-      expect(managedCommand.command.branchName).toBe(`bb/${thread.id}`);
+      expect(managedCommand.command.branchName).toBe(
+        `thinkdeepwide/${thread.id}`,
+      );
       expect(managedCommand.command.type).toBe("environment.provision");
     });
   });

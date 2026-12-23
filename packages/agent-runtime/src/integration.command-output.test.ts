@@ -74,8 +74,7 @@ for (const providerId of providers) {
         expect(outputs).toContain("SECOND");
         expect(outputs).toContain("THIRD");
       } finally {
-        await ctx.runtime.shutdown();
-        cleanup(ctx);
+        await cleanup(ctx);
       }
     }, 95_000);
   });

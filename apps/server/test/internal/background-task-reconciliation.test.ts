@@ -1,5 +1,23 @@
-import { closeSession, getThread, listEvents } from "@bb/db";
-import { HOST_DAEMON_PROTOCOL_VERSION } from "@bb/host-daemon-contract";
+import {
+  archiveThread,
+  closeSession,
+  createComputerUseAction,
+  createComputerUseRun,
+  getComputerUseAction,
+  getComputerUseRun,
+  getThread,
+  listEvents,
+  markThreadDeleted,
+  updateComputerUseActionState,
+  updateComputerUseRunState,
+} from "@bb/db";
+import {
+  groupHostDaemonEvents,
+  hostDaemonSessionOpenResponseSchema,
+  HOST_DAEMON_PROTOCOL_VERSION,
+  type HostDaemonEventEnvelope,
+} from "@bb/host-daemon-contract";
+import { threadTimelineResponseSchema } from "@bb/server-contract";
 import { threadScope, turnScope } from "@bb/domain";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { settleDanglingBackgroundTasks } from "../../src/services/threads/background-task-reconciliation.js";
@@ -8,7 +26,12 @@ import {
   DAEMON_ACTIVE_WORK_DISCONNECT_GRACE_MS,
   DAEMON_DISCONNECT_GRACE_MS,
 } from "../../src/constants.js";
-import { internalAuthHeaders } from "../helpers/commands.js";
+import {
+  internalAuthHeaders,
+  reportQueuedCommandSuccess,
+  waitForQueuedCommand,
+} from "../helpers/commands.js";
+import { readJson } from "../helpers/json.js";
 import {
   seedEnvironment,
   seedHost,
@@ -20,6 +43,7 @@ import {
 } from "../helpers/seed.js";
 import { createMockHubSocket } from "../helpers/mock-hub-socket.js";
 import { withTestHarness, type TestAppHarness } from "../helpers/test-app.js";
+import { requestThreadStopForCurrentState } from "../../src/services/threads/thread-lifecycle.js";
 
 function backgroundTaskItemData(args: {
   itemId: string;
@@ -106,6 +130,123 @@ function seedActiveTurnThread(harness: TestAppHarness) {
     turnId: "turn-live-1",
   });
   return fixture;
+}
+
+function seedExecutingComputerUseAction(
+  harness: TestAppHarness,
+  suffix: string,
+) {
+  const fixture = seedThreadFixture(harness, {});
+  const providerTurnId = `turn-computer-use-${suffix}`;
+  seedTurnStarted(harness.deps, {
+    environmentId: fixture.environment.id,
+    providerThreadId: `provider-thread-computer-use-${suffix}`,
+    threadId: fixture.thread.id,
+    turnId: providerTurnId,
+  });
+  const run = createComputerUseRun(harness.deps.db, {
+    hostId: fixture.host.id,
+    target: { appId: "com.apple.Safari", appDisplayName: "Safari" },
+    threadId: fixture.thread.id,
+  });
+  const action = createComputerUseAction(harness.deps.db, {
+    approvalInteractionId: null,
+    hostId: fixture.host.id,
+    proposal: {
+      direction: "down",
+      elementIndex: "7",
+      expectedElementText: "scroll area",
+      kind: "scroll",
+      pages: 0.25,
+      target: { appId: "com.apple.Safari", appDisplayName: "Safari" },
+    },
+    providerToolCallId: `call-computer-use-${suffix}`,
+    providerTurnId,
+    runId: run.id,
+    threadId: fixture.thread.id,
+  });
+  updateComputerUseActionState(harness.deps.db, {
+    allowedCurrentStatuses: ["awaiting-confirmation"],
+    completedAt: null,
+    failureCode: null,
+    failureMessage: null,
+    id: action.id,
+    startedAt: 100,
+    status: "executing",
+    verificationSummary: null,
+  });
+  updateComputerUseRunState(harness.deps.db, {
+    allowedCurrentStatuses: ["planning"],
+    completedAt: null,
+    currentActionId: action.id,
+    failureCode: null,
+    failureMessage: null,
+    id: run.id,
+    status: "executing",
+  });
+  return { ...fixture, action, run };
+}
+
+async function reopenDaemonSession(
+  harness: TestAppHarness,
+  args: {
+    dataDir: string;
+    hostId: string;
+    hostName: string;
+    hostType: "persistent";
+    instanceId: string;
+  },
+) {
+  const response = await harness.app.request("/internal/session/open", {
+    method: "POST",
+    headers: internalAuthHeaders(harness, {
+      hostId: args.hostId,
+      hostType: args.hostType,
+    }),
+    body: JSON.stringify({
+      hostId: args.hostId,
+      instanceId: args.instanceId,
+      hostName: args.hostName,
+      hostType: args.hostType,
+      hasMachineCredential: false,
+      platform: "linux",
+      dataDir: args.dataDir,
+      localApiPort: null,
+      protocolVersion: HOST_DAEMON_PROTOCOL_VERSION,
+      activeThreads: [],
+    }),
+  });
+
+  expect(response.status).toBe(201);
+  return hostDaemonSessionOpenResponseSchema.parse(await readJson(response));
+}
+
+async function postDaemonEvents(
+  harness: TestAppHarness,
+  args: {
+    events: readonly HostDaemonEventEnvelope["event"][];
+    hostId: string;
+    hostType: "persistent";
+    sessionId: string;
+    threadId: string;
+  },
+) {
+  return harness.app.request("/internal/session/events", {
+    method: "POST",
+    headers: internalAuthHeaders(harness, {
+      hostId: args.hostId,
+      hostType: args.hostType,
+    }),
+    body: JSON.stringify({
+      sessionId: args.sessionId,
+      eventGroups: groupHostDaemonEvents(
+        args.events.map((event) => ({
+          threadId: args.threadId,
+          event,
+        })),
+      ),
+    }),
+  });
 }
 
 function listSettledBackgroundTaskItems(
@@ -360,6 +501,55 @@ describe("background-task lifecycle reconciliation triggers", () => {
     });
   });
 
+  it("marks only the replaced Host's executing Computer Use action unknown", async () => {
+    await withTestHarness(async (harness) => {
+      const replaced = seedExecutingComputerUseAction(harness, "replaced");
+      const unaffected = seedExecutingComputerUseAction(harness, "unaffected");
+
+      const response = await harness.app.request("/internal/session/open", {
+        method: "POST",
+        headers: internalAuthHeaders(harness, {
+          hostId: replaced.host.id,
+          hostType: replaced.host.type,
+        }),
+        body: JSON.stringify({
+          hostId: replaced.host.id,
+          instanceId: replaced.session.instanceId,
+          hostName: replaced.host.name,
+          hostType: replaced.host.type,
+          hasMachineCredential: false,
+          platform: "darwin",
+          dataDir: "/tmp/host-daemon-computer-use-replaced",
+          localApiPort: null,
+          protocolVersion: HOST_DAEMON_PROTOCOL_VERSION,
+          activeThreads: [],
+        }),
+      });
+
+      expect(response.status).toBe(201);
+      expect(
+        getComputerUseAction(harness.db, replaced.action.id),
+      ).toMatchObject({
+        failureCode: "host-disconnected",
+        status: "failed",
+      });
+      expect(getComputerUseRun(harness.db, replaced.run.id)).toMatchObject({
+        failureCode: "host-disconnected",
+        status: "failed",
+      });
+      expect(
+        getComputerUseAction(harness.db, unaffected.action.id),
+      ).toMatchObject({
+        failureCode: null,
+        status: "executing",
+      });
+      expect(getComputerUseRun(harness.db, unaffected.run.id)).toMatchObject({
+        failureCode: null,
+        status: "executing",
+      });
+    });
+  });
+
   it("does not tell a live daemon to shut down when that same instance reconnects", async () => {
     await withTestHarness(async (harness) => {
       const { host, session, thread } = seedOpenBackgroundTaskThread(harness);
@@ -492,6 +682,48 @@ describe("active thread disconnect reconciliation triggers", () => {
     });
   });
 
+  it("does not accept a late completion after a manual stop", async () => {
+    await withTestHarness(async (harness) => {
+      const { host, session, environment, thread } =
+        seedActiveTurnThread(harness);
+
+      requestThreadStopForCurrentState(harness.deps, thread, environment);
+      const stopCommand = await waitForQueuedCommand(
+        harness,
+        ({ command }) =>
+          command.type === "thread.stop" && command.threadId === thread.id,
+      );
+      await reportQueuedCommandSuccess(harness, stopCommand, {
+        providerCheckpointId: null,
+      });
+      expect(getThread(harness.deps.db, thread.id)?.status).toBe("idle");
+
+      const lateCompletionResponse = await postDaemonEvents(harness, {
+        events: [
+          {
+            type: "turn/completed",
+            threadId: thread.id,
+            providerThreadId: "provider-turn-live-1",
+            scope: turnScope("turn-live-1"),
+            status: "completed",
+          },
+        ],
+        hostId: host.id,
+        hostType: host.type,
+        sessionId: session.id,
+        threadId: thread.id,
+      });
+
+      expect(lateCompletionResponse.status).toBe(200);
+      expect(getThread(harness.deps.db, thread.id)?.status).toBe("idle");
+      expect(
+        listEvents(harness.deps.db, { threadId: thread.id })
+          .filter((row) => row.type === "system/thread/interrupted")
+          .map((row) => JSON.parse(row.data)),
+      ).toEqual([{ reason: "manual-stop" }]);
+    });
+  });
+
   it("records a confirmed daemon restart when a different daemon instance registers", async () => {
     await withTestHarness(async (harness) => {
       const { host, session, thread } = seedActiveTurnThread(harness);
@@ -519,6 +751,9 @@ describe("active thread disconnect reconciliation triggers", () => {
       });
 
       expect(response.status).toBe(201);
+      const reconnect = hostDaemonSessionOpenResponseSchema.parse(
+        await readJson(response),
+      );
       expect(getThread(harness.deps.db, thread.id)?.status).toBe("error");
       const rows = listEvents(harness.deps.db, { threadId: thread.id }).filter(
         (row) => row.type !== "turn/started",
@@ -539,6 +774,24 @@ describe("active thread disconnect reconciliation triggers", () => {
       expect(JSON.parse(rows[2]!.data)).toEqual({
         reason: "host-daemon-restarted",
       });
+
+      const lateCompletionResponse = await postDaemonEvents(harness, {
+        events: [
+          {
+            type: "turn/completed",
+            threadId: thread.id,
+            providerThreadId: "provider-thread-1",
+            scope: turnScope("turn-live-1"),
+            status: "completed",
+          },
+        ],
+        hostId: host.id,
+        hostType: host.type,
+        sessionId: reconnect.sessionId,
+        threadId: thread.id,
+      });
+      expect(lateCompletionResponse.status).toBe(200);
+      expect(getThread(harness.deps.db, thread.id)?.status).toBe("error");
     });
   });
 
@@ -591,4 +844,344 @@ describe("active thread disconnect reconciliation triggers", () => {
       ]);
     });
   });
+
+  it("restores idle when the same daemon later flushes the real successful completion", async () => {
+    await withTestHarness(async (harness) => {
+      const { host, session, thread } = seedActiveTurnThread(harness);
+
+      vi.useFakeTimers();
+      handleDaemonSocketClosed(harness.deps, { sessionId: session.id });
+      await vi.advanceTimersByTimeAsync(
+        DAEMON_ACTIVE_WORK_DISCONNECT_GRACE_MS + 1,
+      );
+      expect(getThread(harness.deps.db, thread.id)?.status).toBe("error");
+      const notifyThread = vi.spyOn(harness.deps.hub, "notifyThread");
+      notifyThread.mockClear();
+
+      const reconnectResponse = await harness.app.request(
+        "/internal/session/open",
+        {
+          method: "POST",
+          headers: internalAuthHeaders(harness, {
+            hostId: host.id,
+            hostType: host.type,
+          }),
+          body: JSON.stringify({
+            hostId: host.id,
+            instanceId: "instance-1",
+            hostName: host.name,
+            hostType: host.type,
+            hasMachineCredential: false,
+            platform: "linux",
+            dataDir: "/tmp/host-daemon-active-late-completion",
+            protocolVersion: HOST_DAEMON_PROTOCOL_VERSION,
+            activeThreads: [],
+          }),
+        },
+      );
+      expect(reconnectResponse.status).toBe(201);
+      const reconnect = hostDaemonSessionOpenResponseSchema.parse(
+        await readJson(reconnectResponse),
+      );
+
+      const eventsResponse = await harness.app.request(
+        "/internal/session/events",
+        {
+          method: "POST",
+          headers: internalAuthHeaders(harness, {
+            hostId: host.id,
+            hostType: host.type,
+          }),
+          body: JSON.stringify({
+            sessionId: reconnect.sessionId,
+            eventGroups: groupHostDaemonEvents([
+              {
+                threadId: thread.id,
+                event: {
+                  type: "item/completed",
+                  threadId: thread.id,
+                  providerThreadId: "provider-thread-1",
+                  scope: turnScope("turn-live-1"),
+                  item: {
+                    type: "agentMessage",
+                    id: "assistant-after-reconnect",
+                    text: "Remote work completed after reconnect.",
+                  },
+                },
+              },
+              {
+                threadId: thread.id,
+                event: {
+                  type: "turn/completed",
+                  threadId: thread.id,
+                  providerThreadId: "provider-thread-1",
+                  scope: turnScope("turn-live-1"),
+                  status: "completed",
+                },
+              },
+            ]),
+          }),
+        },
+      );
+
+      expect(eventsResponse.status).toBe(200);
+      expect(getThread(harness.deps.db, thread.id)?.status).toBe("idle");
+      expect(
+        listEvents(harness.deps.db, { threadId: thread.id })
+          .filter((row) => row.type === "turn/completed")
+          .map((row) => (JSON.parse(row.data) as { status: string }).status),
+      ).toEqual(["interrupted", "completed"]);
+
+      const timelineResponse = await harness.app.request(
+        `/api/v1/threads/${thread.id}/timeline?includeNestedRows=true&segmentLimit=20`,
+      );
+      expect(timelineResponse.status).toBe(200);
+      const timeline = threadTimelineResponseSchema.parse(
+        await readJson(timelineResponse),
+      );
+      expect(
+        timeline.rows.some(
+          (row) =>
+            row.kind === "conversation" &&
+            row.text === "Remote work completed after reconnect.",
+        ),
+      ).toBe(true);
+      expect(
+        timeline.rows.some(
+          (row) =>
+            row.kind === "system" &&
+            (row.systemKind === "error" ||
+              (row.systemKind === "operation" &&
+                row.operationKind === "thread-interrupted")),
+        ),
+      ).toBe(false);
+
+      const statusChangedNotifications = () =>
+        notifyThread.mock.calls.filter(([, changes]) =>
+          changes.includes("status-changed"),
+        ).length;
+      expect(statusChangedNotifications()).toBe(1);
+
+      const duplicateCompletionResponse = await postDaemonEvents(harness, {
+        events: [
+          {
+            type: "turn/completed",
+            threadId: thread.id,
+            providerThreadId: "provider-thread-1",
+            scope: turnScope("turn-live-1"),
+            status: "completed",
+          },
+        ],
+        hostId: host.id,
+        hostType: host.type,
+        sessionId: reconnect.sessionId,
+        threadId: thread.id,
+      });
+      expect(duplicateCompletionResponse.status).toBe(200);
+      expect(getThread(harness.deps.db, thread.id)?.status).toBe("idle");
+      expect(statusChangedNotifications()).toBe(1);
+    });
+  });
+
+  it("does not let an older late completion erase a newer turn failure", async () => {
+    await withTestHarness(async (harness) => {
+      const { host, session, thread } = seedActiveTurnThread(harness);
+
+      vi.useFakeTimers();
+      handleDaemonSocketClosed(harness.deps, { sessionId: session.id });
+      await vi.advanceTimersByTimeAsync(
+        DAEMON_ACTIVE_WORK_DISCONNECT_GRACE_MS + 1,
+      );
+      expect(getThread(harness.deps.db, thread.id)?.status).toBe("error");
+
+      const reconnectResponse = await harness.app.request(
+        "/internal/session/open",
+        {
+          method: "POST",
+          headers: internalAuthHeaders(harness, {
+            hostId: host.id,
+            hostType: host.type,
+          }),
+          body: JSON.stringify({
+            hostId: host.id,
+            instanceId: "instance-1",
+            hostName: host.name,
+            hostType: host.type,
+            hasMachineCredential: false,
+            platform: "linux",
+            dataDir: "/tmp/host-daemon-newer-turn-failure",
+            protocolVersion: HOST_DAEMON_PROTOCOL_VERSION,
+            activeThreads: [],
+          }),
+        },
+      );
+      expect(reconnectResponse.status).toBe(201);
+      const reconnect = hostDaemonSessionOpenResponseSchema.parse(
+        await readJson(reconnectResponse),
+      );
+
+      const eventsResponse = await harness.app.request(
+        "/internal/session/events",
+        {
+          method: "POST",
+          headers: internalAuthHeaders(harness, {
+            hostId: host.id,
+            hostType: host.type,
+          }),
+          body: JSON.stringify({
+            sessionId: reconnect.sessionId,
+            eventGroups: groupHostDaemonEvents([
+              {
+                threadId: thread.id,
+                event: {
+                  type: "turn/started",
+                  threadId: thread.id,
+                  providerThreadId: "provider-thread-newer",
+                  scope: turnScope("turn-newer"),
+                },
+              },
+              {
+                threadId: thread.id,
+                event: {
+                  type: "turn/completed",
+                  threadId: thread.id,
+                  providerThreadId: "provider-thread-newer",
+                  scope: turnScope("turn-newer"),
+                  status: "failed",
+                },
+              },
+              {
+                threadId: thread.id,
+                event: {
+                  type: "turn/completed",
+                  threadId: thread.id,
+                  providerThreadId: "provider-thread-1",
+                  scope: turnScope("turn-live-1"),
+                  status: "completed",
+                },
+              },
+            ]),
+          }),
+        },
+      );
+
+      expect(eventsResponse.status).toBe(200);
+      expect(getThread(harness.deps.db, thread.id)?.status).toBe("error");
+    });
+  });
+
+  it("does not recover after a later failure in the same root turn", async () => {
+    await withTestHarness(async (harness) => {
+      const { host, session, thread } = seedActiveTurnThread(harness);
+
+      vi.useFakeTimers();
+      handleDaemonSocketClosed(harness.deps, { sessionId: session.id });
+      await vi.advanceTimersByTimeAsync(
+        DAEMON_ACTIVE_WORK_DISCONNECT_GRACE_MS + 1,
+      );
+      expect(getThread(harness.deps.db, thread.id)?.status).toBe("error");
+
+      const reconnect = await reopenDaemonSession(harness, {
+        dataDir: "/tmp/host-daemon-same-turn-later-failure",
+        hostId: host.id,
+        hostName: host.name,
+        hostType: host.type,
+        instanceId: session.instanceId,
+      });
+      const eventsResponse = await postDaemonEvents(harness, {
+        events: [
+          {
+            type: "turn/completed",
+            threadId: thread.id,
+            providerThreadId: "provider-thread-1",
+            scope: turnScope("turn-live-1"),
+            status: "failed",
+          },
+          {
+            type: "turn/completed",
+            threadId: thread.id,
+            providerThreadId: "provider-thread-1",
+            scope: turnScope("turn-live-1"),
+            status: "completed",
+          },
+        ],
+        hostId: host.id,
+        hostType: host.type,
+        sessionId: reconnect.sessionId,
+        threadId: thread.id,
+      });
+
+      expect(eventsResponse.status).toBe(200);
+      expect(getThread(harness.deps.db, thread.id)?.status).toBe("error");
+      expect(
+        listEvents(harness.deps.db, { threadId: thread.id })
+          .filter((row) => row.type === "turn/completed")
+          .map((row) => (JSON.parse(row.data) as { status: string }).status),
+      ).toEqual(["interrupted", "failed", "completed"]);
+    });
+  });
+
+  it.each(["archived", "deleted"] as const)(
+    "does not recover a %s thread from a late completion",
+    async (supersession) => {
+      await withTestHarness(async (harness) => {
+        const { host, session, thread } = seedActiveTurnThread(harness);
+
+        vi.useFakeTimers();
+        handleDaemonSocketClosed(harness.deps, { sessionId: session.id });
+        await vi.advanceTimersByTimeAsync(
+          DAEMON_ACTIVE_WORK_DISCONNECT_GRACE_MS + 1,
+        );
+        expect(getThread(harness.deps.db, thread.id)?.status).toBe("error");
+
+        const reconnect = await reopenDaemonSession(harness, {
+          dataDir: `/tmp/host-daemon-${supersession}-late-completion`,
+          hostId: host.id,
+          hostName: host.name,
+          hostType: host.type,
+          instanceId: session.instanceId,
+        });
+
+        if (supersession === "archived") {
+          archiveThread(harness.deps.db, harness.deps.hub, thread.id);
+        } else {
+          markThreadDeleted(harness.deps.db, harness.deps.hub, {
+            threadId: thread.id,
+          });
+        }
+
+        const supersededThread = getThread(harness.deps.db, thread.id);
+        expect(supersededThread).toMatchObject({
+          status: "error",
+          ...(supersession === "archived"
+            ? { archivedAt: expect.any(Number) }
+            : { deletedAt: expect.any(Number) }),
+        });
+
+        const lateCompletionResponse = await postDaemonEvents(harness, {
+          events: [
+            {
+              type: "turn/completed",
+              threadId: thread.id,
+              providerThreadId: "provider-thread-1",
+              scope: turnScope("turn-live-1"),
+              status: "completed",
+            },
+          ],
+          hostId: host.id,
+          hostType: host.type,
+          sessionId: reconnect.sessionId,
+          threadId: thread.id,
+        });
+
+        expect(lateCompletionResponse.status).toBe(200);
+        expect(getThread(harness.deps.db, thread.id)).toMatchObject({
+          status: "error",
+          ...(supersession === "archived"
+            ? { archivedAt: expect.any(Number) }
+            : { deletedAt: expect.any(Number) }),
+        });
+      });
+    },
+  );
 });

@@ -87,13 +87,7 @@ export function usePanelResizeSnap({
       const grid = divider.closest<HTMLElement>(
         "[data-split-resize-grid-root]",
       );
-      const transitionDuration = grid?.style.getPropertyValue(
-        "--panel-collapse-duration",
-      );
-      const transitionPriority = grid?.style.getPropertyPriority(
-        "--panel-collapse-duration",
-      );
-      grid?.style.setProperty("--panel-collapse-duration", "0ms");
+      grid?.setAttribute("data-panel-resizing", "");
       const pointerId = event.pointerId;
       const pointer = axis === "x" ? event.clientX : event.clientY;
       snapSession.resolve({ end, pointer, start });
@@ -131,18 +125,12 @@ export function usePanelResizeSnap({
         );
         ownerWindow.removeEventListener("mouseup", finishOnMouseUp, true);
         ownerWindow.removeEventListener("blur", finishOnBlur);
-        snapSession.clear();
-        if (grid !== null) {
-          if (transitionDuration === "" || transitionDuration === undefined) {
-            grid.style.removeProperty("--panel-collapse-duration");
-          } else {
-            grid.style.setProperty(
-              "--panel-collapse-duration",
-              transitionDuration,
-              transitionPriority,
-            );
-          }
+        divider.removeEventListener("lostpointercapture", finishForPointer);
+        if (divider.hasPointerCapture?.(pointerId)) {
+          divider.releasePointerCapture(pointerId);
         }
+        snapSession.clear();
+        grid?.removeAttribute("data-panel-resizing");
         if (
           activeDragRef.current?.finish === commitDrag ||
           activeDragRef.current?.cancel === cancelDrag
@@ -173,6 +161,11 @@ export function usePanelResizeSnap({
       ownerWindow.addEventListener("pointercancel", finishForPointer, true);
       ownerWindow.addEventListener("mouseup", finishOnMouseUp, true);
       ownerWindow.addEventListener("blur", finishOnBlur);
+      divider.addEventListener("lostpointercapture", finishForPointer);
+      // Keep drag events on the divider as the surrounding content moves.
+      // Otherwise pointerleave also reaches the panel library's resize path,
+      // despite our window-level pointermove handler owning the live preview.
+      divider.setPointerCapture?.(pointerId);
     },
     [axis, boundaryIndex, childCount, finish, onResize],
   );

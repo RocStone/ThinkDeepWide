@@ -117,11 +117,45 @@ interface PluginServerBuildResult {
   metaPath: string;
 }
 
+interface PluginServerReleaseBuildResult {
+  jsPath: string;
+  mapPath: null;
+  metaPath: string;
+}
+
+type PluginBuildProfile = "development" | "release";
+type PluginBuildOptions = { profile: PluginBuildProfile };
+
+export function buildPluginServer(
+  rootDir: string,
+  bbVersion: string,
+  toolchain: PluginBuildToolchain,
+): Promise<PluginServerBuildResult>;
+export function buildPluginServer(
+  rootDir: string,
+  bbVersion: string,
+  toolchain: PluginBuildToolchain,
+  options: { profile: "development" },
+): Promise<PluginServerBuildResult>;
+export function buildPluginServer(
+  rootDir: string,
+  bbVersion: string,
+  toolchain: PluginBuildToolchain,
+  options: { profile: "release" },
+): Promise<PluginServerReleaseBuildResult>;
+export function buildPluginServer(
+  rootDir: string,
+  bbVersion: string,
+  toolchain: PluginBuildToolchain,
+  options: PluginBuildOptions,
+): Promise<PluginServerBuildResult | PluginServerReleaseBuildResult>;
 export async function buildPluginServer(
   rootDir: string,
   bbVersion: string,
   toolchain: PluginBuildToolchain,
-): Promise<PluginServerBuildResult> {
+  options: PluginBuildOptions = { profile: "development" },
+): Promise<PluginServerBuildResult | PluginServerReleaseBuildResult> {
+  const isRelease = options.profile === "release";
   const { serverEntry, packageName, pluginVersion } =
     await readPluginServerConfig(rootDir);
   const distDir = join(rootDir, "dist");
@@ -145,7 +179,9 @@ export async function buildPluginServer(
       format: "esm",
       platform: "node",
       target: "node22",
-      sourcemap: true,
+      ...(isRelease
+        ? { legalComments: "eof", minify: true, sourcemap: false }
+        : { sourcemap: true }),
       banner: { js: NODE_ESM_REQUIRE_BANNER },
       external: PLUGIN_SERVER_EXTERNALS.filter(
         (specifier) => !PLUGIN_SDK_ROOT_FILTER.test(specifier),
@@ -201,10 +237,16 @@ export async function buildPluginServer(
     );
 
     await rename(stagedJsPath, jsPath);
-    await rename(join(stageDir, "server.js.map"), mapPath);
+    if (isRelease) {
+      await rm(mapPath, { force: true });
+    } else {
+      await rename(join(stageDir, "server.js.map"), mapPath);
+    }
     await rename(stagedMetaPath, metaPath);
   } finally {
     await rm(stageDir, { recursive: true, force: true });
   }
-  return { jsPath, mapPath, metaPath };
+  return isRelease
+    ? { jsPath, mapPath: null, metaPath }
+    : { jsPath, mapPath, metaPath };
 }

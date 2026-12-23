@@ -47,6 +47,11 @@ export const CORE_COMMAND_GROUPS: readonly CommandGroup[] = [
     (m) => (program, deps) => m.registerProviderCommands(program, deps.getUrl),
   ),
   group(
+    "mcp",
+    () => import("./commands/mcp.js"),
+    (m) => (program, deps) => m.registerMcpCommands(program, deps.getUrl),
+  ),
+  group(
     "manager",
     () => import("./commands/manager.js"),
     (m) => (program) => m.registerManagerCommands(program),
@@ -55,6 +60,12 @@ export const CORE_COMMAND_GROUPS: readonly CommandGroup[] = [
     "machine",
     () => import("./commands/machine.js"),
     (m) => (program, deps) => m.registerMachineCommands(program, deps.getUrl),
+  ),
+  group(
+    "ssh-connection",
+    () => import("./commands/ssh-connection.js"),
+    (m) => (program, deps) =>
+      m.registerSshConnectionCommands(program, deps.getUrl),
   ),
   group(
     "updates",

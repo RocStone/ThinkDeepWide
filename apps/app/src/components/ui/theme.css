@@ -586,9 +586,12 @@
     var(--canvas) 60%
   );
   --sidebar-ring: var(--primary);
-  --font-sans: "Inter Variable", Inter, sans-serif;
+  --font-sans:
+    bb-cjk, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    sans-serif;
   --font-serif: Georgia, serif;
   --font-mono:
+    bb-cjk, "JetBrains Mono", "JetBrainsMono Nerd Font Mono", "PingFang SC",
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
     "Courier New", monospace;
   --radius: 0.5rem;
@@ -821,9 +824,12 @@
     var(--canvas) 67%
   );
   --sidebar-ring: var(--primary);
-  --font-sans: "Inter Variable", Inter, sans-serif;
+  --font-sans:
+    bb-cjk, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    sans-serif;
   --font-serif: Georgia, serif;
   --font-mono:
+    bb-cjk, "JetBrains Mono", "JetBrainsMono Nerd Font Mono", "PingFang SC",
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
     "Courier New", monospace;
   --radius: 0.5rem;
@@ -907,6 +913,13 @@
     font-family: var(--font-sans);
   }
 
+  [data-settings-item][data-settings-highlight="true"] {
+    scroll-margin-top: 1.5rem;
+    border-radius: calc(var(--radius) * 0.8);
+    background: var(--sidebar-search-match);
+    box-shadow: 0 0 0 1px var(--sidebar-search-match-border);
+  }
+
   button,
   a,
   [role="button"],
@@ -936,6 +949,17 @@
   syntax: "<length>";
   inherits: false;
   initial-value: 256px;
+}
+
+/*
+ * Markdown table geometry is specific to each table's scroll wrapper. This
+ * property must not inherit into a message subtree when a pane resizes.
+ * Without an initial value, the var() fallbacks in markdown-preview.tsx keep
+ * applying until the shared ResizeObserver measures the wrapper.
+ */
+@property --md-table-breakout-max {
+  syntax: "*";
+  inherits: false;
 }
 
 body.sidebar-resizing [data-sidebar="gap"],
@@ -1115,6 +1139,15 @@ body.sidebar-resizing [data-sidebar="panel"] {
 }
 
 /*
+ * A resize snap previews flex values directly on one panel pair. Scope the
+ * transition override to the marked grid and the few panel-collapse consumers
+ * beneath it, rather than rewriting an inherited duration token on the grid.
+ */
+[data-panel-resizing] .bb-panel-collapse-transition {
+  transition-duration: 0ms;
+}
+
+/*
  * Bottom-anchored scroll bodies (see bottom-anchored-scroll-body.tsx). The
  * class goes on the content wrapper alone: scroll anchoring skips an excluded
  * element's whole subtree, so no descendant rule is needed. A `*` descendant
@@ -1129,4 +1162,48 @@ body.sidebar-resizing [data-sidebar="panel"] {
   height: 1px;
   flex-shrink: 0;
   overflow-anchor: auto;
+}
+
+:root {
+  --bb-message-font-size: 1rem;
+}
+
+[data-message-column] {
+  --text-sm: var(--bb-message-font-size);
+  font-size: var(--bb-message-font-size);
+  line-height: 1.7;
+}
+
+[data-markdown-preview] {
+  line-height: 1.7;
+}
+
+[data-message-column] mark[data-response-annotation],
+[data-message-column] .katex[data-response-annotation] {
+  background-color: color-mix(
+    in oklab,
+    var(--timeline-accent) 22%,
+    transparent
+  );
+  border-radius: 0.15em;
+  box-decoration-break: clone;
+  color: inherit;
+  padding: 0;
+}
+
+[data-message-column] button[data-response-annotation-badge] {
+  background-color: var(--timeline-accent);
+  border: 0;
+  border-radius: 999px;
+  color: var(--canvas);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 0.625rem;
+  font-weight: 600;
+  line-height: 1;
+  margin-inline-start: 0.2em;
+  min-inline-size: 0.9em;
+  padding: 0.12em 0.28em;
+  user-select: none;
+  vertical-align: super;
 }

@@ -71,6 +71,39 @@ function mustCreateThreadSection(
 }
 
 describe("threads", () => {
+  it("persists and uniquely filters plugin operation correlation ids", () => {
+    const { db, project } = setup();
+    const first = createThread(db, noopNotifier, {
+      projectId: project.id,
+      providerId: "codex",
+      originPluginId: "chat-tree",
+      originPluginOperationId: "fork-op-1",
+    });
+    expect(first.originPluginOperationId).toBe("fork-op-1");
+    expect(
+      listThreads(db, {
+        originPluginId: "chat-tree",
+        originPluginOperationId: "fork-op-1",
+      }).map((thread) => thread.id),
+    ).toEqual([first.id]);
+    expect(() =>
+      createThread(db, noopNotifier, {
+        projectId: project.id,
+        providerId: "codex",
+        originPluginId: "chat-tree",
+        originPluginOperationId: "fork-op-1",
+      }),
+    ).toThrow(/UNIQUE constraint failed/);
+    expect(() =>
+      createThread(db, noopNotifier, {
+        projectId: project.id,
+        providerId: "codex",
+        originPluginId: "another-plugin",
+        originPluginOperationId: "fork-op-1",
+      }),
+    ).not.toThrow();
+  });
+
   it("summarizes favicon attention for active sidebar threads", () => {
     vi.useFakeTimers();
     try {

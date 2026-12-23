@@ -45,12 +45,12 @@ Treat the CLI matrix as a product-surface check, not a wishlist of possible
 commands.
 
 - Thread recovery is validated with the existing lifecycle commands:
-  `bb thread stop`, `bb thread tell`, `bb thread spawn`, archive/unarchive, and
+  `tdw thread stop`, `tdw thread tell`, `tdw thread spawn`, archive/unarchive, and
   the recovery checks below. When the provider-retry plugin is enabled,
-  `bb provider-retry retry <thread-id>` is the manual path for a failed,
+  `tdw provider-retry retry <thread-id>` is the manual path for a failed,
   accepted provider rate-limit turn; inspect the thread before using it. For
-  other failed or interrupted threads, send a fresh turn with `bb thread tell`,
-  or create a replacement with `bb thread spawn` when a new thread is the right
+  other failed or interrupted threads, send a fresh turn with `tdw thread tell`,
+  or create a replacement with `tdw thread spawn` when a new thread is the right
   recovery path.
 
 ## Prerequisites
@@ -111,16 +111,16 @@ Basic health checks:
 ```bash
 curl -fsS "$BB_SERVER_URL/api/v1/system/config" | jq
 curl -fsS "$BB_SERVER_URL/api/v1/hosts" | jq
-bb status
-bb provider list
+tdw status
+tdw provider list
 ```
 
 Resolve current provider models before spawning real-provider threads:
 
 ```bash
-CODEX_MODEL=$(bb provider models codex --json | jq -er '([.[] | select(.isDefault)][0].model // .[0].model)')
-CLAUDE_MODEL=$(bb provider models claude-code --json | jq -er '([.[] | select(.model == "claude-haiku-4-5")][0].model // [.[] | select(.isDefault)][0].model // .[0].model)')
-PI_MODELS_JSON=$(bb provider models pi --json)
+CODEX_MODEL=$(tdw provider models codex --json | jq -er '([.[] | select(.isDefault)][0].model // .[0].model)')
+CLAUDE_MODEL=$(tdw provider models claude-code --json | jq -er '([.[] | select(.model == "claude-haiku-4-5")][0].model // [.[] | select(.isDefault)][0].model // .[0].model)')
+PI_MODELS_JSON=$(tdw provider models pi --json)
 # Keep Pi preference order in sync with packages/test-helpers/src/provider-models.ts.
 PI_MODEL=$(printf '%s\n' "$PI_MODELS_JSON" | jq -er '
   [.[] | select(.model == "openai-codex/gpt-5.5")][0].model
@@ -260,7 +260,7 @@ pnpm qa:standalone:cleanup
 Spawn an unmanaged Codex thread and wait for it to finish:
 
 ```bash
-SMOKE_THREAD_ID=$(bb thread spawn \
+SMOKE_THREAD_ID=$(tdw thread spawn \
   --project "$BB_PROJECT_ID" \
   --provider codex \
   --model "$CODEX_MODEL" \
@@ -268,18 +268,18 @@ SMOKE_THREAD_ID=$(bb thread spawn \
   --prompt "Say hello from the smoke pass" \
   --json | jq -r '.id')
 
-bb thread wait "$SMOKE_THREAD_ID" --status idle --timeout 120
-bb thread show "$SMOKE_THREAD_ID"
-bb thread output "$SMOKE_THREAD_ID"
-bb thread log "$SMOKE_THREAD_ID" --format json | jq '.[-10:]'
+tdw thread wait "$SMOKE_THREAD_ID" --status idle --timeout 120
+tdw thread show "$SMOKE_THREAD_ID"
+tdw thread output "$SMOKE_THREAD_ID"
+tdw thread log "$SMOKE_THREAD_ID" --format json | jq '.[-10:]'
 ```
 
 Send a follow-up after idle:
 
 ```bash
-bb thread tell "$SMOKE_THREAD_ID" "Now say goodbye from the smoke pass"
-bb thread wait "$SMOKE_THREAD_ID" --status idle --timeout 120
-bb thread output "$SMOKE_THREAD_ID"
+tdw thread tell "$SMOKE_THREAD_ID" "Now say goodbye from the smoke pass"
+tdw thread wait "$SMOKE_THREAD_ID" --status idle --timeout 120
+tdw thread output "$SMOKE_THREAD_ID"
 ```
 
 Create a parent thread and child thread, then verify the first bootstrap reaches
@@ -288,7 +288,7 @@ malformed host-RPC message invariants require automated boundary tests.
 
 ```bash
 THREAD_PROTOCOL_STARTED_AT=$(date -u +"%Y-%m-%dT%H:%M")
-PROTOCOL_PARENT_ID=$(bb thread spawn \
+PROTOCOL_PARENT_ID=$(tdw thread spawn \
   --project "$BB_PROJECT_ID" \
   --provider codex \
   --model "$CODEX_MODEL" \
@@ -297,9 +297,9 @@ PROTOCOL_PARENT_ID=$(bb thread spawn \
   --prompt "Say hello from the parent protocol smoke check." \
   --json | jq -r '.id')
 
-bb thread wait "$PROTOCOL_PARENT_ID" --status idle --timeout 240
+tdw thread wait "$PROTOCOL_PARENT_ID" --status idle --timeout 240
 
-PROTOCOL_CHILD_ID=$(bb thread spawn \
+PROTOCOL_CHILD_ID=$(tdw thread spawn \
   --project "$BB_PROJECT_ID" \
   --parent-thread "$PROTOCOL_PARENT_ID" \
   --provider codex \
@@ -309,15 +309,15 @@ PROTOCOL_CHILD_ID=$(bb thread spawn \
   --prompt "Say hello from the child protocol smoke check." \
   --json | jq -r '.id')
 
-bb thread wait "$PROTOCOL_CHILD_ID" --status idle --timeout 240
-bb thread show "$PROTOCOL_PARENT_ID" --json | jq '.thread | {id, parentThreadId, providerId, status}'
-bb thread show "$PROTOCOL_CHILD_ID" --json | jq '.thread | {id, parentThreadId, providerId, status}'
-bb thread output "$PROTOCOL_CHILD_ID"
-if bb manager list; then
-  echo "expected bb manager list to fail"
+tdw thread wait "$PROTOCOL_CHILD_ID" --status idle --timeout 240
+tdw thread show "$PROTOCOL_PARENT_ID" --json | jq '.thread | {id, parentThreadId, providerId, status}'
+tdw thread show "$PROTOCOL_CHILD_ID" --json | jq '.thread | {id, parentThreadId, providerId, status}'
+tdw thread output "$PROTOCOL_CHILD_ID"
+if tdw manager list; then
+  echo "expected tdw manager list to fail"
   exit 1
 fi
-bb manager list 2>&1 | rg "Managers were replaced by parent threads|bb thread"
+tdw manager list 2>&1 | rg "Managers were replaced by parent threads|tdw thread"
 printf 'thread protocol smoke started at UTC minute: %s\n' "$THREAD_PROTOCOL_STARTED_AT"
 rg -n "invalid-message|1008|host_unavailable|command_result_type_mismatch|Ignoring host RPC response" \
   "$SERVER_LOG_DIR" "$DAEMON_LOG_DIR" || true
@@ -327,14 +327,14 @@ Expected result:
 
 - the parent and child threads reach `idle`
 - the child thread reports the parent thread ID
-- `bb manager list` exits non-zero with a parent-thread replacement message
+- `tdw manager list` exits non-zero with a parent-thread replacement message
 - server and daemon logs have no matching protocol disconnect or host-RPC
   mismatch entries at or after `$THREAD_PROTOCOL_STARTED_AT`
 
 Create a managed worktree thread and inspect workspace status:
 
 ```bash
-WORKTREE_THREAD_ID=$(bb thread spawn \
+WORKTREE_THREAD_ID=$(tdw thread spawn \
   --project "$BB_PROJECT_ID" \
   --provider codex \
   --model "$CODEX_MODEL" \
@@ -343,15 +343,15 @@ WORKTREE_THREAD_ID=$(bb thread spawn \
   --prompt "Create a file named smoke.txt and briefly confirm it" \
   --json | jq -r '.id')
 
-bb thread wait "$WORKTREE_THREAD_ID" --status idle --timeout 120
+tdw thread wait "$WORKTREE_THREAD_ID" --status idle --timeout 120
 WORKTREE_ENV_ID=$(curl -fsS "$BB_SERVER_URL/api/v1/threads/$WORKTREE_THREAD_ID" | jq -r '.environmentId')
 
-bb thread show "$WORKTREE_THREAD_ID"
-bb thread output "$WORKTREE_THREAD_ID"
-bb thread show "$WORKTREE_THREAD_ID" --work-status
-bb thread show "$WORKTREE_THREAD_ID" --git-diff --diff-target uncommitted
-bb thread show "$WORKTREE_THREAD_ID" --git-diff --diff-target branch_committed
-bb thread show "$WORKTREE_THREAD_ID" --git-diff --diff-target all
+tdw thread show "$WORKTREE_THREAD_ID"
+tdw thread output "$WORKTREE_THREAD_ID"
+tdw thread show "$WORKTREE_THREAD_ID" --work-status
+tdw thread show "$WORKTREE_THREAD_ID" --git-diff --diff-target uncommitted
+tdw thread show "$WORKTREE_THREAD_ID" --git-diff --diff-target branch_committed
+tdw thread show "$WORKTREE_THREAD_ID" --git-diff --diff-target all
 curl -fsS "$BB_SERVER_URL/api/v1/environments/$WORKTREE_ENV_ID" | jq
 curl -fsS "$BB_SERVER_URL/api/v1/environments/$WORKTREE_ENV_ID/status" | jq
 curl -fsS "$BB_SERVER_URL/api/v1/environments/$WORKTREE_ENV_ID/diff/branches" | jq
@@ -365,7 +365,7 @@ OpenAI API-key inference.
 WORKTREE_ENV_PATH=$(curl -fsS "$BB_SERVER_URL/api/v1/environments/$WORKTREE_ENV_ID" | jq -er '.path')
 printf 'helper inference commit smoke\n' > "$WORKTREE_ENV_PATH/helper-inference-smoke.txt"
 
-bb environment commit "$WORKTREE_ENV_ID" --json | jq -e '.action == "commit" and (.commitSha | type == "string")'
+tdw environment commit "$WORKTREE_ENV_ID" --json | jq -e '.action == "commit" and (.commitSha | type == "string")'
 ```
 
 Verify merge-base environment metadata:
@@ -373,37 +373,37 @@ Verify merge-base environment metadata:
 ```bash
 MERGE_BASE_BRANCH=$(curl -fsS "$BB_SERVER_URL/api/v1/environments/$WORKTREE_ENV_ID" | jq -er '.defaultBranch // "main"')
 
-bb environment update "$WORKTREE_ENV_ID" --merge-base-branch "$MERGE_BASE_BRANCH"
-bb environment show "$WORKTREE_ENV_ID" --json | jq -e --arg branch "$MERGE_BASE_BRANCH" '.mergeBaseBranch == $branch'
-bb thread show "$WORKTREE_THREAD_ID" --work-status --git-diff --diff-target all
+tdw environment update "$WORKTREE_ENV_ID" --merge-base-branch "$MERGE_BASE_BRANCH"
+tdw environment show "$WORKTREE_ENV_ID" --json | jq -e --arg branch "$MERGE_BASE_BRANCH" '.mergeBaseBranch == $branch'
+tdw thread show "$WORKTREE_THREAD_ID" --work-status --git-diff --diff-target all
 
-bb environment update "$WORKTREE_ENV_ID" --clear-merge-base-branch
-bb environment show "$WORKTREE_ENV_ID" --json | jq -e '.mergeBaseBranch == null'
+tdw environment update "$WORKTREE_ENV_ID" --clear-merge-base-branch
+tdw environment show "$WORKTREE_ENV_ID" --json | jq -e '.mergeBaseBranch == null'
 ```
 
 Archive and unarchive the smoke thread:
 
 ```bash
-bb thread archive "$SMOKE_THREAD_ID"
+tdw thread archive "$SMOKE_THREAD_ID"
 curl -fsS "$BB_SERVER_URL/api/v1/threads/$SMOKE_THREAD_ID" | jq
 
-if bb thread tell "$SMOKE_THREAD_ID" "This should fail while archived"; then
+if tdw thread tell "$SMOKE_THREAD_ID" "This should fail while archived"; then
   echo "expected archived thread tell to fail"
   false
 else
   echo "archived thread tell was blocked"
 fi
 
-bb thread unarchive "$SMOKE_THREAD_ID"
-bb thread tell "$SMOKE_THREAD_ID" "Say something after unarchive"
-bb thread wait "$SMOKE_THREAD_ID" --status idle --timeout 120
-bb thread output "$SMOKE_THREAD_ID"
+tdw thread unarchive "$SMOKE_THREAD_ID"
+tdw thread tell "$SMOKE_THREAD_ID" "Say something after unarchive"
+tdw thread wait "$SMOKE_THREAD_ID" --status idle --timeout 120
+tdw thread output "$SMOKE_THREAD_ID"
 ```
 
 Verify archive cleanup for a dirty managed worktree:
 
 ```bash
-DIRTY_ARCHIVE_THREAD_ID=$(bb thread spawn \
+DIRTY_ARCHIVE_THREAD_ID=$(tdw thread spawn \
   --project "$BB_PROJECT_ID" \
   --provider codex \
   --model "$CODEX_MODEL" \
@@ -412,13 +412,13 @@ DIRTY_ARCHIVE_THREAD_ID=$(bb thread spawn \
   --prompt "Say exactly: dirty archive setup" \
   --json | jq -r '.id')
 
-bb thread wait "$DIRTY_ARCHIVE_THREAD_ID" --status idle --timeout 120
+tdw thread wait "$DIRTY_ARCHIVE_THREAD_ID" --status idle --timeout 120
 DIRTY_ARCHIVE_ENV_ID=$(curl -fsS "$BB_SERVER_URL/api/v1/threads/$DIRTY_ARCHIVE_THREAD_ID" | jq -r '.environmentId')
 DIRTY_ARCHIVE_ENV_PATH=$(curl -fsS "$BB_SERVER_URL/api/v1/environments/$DIRTY_ARCHIVE_ENV_ID" | jq -er '.path')
 printf 'dirty archive safety\n' > "$DIRTY_ARCHIVE_ENV_PATH/dirty-archive.txt"
-bb thread show "$DIRTY_ARCHIVE_THREAD_ID" --work-status
+tdw thread show "$DIRTY_ARCHIVE_THREAD_ID" --work-status
 
-bb thread archive "$DIRTY_ARCHIVE_THREAD_ID"
+tdw thread archive "$DIRTY_ARCHIVE_THREAD_ID"
 
 curl -fsS "$BB_SERVER_URL/api/v1/threads/$DIRTY_ARCHIVE_THREAD_ID" | jq -e '.archivedAt != null'
 DIRTY_ARCHIVE_ENV_STATUS=$(curl -fsS "$BB_SERVER_URL/api/v1/environments/$DIRTY_ARCHIVE_ENV_ID" | jq -r '.status')
@@ -428,7 +428,7 @@ test -e "$DIRTY_ARCHIVE_ENV_PATH"
 # A last-live archived managed environment remains revivable during the five-minute
 # archive grace period. Permanently deleting the thread removes that revival path
 # and makes the environment immediately eligible for destruction.
-bb thread delete "$DIRTY_ARCHIVE_THREAD_ID" --yes
+tdw thread delete "$DIRTY_ARCHIVE_THREAD_ID" --yes
 
 for i in $(seq 1 60); do
   DIRTY_ARCHIVE_ENV_STATUS=$(curl -fsS "$BB_SERVER_URL/api/v1/environments/$DIRTY_ARCHIVE_ENV_ID" | jq -r '.status')
@@ -443,9 +443,9 @@ Expected result:
 
 - The unmanaged thread reaches `idle`, shows output, and accepts a follow-up.
 - The worktree thread reaches `idle`, the environment reports `isWorktree: true`, and workspace status/diff routes return data for uncommitted, branch-committed, and combined targets.
-- `bb environment commit` succeeds with helper-generated commit text without requiring `OPENAI_API_KEY`.
-- Environment merge-base metadata can be set, reflected by `bb environment show`, used by thread status/diff output, and cleared.
-- Archiving blocks `bb thread tell`; unarchiving restores normal operation.
+- `tdw environment commit` succeeds with helper-generated commit text without requiring `OPENAI_API_KEY`.
+- Environment merge-base metadata can be set, reflected by `tdw environment show`, used by thread status/diff output, and cleared.
+- Archiving blocks `tdw thread tell`; unarchiving restores normal operation.
 - Archiving the last live dirty managed worktree puts it in `retiring` and preserves it during the undo grace period; permanently deleting its archived thread then destroys the environment and removes the worktree even while uncommitted or unmerged work remains.
 
 ## Multi-Thread and Shared Environment
@@ -453,7 +453,7 @@ Expected result:
 Create thread A and capture its environment:
 
 ```bash
-THREAD_A_ID=$(bb thread spawn \
+THREAD_A_ID=$(tdw thread spawn \
   --project "$BB_PROJECT_ID" \
   --provider codex \
   --model "$CODEX_MODEL" \
@@ -461,15 +461,15 @@ THREAD_A_ID=$(bb thread spawn \
   --prompt "Say exactly: THREAD A HELLO" \
   --json | jq -r '.id')
 
-bb thread wait "$THREAD_A_ID" --status idle --timeout 120
+tdw thread wait "$THREAD_A_ID" --status idle --timeout 120
 THREAD_A_ENV_ID=$(curl -fsS "$BB_SERVER_URL/api/v1/threads/$THREAD_A_ID" | jq -r '.environmentId')
-bb thread output "$THREAD_A_ID"
+tdw thread output "$THREAD_A_ID"
 ```
 
 Create thread B in the same project source path and let the server reuse the ready direct-workspace environment implicitly:
 
 ```bash
-THREAD_B_ID=$(bb thread spawn \
+THREAD_B_ID=$(tdw thread spawn \
   --project "$BB_PROJECT_ID" \
   --provider codex \
   --model "$CODEX_MODEL" \
@@ -477,42 +477,42 @@ THREAD_B_ID=$(bb thread spawn \
   --prompt "Say exactly: THREAD B WORLD" \
   --json | jq -r '.id')
 
-bb thread wait "$THREAD_B_ID" --status idle --timeout 120
+tdw thread wait "$THREAD_B_ID" --status idle --timeout 120
 THREAD_B_ENV_ID=$(curl -fsS "$BB_SERVER_URL/api/v1/threads/$THREAD_B_ID" | jq -r '.environmentId')
 
 printf 'thread A env: %s\nthread B env: %s\n' "$THREAD_A_ENV_ID" "$THREAD_B_ENV_ID"
-bb thread output "$THREAD_B_ID"
+tdw thread output "$THREAD_B_ID"
 ```
 
 Alternate follow-ups across the two sibling threads:
 
 ```bash
-bb thread tell "$THREAD_A_ID" "Say exactly: FOLLOW UP A"
-bb thread wait "$THREAD_A_ID" --status idle --timeout 120
+tdw thread tell "$THREAD_A_ID" "Say exactly: FOLLOW UP A"
+tdw thread wait "$THREAD_A_ID" --status idle --timeout 120
 
-bb thread tell "$THREAD_B_ID" "Say exactly: FOLLOW UP B"
-bb thread wait "$THREAD_B_ID" --status idle --timeout 120
+tdw thread tell "$THREAD_B_ID" "Say exactly: FOLLOW UP B"
+tdw thread wait "$THREAD_B_ID" --status idle --timeout 120
 
-bb thread output "$THREAD_A_ID"
-bb thread output "$THREAD_B_ID"
-bb thread log "$THREAD_A_ID" --format json | jq '.[-8:]'
-bb thread log "$THREAD_B_ID" --format json | jq '.[-8:]'
+tdw thread output "$THREAD_A_ID"
+tdw thread output "$THREAD_B_ID"
+tdw thread log "$THREAD_A_ID" --format json | jq '.[-8:]'
+tdw thread log "$THREAD_B_ID" --format json | jq '.[-8:]'
 ```
 
 Archive thread A and verify thread B still works:
 
 ```bash
-bb thread archive "$THREAD_A_ID"
-bb thread tell "$THREAD_B_ID" "Say exactly: STILL WORKING"
-bb thread wait "$THREAD_B_ID" --status idle --timeout 120
-bb thread output "$THREAD_B_ID"
-bb thread unarchive "$THREAD_A_ID"
+tdw thread archive "$THREAD_A_ID"
+tdw thread tell "$THREAD_B_ID" "Say exactly: STILL WORKING"
+tdw thread wait "$THREAD_B_ID" --status idle --timeout 120
+tdw thread output "$THREAD_B_ID"
+tdw thread unarchive "$THREAD_A_ID"
 ```
 
 Run a mixed-provider pass in separate environments:
 
 ```bash
-CLAUDE_THREAD_ID=$(bb thread spawn \
+CLAUDE_THREAD_ID=$(tdw thread spawn \
   --project "$BB_PROJECT_ID" \
   --provider claude-code \
   --model "$CLAUDE_MODEL" \
@@ -521,7 +521,7 @@ CLAUDE_THREAD_ID=$(bb thread spawn \
   --prompt "Say exactly: CLAUDE THREAD" \
   --json | jq -r '.id')
 
-PI_THREAD_ID=$(bb thread spawn \
+PI_THREAD_ID=$(tdw thread spawn \
   --project "$BB_PROJECT_ID" \
   --provider pi \
   --model "$PI_MODEL" \
@@ -530,14 +530,14 @@ PI_THREAD_ID=$(bb thread spawn \
   --prompt "Say exactly: PI THREAD" \
   --json | jq -r '.id')
 
-bb thread wait "$CLAUDE_THREAD_ID" --status idle --timeout 120
-bb thread wait "$PI_THREAD_ID" --status idle --timeout 180
+tdw thread wait "$CLAUDE_THREAD_ID" --status idle --timeout 120
+tdw thread wait "$PI_THREAD_ID" --status idle --timeout 180
 CLAUDE_ENV_ID=$(curl -fsS "$BB_SERVER_URL/api/v1/threads/$CLAUDE_THREAD_ID" | jq -r '.environmentId')
 PI_ENV_ID=$(curl -fsS "$BB_SERVER_URL/api/v1/threads/$PI_THREAD_ID" | jq -r '.environmentId')
 
 printf 'claude env: %s\npi env: %s\n' "$CLAUDE_ENV_ID" "$PI_ENV_ID"
-bb thread output "$CLAUDE_THREAD_ID"
-bb thread output "$PI_THREAD_ID"
+tdw thread output "$CLAUDE_THREAD_ID"
+tdw thread output "$PI_THREAD_ID"
 ```
 
 Expected result:
@@ -560,9 +560,9 @@ eval "$RESTART_DAEMON_COMMAND"
 DAEMON_PID=$(cat "$DAEMON_RESTART_PID_PATH")
 
 curl -fsS "$BB_SERVER_URL/api/v1/hosts" | jq
-bb thread tell "$SMOKE_THREAD_ID" "Check recovery after daemon restart"
-bb thread wait "$SMOKE_THREAD_ID" --status idle --timeout 120
-bb thread output "$SMOKE_THREAD_ID"
+tdw thread tell "$SMOKE_THREAD_ID" "Check recovery after daemon restart"
+tdw thread wait "$SMOKE_THREAD_ID" --status idle --timeout 120
+tdw thread output "$SMOKE_THREAD_ID"
 ```
 
 Provisioning failure and next-message retry:
@@ -584,7 +584,7 @@ EOF
 git -C "$PROJECT_ROOT" add .bb-env-setup.sh
 git -C "$PROJECT_ROOT" commit -m "qa: fail one worktree setup"
 
-PROVISION_RETRY_THREAD_ID=$(bb thread spawn \
+PROVISION_RETRY_THREAD_ID=$(tdw thread spawn \
   --project "$BB_PROJECT_ID" \
   --provider codex \
   --model "$CODEX_MODEL" \
@@ -593,18 +593,18 @@ PROVISION_RETRY_THREAD_ID=$(bb thread spawn \
   --prompt "Say exactly: initial provisioning should fail" \
   --json | jq -r '.id')
 
-bb thread wait "$PROVISION_RETRY_THREAD_ID" --status error --timeout 120
+tdw thread wait "$PROVISION_RETRY_THREAD_ID" --status error --timeout 120
 PROVISION_RETRY_ENV_ID=$(curl -fsS "$BB_SERVER_URL/api/v1/threads/$PROVISION_RETRY_THREAD_ID" | jq -er '.environmentId')
 curl -fsS "$BB_SERVER_URL/api/v1/environments/$PROVISION_RETRY_ENV_ID" | jq -e '.status == "error"'
-bb thread log "$PROVISION_RETRY_THREAD_ID" --format json \
+tdw thread log "$PROVISION_RETRY_THREAD_ID" --format json \
   | jq -e 'any(.[]; .type == "system/error" and (.data.code // .code // null) == "thread_provisioning_failed")'
 
 # Retry only after the first provisioning RPC has completed as a real failure.
 # This next message starts a fresh provision; it does not recover an in-flight
 # RPC or rely on a persisted provisioning-attempt identifier.
-bb thread tell "$PROVISION_RETRY_THREAD_ID" "Say exactly: provisioning retry ok" --mode auto
-bb thread wait "$PROVISION_RETRY_THREAD_ID" --status idle --timeout 180
-bb thread output "$PROVISION_RETRY_THREAD_ID"
+tdw thread tell "$PROVISION_RETRY_THREAD_ID" "Say exactly: provisioning retry ok" --mode auto
+tdw thread wait "$PROVISION_RETRY_THREAD_ID" --status idle --timeout 180
+tdw thread output "$PROVISION_RETRY_THREAD_ID"
 curl -fsS "$BB_SERVER_URL/api/v1/environments/$PROVISION_RETRY_ENV_ID" | jq -e '.status == "ready"'
 
 PROVISION_RETRY_MARKER="$(git -C "$PROJECT_ROOT" rev-parse --path-format=absolute --git-common-dir)/bb-qa-provision-failed-once"
@@ -634,7 +634,7 @@ for _ in $(seq 1 60); do
 done
 test "$HOST_STATUS" != "connected"
 
-if bb thread tell "$SMOKE_THREAD_ID" "This should fail while the host is offline"; then
+if tdw thread tell "$SMOKE_THREAD_ID" "This should fail while the host is offline"; then
   echo "expected offline host send to fail"
   false
 else
@@ -643,9 +643,9 @@ fi
 
 eval "$RESTART_DAEMON_COMMAND"
 DAEMON_PID=$(cat "$DAEMON_RESTART_PID_PATH")
-bb thread tell "$SMOKE_THREAD_ID" "Say exactly: offline retry ok"
-bb thread wait "$SMOKE_THREAD_ID" --status idle --timeout 120
-bb thread output "$SMOKE_THREAD_ID"
+tdw thread tell "$SMOKE_THREAD_ID" "Say exactly: offline retry ok"
+tdw thread wait "$SMOKE_THREAD_ID" --status idle --timeout 120
+tdw thread output "$SMOKE_THREAD_ID"
 ```
 
 Expected result:
@@ -659,7 +659,7 @@ Expected result:
 Daemon hot-replace mid-RPC:
 
 ```bash
-HOT_REPLACE_THREAD_ID=$(bb thread spawn \
+HOT_REPLACE_THREAD_ID=$(tdw thread spawn \
   --project "$BB_PROJECT_ID" \
   --provider codex \
   --model "$CODEX_MODEL" \
@@ -667,15 +667,15 @@ HOT_REPLACE_THREAD_ID=$(bb thread spawn \
   --prompt "Write 80 detailed bullet points about the history of operating systems." \
   --json | jq -r '.id')
 
-bb thread wait "$HOT_REPLACE_THREAD_ID" --status active --timeout 30
+tdw thread wait "$HOT_REPLACE_THREAD_ID" --status active --timeout 30
 OLD_DAEMON_PID=$DAEMON_PID
 eval "$RESTART_DAEMON_COMMAND"
 DAEMON_PID=$(cat "$DAEMON_RESTART_PID_PATH")
 test "$DAEMON_PID" != "$OLD_DAEMON_PID"
 
 curl -fsS "$BB_SERVER_URL/api/v1/hosts" | jq
-bb thread show "$HOT_REPLACE_THREAD_ID"
-bb thread log "$HOT_REPLACE_THREAD_ID" --format json | jq '.[-12:]'
+tdw thread show "$HOT_REPLACE_THREAD_ID"
+tdw thread log "$HOT_REPLACE_THREAD_ID" --format json | jq '.[-12:]'
 ```
 
 Expected result:
@@ -690,11 +690,11 @@ Expected result:
 Kill the daemon during active work:
 
 ```bash
-bb thread tell "$SMOKE_THREAD_ID" "Write 80 detailed bullet points about the history of computing."
-bb thread wait "$SMOKE_THREAD_ID" --status active --timeout 30
+tdw thread tell "$SMOKE_THREAD_ID" "Write 80 detailed bullet points about the history of computing."
+tdw thread wait "$SMOKE_THREAD_ID" --status active --timeout 30
 
 kill -TERM "$DAEMON_PID"
-bb thread show "$SMOKE_THREAD_ID"
+tdw thread show "$SMOKE_THREAD_ID"
 
 eval "$RESTART_DAEMON_COMMAND"
 DAEMON_PID=$(cat "$DAEMON_RESTART_PID_PATH")
@@ -705,18 +705,18 @@ if [ "$THREAD_STATE" = "active" ]; then
   # The disconnect settlement can race this snapshot: `wait` may observe that
   # the thread already became `error` and correctly return non-zero. Re-read
   # state instead of treating that expected terminal transition as a QA failure.
-  bb thread wait "$SMOKE_THREAD_ID" --status idle --timeout 180 || true
+  tdw thread wait "$SMOKE_THREAD_ID" --status idle --timeout 180 || true
 fi
 
 THREAD_STATE=$(curl -fsS "$BB_SERVER_URL/api/v1/threads/$SMOKE_THREAD_ID" | jq -r '.status')
 if [ "$THREAD_STATE" != "idle" ]; then
-  bb thread tell "$SMOKE_THREAD_ID" "Say exactly: recovery ok" --mode auto
-  bb thread wait "$SMOKE_THREAD_ID" --status idle --timeout 120
+  tdw thread tell "$SMOKE_THREAD_ID" "Say exactly: recovery ok" --mode auto
+  tdw thread wait "$SMOKE_THREAD_ID" --status idle --timeout 120
 fi
 
-bb thread output "$SMOKE_THREAD_ID"
-bb thread log "$SMOKE_THREAD_ID" --format json | jq '.[-12:]'
-bb thread log "$SMOKE_THREAD_ID" --format json \
+tdw thread output "$SMOKE_THREAD_ID"
+tdw thread log "$SMOKE_THREAD_ID" --format json | jq '.[-12:]'
+tdw thread log "$SMOKE_THREAD_ID" --format json \
   | jq -e 'any(.[]; .type == "system/error" and (.data.code // .code // null) == "thread_command_failed")'
 ```
 
@@ -747,7 +747,7 @@ Use the resolved model for each provider:
 - `pi`: `--model "$PI_MODEL"`
 
 ```bash
-PROVIDER_THREAD_ID=$(bb thread spawn \
+PROVIDER_THREAD_ID=$(tdw thread spawn \
   --project "$BB_PROJECT_ID" \
   --provider <provider-id> \
   --model <provider-model> \
@@ -755,25 +755,25 @@ PROVIDER_THREAD_ID=$(bb thread spawn \
   --prompt "Say exactly: hello world" \
   --json | jq -r '.id')
 
-bb thread wait "$PROVIDER_THREAD_ID" --status idle --timeout 120
-bb thread output "$PROVIDER_THREAD_ID"
+tdw thread wait "$PROVIDER_THREAD_ID" --status idle --timeout 120
+tdw thread output "$PROVIDER_THREAD_ID"
 
-bb thread tell "$PROVIDER_THREAD_ID" "Repeat the previous answer in uppercase"
-bb thread wait "$PROVIDER_THREAD_ID" --status idle --timeout 120
-bb thread output "$PROVIDER_THREAD_ID"
+tdw thread tell "$PROVIDER_THREAD_ID" "Repeat the previous answer in uppercase"
+tdw thread wait "$PROVIDER_THREAD_ID" --status idle --timeout 120
+tdw thread output "$PROVIDER_THREAD_ID"
 
-bb thread tell "$PROVIDER_THREAD_ID" "Write a very long essay about computing history"
-bb thread wait "$PROVIDER_THREAD_ID" --status active --timeout 30
-bb thread stop "$PROVIDER_THREAD_ID"
-bb thread wait "$PROVIDER_THREAD_ID" --status idle --timeout 120
-bb thread show "$PROVIDER_THREAD_ID"
-bb thread log "$PROVIDER_THREAD_ID" --format json | jq '.[-10:]'
+tdw thread tell "$PROVIDER_THREAD_ID" "Write a very long essay about computing history"
+tdw thread wait "$PROVIDER_THREAD_ID" --status active --timeout 30
+tdw thread stop "$PROVIDER_THREAD_ID"
+tdw thread wait "$PROVIDER_THREAD_ID" --status idle --timeout 120
+tdw thread show "$PROVIDER_THREAD_ID"
+tdw thread log "$PROVIDER_THREAD_ID" --format json | jq '.[-10:]'
 ```
 
 For workspace interaction, repeat on a worktree thread:
 
 ```bash
-PROVIDER_WORKTREE_THREAD_ID=$(bb thread spawn \
+PROVIDER_WORKTREE_THREAD_ID=$(tdw thread spawn \
   --project "$BB_PROJECT_ID" \
   --provider <provider-id> \
   --model <provider-model> \
@@ -782,10 +782,10 @@ PROVIDER_WORKTREE_THREAD_ID=$(bb thread spawn \
   --prompt "Create hello.txt containing hello world" \
   --json | jq -r '.id')
 
-bb thread wait "$PROVIDER_WORKTREE_THREAD_ID" --status idle --timeout 120
+tdw thread wait "$PROVIDER_WORKTREE_THREAD_ID" --status idle --timeout 120
 PROVIDER_WORKTREE_ENV_ID=$(curl -fsS "$BB_SERVER_URL/api/v1/threads/$PROVIDER_WORKTREE_THREAD_ID" | jq -r '.environmentId')
 
-bb thread output "$PROVIDER_WORKTREE_THREAD_ID"
+tdw thread output "$PROVIDER_WORKTREE_THREAD_ID"
 curl -fsS "$BB_SERVER_URL/api/v1/environments/$PROVIDER_WORKTREE_ENV_ID/status" | jq
 ```
 
@@ -796,7 +796,7 @@ Run a pending-interaction pass with permission-restricted turns:
 # target under the user home so it is reliably outside the managed worktree.
 APPROVAL_DIR=$(mktemp -d "${HOME:?}/.bb-approval-smoke.XXXXXX")
 APPROVAL_FILE="$APPROVAL_DIR/approval-smoke.txt"
-APPROVAL_THREAD_ID=$(bb thread spawn \
+APPROVAL_THREAD_ID=$(tdw thread spawn \
   --project "$BB_PROJECT_ID" \
   --provider codex \
   --model "$CODEX_MODEL" \
@@ -808,7 +808,7 @@ APPROVAL_THREAD_ID=$(bb thread spawn \
 
 APPROVAL_INTERACTION_ID=
 for _ in {1..60}; do
-  APPROVAL_INTERACTION_ID=$(bb thread interactions list "$APPROVAL_THREAD_ID" --json | jq -r '.[0].id // empty')
+  APPROVAL_INTERACTION_ID=$(tdw thread interactions list "$APPROVAL_THREAD_ID" --json | jq -r '.[0].id // empty')
   if [ -n "$APPROVAL_INTERACTION_ID" ]; then
     break
   fi
@@ -816,19 +816,19 @@ for _ in {1..60}; do
 done
 test -n "$APPROVAL_INTERACTION_ID"
 
-bb thread interactions show "$APPROVAL_INTERACTION_ID" "$APPROVAL_THREAD_ID"
+tdw thread interactions show "$APPROVAL_INTERACTION_ID" "$APPROVAL_THREAD_ID"
 
-if bb thread tell "$APPROVAL_THREAD_ID" "This should be blocked while an interaction is pending"; then
+if tdw thread tell "$APPROVAL_THREAD_ID" "This should be blocked while an interaction is pending"; then
   echo "expected tell to be blocked while the interaction is pending"
   false
 else
   echo "tell was blocked while the interaction was pending"
 fi
 
-bb thread interactions approve "$APPROVAL_INTERACTION_ID" "$APPROVAL_THREAD_ID"
-bb thread wait "$APPROVAL_THREAD_ID" --status idle --timeout 180
-bb thread output "$APPROVAL_THREAD_ID"
-bb thread interactions list "$APPROVAL_THREAD_ID" --json | jq
+tdw thread interactions approve "$APPROVAL_INTERACTION_ID" "$APPROVAL_THREAD_ID"
+tdw thread wait "$APPROVAL_THREAD_ID" --status idle --timeout 180
+tdw thread output "$APPROVAL_THREAD_ID"
+tdw thread interactions list "$APPROVAL_THREAD_ID" --json | jq
 test "$(cat "$APPROVAL_FILE")" = "APPROVED"
 ```
 
@@ -837,7 +837,7 @@ Verify denial handling with a separate interaction:
 ```bash
 DENY_DIR=$(mktemp -d "${HOME:?}/.bb-denial-smoke.XXXXXX")
 DENY_FILE="$DENY_DIR/denied-smoke.txt"
-DENY_THREAD_ID=$(bb thread spawn \
+DENY_THREAD_ID=$(tdw thread spawn \
   --project "$BB_PROJECT_ID" \
   --provider codex \
   --model "$CODEX_MODEL" \
@@ -849,7 +849,7 @@ DENY_THREAD_ID=$(bb thread spawn \
 
 DENY_INTERACTION_ID=
 for _ in {1..60}; do
-  DENY_INTERACTION_ID=$(bb thread interactions list "$DENY_THREAD_ID" --json | jq -r '.[0].id // empty')
+  DENY_INTERACTION_ID=$(tdw thread interactions list "$DENY_THREAD_ID" --json | jq -r '.[0].id // empty')
   if [ -n "$DENY_INTERACTION_ID" ]; then
     break
   fi
@@ -857,21 +857,21 @@ for _ in {1..60}; do
 done
 test -n "$DENY_INTERACTION_ID"
 
-bb thread interactions show "$DENY_INTERACTION_ID" "$DENY_THREAD_ID"
-bb thread interactions deny "$DENY_INTERACTION_ID" "$DENY_THREAD_ID"
-if bb thread wait "$DENY_THREAD_ID" --status idle --timeout 180; then
-  bb thread output "$DENY_THREAD_ID"
+tdw thread interactions show "$DENY_INTERACTION_ID" "$DENY_THREAD_ID"
+tdw thread interactions deny "$DENY_INTERACTION_ID" "$DENY_THREAD_ID"
+if tdw thread wait "$DENY_THREAD_ID" --status idle --timeout 180; then
+  tdw thread output "$DENY_THREAD_ID"
 else
-  bb thread show "$DENY_THREAD_ID"
+  tdw thread show "$DENY_THREAD_ID"
 fi
-bb thread log "$DENY_THREAD_ID" --format json | jq '.[-12:]'
+tdw thread log "$DENY_THREAD_ID" --format json | jq '.[-12:]'
 test ! -e "$DENY_FILE"
 ```
 
 For `claude-code`, also verify grant semantics with a permission-grant interaction:
 
 ```bash
-GRANT_THREAD_ID=$(bb thread spawn \
+GRANT_THREAD_ID=$(tdw thread spawn \
   --project "$BB_PROJECT_ID" \
   --provider claude-code \
   --model "$CLAUDE_MODEL" \
@@ -883,7 +883,7 @@ GRANT_THREAD_ID=$(bb thread spawn \
 
 GRANT_INTERACTION_ID=
 for _ in {1..60}; do
-  GRANT_INTERACTION_ID=$(bb thread interactions list "$GRANT_THREAD_ID" --json | jq -r '.[0].id // empty')
+  GRANT_INTERACTION_ID=$(tdw thread interactions list "$GRANT_THREAD_ID" --json | jq -r '.[0].id // empty')
   if [ -n "$GRANT_INTERACTION_ID" ]; then
     break
   fi
@@ -891,10 +891,10 @@ for _ in {1..60}; do
 done
 test -n "$GRANT_INTERACTION_ID"
 
-bb thread interactions show "$GRANT_INTERACTION_ID" "$GRANT_THREAD_ID"
-bb thread interactions grant "$GRANT_INTERACTION_ID" "$GRANT_THREAD_ID" --scope turn
-bb thread wait "$GRANT_THREAD_ID" --status idle --timeout 180
-bb thread output "$GRANT_THREAD_ID"
+tdw thread interactions show "$GRANT_INTERACTION_ID" "$GRANT_THREAD_ID"
+tdw thread interactions grant "$GRANT_INTERACTION_ID" "$GRANT_THREAD_ID" --scope turn
+tdw thread wait "$GRANT_THREAD_ID" --status idle --timeout 180
+tdw thread output "$GRANT_THREAD_ID"
 
 rm -f "$APPROVAL_FILE" "$DENY_FILE"
 rmdir "$APPROVAL_DIR" "$DENY_DIR"
@@ -904,8 +904,8 @@ Expected result:
 
 - `accept-edits` turns allow workspace changes but surface pending interactions
   for the explicit outside-workspace probes; inspect them with
-  `bb thread interactions list/show`.
-- `bb thread tell` reports the message as held while the thread is awaiting
+  `tdw thread interactions list/show`.
+- `tdw thread tell` reports the message as held while the thread is awaiting
   user interaction and delivers it after the interaction settles;
   `--mode start` is still rejected with 409 `awaiting_user_interaction`.
 - `approve`, `deny`, and `grant` resolve their matching interaction kinds.

@@ -78,22 +78,22 @@ that the user can open in bb.
 
 ## CLI
 
-The plugin registers the agent-discoverable `bb docs` command:
+The plugin registers the agent-discoverable `tdw docs` command:
 
 ```sh
-bb docs vaults --json
-bb docs vault-add Work /home/me/work-docs host_workstation
-bb docs list --vault personal --json
-bb docs read projects/plan.md --vault personal
-bb docs pull projects/plan.md --vault personal --into ./docs-work
+tdw docs vaults --json
+tdw docs vault-add Work /home/me/work-docs host_workstation
+tdw docs list --vault personal --json
+tdw docs read projects/plan.md --vault personal
+tdw docs pull projects/plan.md --vault personal --into ./docs-work
 # Edit ./docs-work/projects/plan.md with an ordinary editor or agent file tool.
-bb docs status ./docs-work --diff
-bb docs push ./docs-work
+tdw docs status ./docs-work --diff
+tdw docs push ./docs-work
 
-bb docs pull projects --folder --vault personal --into ./docs-work
-bb docs pull --all --vault personal --into ./docs-work
-bb docs push ./docs-work --dry-run --diff
-bb docs push ./docs-work --delete
+tdw docs pull projects --folder --vault personal --into ./docs-work
+tdw docs pull --all --vault personal --into ./docs-work
+tdw docs push ./docs-work --dry-run --diff
+tdw docs push ./docs-work --delete
 ```
 
 ### Sync workspace contract
@@ -163,7 +163,7 @@ its existing compare-and-swap behavior.
 ## Token-authenticated HTTP API
 
 The stable internal plugin ID remains `simple-notes`. Generate or inspect its
-token with `bb plugin token simple-notes`, then send it in
+token with `tdw plugin token simple-notes`, then send it in
 `x-bb-plugin-token` to these JSON endpoints:
 
 ```text
@@ -194,7 +194,7 @@ state client-side.
 ## Install
 
 ```sh
-bb plugin install simple-notes
-bb plugin config simple-notes set directory "~/Notes"
-bb plugin reload simple-notes
+tdw plugin install simple-notes
+tdw plugin config simple-notes set directory "~/Notes"
+tdw plugin reload simple-notes
 ```

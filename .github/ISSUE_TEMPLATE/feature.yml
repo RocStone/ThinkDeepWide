@@ -1,37 +1,37 @@
 name: Feature request
-description: A workflow you could not complete, or behavior bb should have. Open the issue before a PR for features and UI changes.
+description: Propose a workflow or behavior for ThinkDeepWide.
 labels: []
 body:
   - type: markdown
     attributes:
       value: |
-        See [docs/filing-issues.md](https://github.com/get-bb/bb/blob/main/docs/filing-issues.md) and [CONTRIBUTING.md](https://github.com/get-bb/bb/blob/main/CONTRIBUTING.md). Prototype links from a fork are welcome; please get sign-off here before opening a PR.
+        See [docs/development/filing-issues.md](https://github.com/RocStone/ThinkDeepWide/blob/main/docs/development/filing-issues.md) and [CONTRIBUTING.md](https://github.com/RocStone/ThinkDeepWide/blob/main/CONTRIBUTING.md).
   - type: textarea
     id: workflow
     attributes:
       label: The workflow
-      description: What were you trying to do, step by step, and where did bb stop you or make it awkward?
+      description: What were you trying to do, and where did ThinkDeepWide stop you or make it awkward?
     validations:
       required: true
   - type: textarea
     id: today
     attributes:
       label: What happens today
-      description: Current behavior, with output or screenshots if it helps.
+      description: Current behavior, with output or screenshots if helpful.
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
       label: What you would expect
-      description: The behavior you want. If you have a concrete UI or CLI shape in mind, describe it; a prototype link is even better.
+      description: The behavior you want.
     validations:
       required: true
   - type: textarea
     id: context
     attributes:
       label: Context and alternatives
-      description: Workarounds you use now, related issues, how many people this affects, anything you ruled out.
+      description: Workarounds you use now, related issues, or alternatives considered.
   - type: checkboxes
     id: checks
     attributes:
@@ -39,4 +39,3 @@ body:
       options:
         - label: I searched open and closed issues for the same request.
           required: true
-        - label: If an agent wrote this, the body ends with `> AGENT GENERATED`.

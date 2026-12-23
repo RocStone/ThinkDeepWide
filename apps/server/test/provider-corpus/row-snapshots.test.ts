@@ -118,6 +118,11 @@ const mode = resolveSnapshotMode();
 const corpusThreads = available ? listCorpusThreads() : [];
 const rowClassesPath = resolveRowDiffClassesPath();
 
+if (!available) {
+  // Keep missing optional fixtures visible in machine-readable test reports.
+  it.skip("requires captured provider corpus samples", () => {});
+}
+
 describe.skipIf(!available)("provider corpus row snapshots", () => {
   const corpusDir = resolveProviderCorpusDir() ?? "";
   const snapshotsDir = path.join(corpusDir, "snapshots");

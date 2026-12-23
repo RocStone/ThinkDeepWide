@@ -2,6 +2,21 @@ import { describe, expect, it } from "vitest";
 import { codexVisibilityMetadata } from "./visibility.js";
 
 describe("codex visibility raw events", () => {
+  it("classifies reasoning summary part markers as noise", () => {
+    expect(
+      codexVisibilityMetadata.describeRawEvent({
+        jsonrpc: "2.0",
+        method: "item/reasoning/summaryPartAdded",
+        params: {
+          threadId: "thread-1",
+          turnId: "turn-1",
+          itemId: "reasoning-1",
+          summaryIndex: 0,
+        },
+      }),
+    ).toEqual({ kind: "item/reasoning/summaryPartAdded", coverage: "noise" });
+  });
+
   it("classifies Codex MCP startup status updates as noise", () => {
     expect(
       codexVisibilityMetadata.describeRawEvent({
@@ -77,6 +92,58 @@ describe("codex visibility raw events", () => {
       }),
     ).toEqual({
       kind: "rawResponse/completed",
+      coverage: "noise",
+    });
+  });
+
+  it("classifies App Server warning notifications as normalized", () => {
+    expect(
+      codexVisibilityMetadata.describeRawEvent({
+        jsonrpc: "2.0",
+        method: "warning",
+        params: {
+          threadId: "thread-1",
+          message: "Skill budget warning",
+        },
+      }),
+    ).toEqual({
+      kind: "warning",
+      coverage: "normalized",
+    });
+  });
+
+  it("classifies App Server hook lifecycle notifications as noise", () => {
+    expect(
+      codexVisibilityMetadata.describeRawEvent({
+        jsonrpc: "2.0",
+        method: "hook/started",
+        params: { threadId: "thread-1" },
+      }),
+    ).toEqual({
+      kind: "hook/started",
+      coverage: "noise",
+    });
+    expect(
+      codexVisibilityMetadata.describeRawEvent({
+        jsonrpc: "2.0",
+        method: "hook/completed",
+        params: { threadId: "thread-1" },
+      }),
+    ).toEqual({
+      kind: "hook/completed",
+      coverage: "noise",
+    });
+  });
+
+  it("classifies native thread deletion acknowledgements as noise", () => {
+    expect(
+      codexVisibilityMetadata.describeRawEvent({
+        jsonrpc: "2.0",
+        method: "thread/deleted",
+        params: { threadId: "thread-1" },
+      }),
+    ).toEqual({
+      kind: "thread/deleted",
       coverage: "noise",
     });
   });

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Redact bridge recordings (docs/provider-bridge-protocol.md, "Record mode")
+ * Redact bridge recordings (docs/reference/provider-bridge-protocol.md, "Record mode")
  * so they can be committed as fixtures.
  *
  *   node scripts/provider-recordings/redact.mjs <in-dir> <out-dir> [--home <dir>]

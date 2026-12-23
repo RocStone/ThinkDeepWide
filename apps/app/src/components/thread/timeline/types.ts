@@ -93,3 +93,44 @@ export interface ThreadTimelineImageViewSrcTarget {
 export type ThreadTimelineImageViewSrcResolver = (
   target: ThreadTimelineImageViewSrcTarget,
 ) => string;
+
+export interface TimelineNodeContextLabels {
+  automatic: string;
+  context: string;
+  detail: string;
+  explicit: string;
+  failed: string;
+  metadata: string;
+  readingDetail: string;
+  readingResponse: string;
+  response: string;
+  retry: string;
+  requested: string;
+  searching: string;
+  supplied: string;
+}
+
+export type TimelineNodeContextDisclosureLevel =
+  | "metadata"
+  | "detail"
+  | "response";
+
+export interface TimelineNodeContextReference {
+  consumingTurnId: string;
+  disclosureLevel: TimelineNodeContextDisclosureLevel;
+  origin: "automatic" | "explicit";
+  referenceId: string;
+  sourceNodeId: string;
+  sourceNodeLabel: string;
+  state: "supplied" | "requested";
+}
+
+export interface TimelineNodeMemoryActivity {
+  disclosureLevel: TimelineNodeContextDisclosureLevel | null;
+  errorMessage: string | null;
+  operation: "read" | "search";
+  operationId: string;
+  sourceNodeId: string | null;
+  sourceNodeLabel: string | null;
+  state: "in-progress" | "error";
+}

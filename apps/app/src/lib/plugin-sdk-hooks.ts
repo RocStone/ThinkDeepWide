@@ -6,9 +6,18 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
+import { useSetAtom, useStore } from "jotai";
 import { matchPath, useLocation, useNavigate } from "react-router-dom";
 import type { PromptTextMention } from "@bb/domain";
+import type {
+  ThreadTimelineResponse,
+  ThreadWithIncludesResponse,
+} from "@bb/server-contract";
 import type {
   BbContext,
   BbNavigate,
@@ -20,6 +29,8 @@ import type {
   PluginRpcClient,
   PluginProvidersState,
   PluginSettingsState,
+  PluginThreadConversationSelection,
+  PluginTreePlaybackFrame,
   ExperimentalAppPanel,
   ExperimentalComposerSubmitOptions,
   ExperimentalFixedTabTargetState,
@@ -31,19 +42,32 @@ import {
   PluginSlotOwnershipContext,
   usePluginId,
 } from "@/components/plugin/plugin-context";
-import { usePluginThreadPanelOpenHandler } from "@/components/plugin/plugin-thread-panel-navigation";
+import {
+  usePluginThreadPanelOpenHandler,
+  usePluginThreadSecondaryPanelOpenHandler,
+} from "@/components/plugin/plugin-thread-panel-navigation";
+import { useAppLocale } from "@/lib/app-locale";
 import {
   PluginComposerViewContext,
   usePluginComposerHost,
   usePluginComposerHostDraft,
 } from "@/components/plugin/plugin-composer-host";
 import { sdk } from "@/lib/sdk";
+import {
+  independentNodeDraftsAtom,
+  treePromptDraftScope,
+  useRoutePromptDraftScope,
+} from "@/lib/tree-draft-preference";
+import { treePlaybackFrameAtom } from "@/lib/tree-playback-frame";
 import { useSystemProviders } from "@/hooks/queries/system-queries";
 import { requestComposerFocus } from "@/lib/composer-focus-requests";
 import { setComposerTextEffect } from "@/lib/composer-text-effects";
 import {
+  restorePromptDraftAfterRewind,
+  removePluginPromptDraftMentions,
+  preservePromptDraftForOperation,
+  preservedPromptDraftScope,
   usePromptDraftStorage,
-  type PromptDraftScope,
 } from "@/hooks/usePromptDraftStorage";
 import {
   appendQuoteAndAttachmentsToDraft,
@@ -61,6 +85,14 @@ import { useRouteState } from "@/hooks/useRouteState";
 import { useServerConnectionState } from "@/hooks/useServerConnectionState";
 import { wsManager } from "@/lib/ws";
 import { pluginSdkSettingsQueryKey } from "@/hooks/queries/query-keys";
+import {
+  buildThreadTimelineSnapshotRequest,
+  THREAD_DETAIL_STALE_TIME_MS,
+  threadDetailBootstrapQueryOptions,
+  threadTimelineSnapshotQueryOptions,
+  type ThreadTimelineSnapshotIdentity,
+} from "@/hooks/queries/thread-queries";
+import { cacheThreadTimelineSnapshots } from "@/hooks/cache-owners/thread-detail-cache-owner";
 import { useAppNavigationHost } from "@/lib/app-navigation-host";
 import { normalizeExperimentalFileOpenOptions } from "@/lib/live-file-navigation";
 import { deprecatedAlias } from "@/lib/plugin-sdk-deprecated-aliases";
@@ -68,6 +100,7 @@ import {
   getPluginFixedTabOwnerId,
   useAppFixedTabTarget,
 } from "@/lib/app-fixed-tab-navigation";
+import { useOptionalPaneContext } from "@/views/thread-detail/PaneContext";
 
 type FetchLike = (
   input: string,
@@ -75,6 +108,258 @@ type FetchLike = (
 ) => Promise<Pick<Response, "ok" | "status" | "json">>;
 
 const legacySetThreadRowStatus = (_status: unknown): void => {};
+
+const pendingPluginThreadConversationSelections = new Map<
+  string,
+  Set<symbol>
+>();
+const pendingPluginThreadConversationSelectionListeners = new Map<
+  string,
+  Set<() => void>
+>();
+
+function notifyPluginThreadConversationSelectionPendingChange(
+  surfaceId: string,
+): void {
+  pendingPluginThreadConversationSelectionListeners
+    .get(surfaceId)
+    ?.forEach((listener) => listener());
+}
+
+function setPluginThreadConversationSelectionPending(
+  surfaceId: string,
+  token: symbol,
+  pending: boolean,
+): void {
+  const tokens = pendingPluginThreadConversationSelections.get(surfaceId);
+  if (pending) {
+    const nextTokens = tokens ?? new Set<symbol>();
+    if (tokens === undefined)
+      pendingPluginThreadConversationSelections.set(surfaceId, nextTokens);
+    if (nextTokens.has(token)) return;
+    nextTokens.add(token);
+    notifyPluginThreadConversationSelectionPendingChange(surfaceId);
+    return;
+  }
+  if (tokens === undefined || !tokens.delete(token)) return;
+  if (tokens.size === 0)
+    pendingPluginThreadConversationSelections.delete(surfaceId);
+  notifyPluginThreadConversationSelectionPendingChange(surfaceId);
+}
+
+export function isPluginThreadConversationSelectionPending(
+  surfaceId: string,
+): boolean {
+  return (
+    (pendingPluginThreadConversationSelections.get(surfaceId)?.size ?? 0) > 0
+  );
+}
+
+function subscribePluginThreadConversationSelectionPending(
+  surfaceId: string,
+  listener: () => void,
+): () => void {
+  const listeners =
+    pendingPluginThreadConversationSelectionListeners.get(surfaceId) ??
+    new Set<() => void>();
+  listeners.add(listener);
+  pendingPluginThreadConversationSelectionListeners.set(surfaceId, listeners);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0)
+      pendingPluginThreadConversationSelectionListeners.delete(surfaceId);
+  };
+}
+
+export function usePluginThreadConversationSelectionPending(
+  surfaceId: string,
+): boolean {
+  const subscribe = useCallback(
+    (listener: () => void) =>
+      subscribePluginThreadConversationSelectionPending(surfaceId, listener),
+    [surfaceId],
+  );
+  const getSnapshot = useCallback(
+    () => isPluginThreadConversationSelectionPending(surfaceId),
+    [surfaceId],
+  );
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+interface PluginThreadConversationPreloader {
+  get(args: { threadId: string; signal?: AbortSignal }): Promise<{
+    projectId: string;
+  }>;
+  getWithIncludes?(args: {
+    threadId: string;
+    signal?: AbortSignal;
+  }): Promise<ThreadWithIncludesResponse>;
+  timeline(args: {
+    threadId: string;
+    signal?: AbortSignal;
+    throughSequence?: string;
+  }): Promise<ThreadTimelineResponse>;
+}
+
+export interface PreloadedPluginThreadConversationSelection {
+  rootThread: { projectId: string };
+  snapshots: ReadonlyArray<{
+    identity: ThreadTimelineSnapshotIdentity;
+    timeline: ThreadTimelineResponse;
+  }>;
+  snapshotsAreCached?: boolean;
+}
+
+const defaultPluginThreadConversationPreloader: PluginThreadConversationPreloader =
+  {
+    get: ({ signal, threadId }) =>
+      sdk.threads
+        .get({ threadId, signal })
+        .then(({ projectId }) => ({ projectId })),
+    getWithIncludes: ({ signal, threadId }) =>
+      sdk.threads
+        .get({ include: "environment,host", threadId, signal })
+        .then((thread) => {
+          if (
+            !Object.prototype.hasOwnProperty.call(thread, "environment") ||
+            !Object.prototype.hasOwnProperty.call(thread, "host")
+          ) {
+            throw new Error(
+              "Thread detail bootstrap response did not include environment and host.",
+            );
+          }
+          return thread;
+        }),
+    timeline: (args) => sdk.threads.timeline(args),
+  };
+
+function throwIfPluginThreadConversationSelectionAborted(
+  signal: AbortSignal,
+): void {
+  if (signal.aborted) {
+    throw new DOMException(
+      "Plugin Thread conversation selection was aborted",
+      "AbortError",
+    );
+  }
+}
+
+function preloadPluginThreadConversationSnapshot({
+  identity,
+  preloader,
+  queryClient,
+  signal,
+}: {
+  identity: ThreadTimelineSnapshotIdentity;
+  preloader: PluginThreadConversationPreloader;
+  queryClient: QueryClient | undefined;
+  signal: AbortSignal;
+}): Promise<ThreadTimelineResponse> {
+  if (queryClient === undefined) {
+    return preloader.timeline(
+      buildThreadTimelineSnapshotRequest({ ...identity, signal }),
+    );
+  }
+
+  return queryClient.fetchQuery({
+    ...threadTimelineSnapshotQueryOptions(identity),
+    queryFn: ({ signal: querySignal }) =>
+      preloader.timeline(
+        buildThreadTimelineSnapshotRequest({
+          ...identity,
+          signal: querySignal,
+        }),
+      ),
+  });
+}
+
+function preloadPluginThreadConversationThread({
+  preloader,
+  queryClient,
+  threadId,
+}: {
+  preloader: PluginThreadConversationPreloader;
+  queryClient: QueryClient;
+  threadId: string;
+}): Promise<ThreadWithIncludesResponse> {
+  const getWithIncludes = preloader.getWithIncludes;
+  if (getWithIncludes === undefined) {
+    throw new Error(
+      "A complete Thread detail preloader is required when using a QueryClient.",
+    );
+  }
+  return queryClient.fetchQuery(
+    threadDetailBootstrapQueryOptions(threadId, queryClient, {
+      getThread: getWithIncludes,
+      staleTime: THREAD_DETAIL_STALE_TIME_MS,
+    }),
+  );
+}
+
+/**
+ * A selection commits only after every Thread/event prefix that would become
+ * visible is readable. This keeps the prior native conversation intact when
+ * a hidden branch is disconnected or an older selection loses a race.
+ */
+export async function preloadPluginThreadConversationSelection(
+  selection: PluginThreadConversationSelection,
+  signal: AbortSignal,
+  preloader: PluginThreadConversationPreloader = defaultPluginThreadConversationPreloader,
+  queryClient?: QueryClient,
+): Promise<PreloadedPluginThreadConversationSelection> {
+  throwIfPluginThreadConversationSelectionAborted(signal);
+  const snapshotIdentities = [
+    ...new Map(
+      selection.segments.map((segment) => [
+        `${segment.threadId}:${segment.throughSequence ?? "live"}`,
+        {
+          threadId: segment.threadId,
+          throughSequence: segment.throughSequence,
+        },
+      ]),
+    ).values(),
+  ];
+  const rootRead =
+    queryClient === undefined
+      ? preloader.get({ threadId: selection.rootThreadId, signal })
+      : preloadPluginThreadConversationThread({
+          preloader,
+          queryClient,
+          threadId: selection.rootThreadId,
+        });
+  const [rootThread, , snapshots] = await Promise.all([
+    rootRead,
+    selection.activeThreadId === selection.rootThreadId
+      ? rootRead
+      : queryClient === undefined
+        ? preloader.get({ threadId: selection.activeThreadId, signal })
+        : preloadPluginThreadConversationThread({
+            preloader,
+            queryClient,
+            threadId: selection.activeThreadId,
+          }),
+    Promise.all(
+      snapshotIdentities.map(async (identity) => ({
+        identity,
+        timeline: await preloadPluginThreadConversationSnapshot({
+          identity,
+          preloader,
+          queryClient,
+          signal,
+        }),
+      })),
+    ),
+  ]);
+  throwIfPluginThreadConversationSelectionAborted(signal);
+  return {
+    rootThread: { projectId: rootThread.projectId },
+    snapshots,
+    ...(queryClient === undefined ? {} : { snapshotsAreCached: true }),
+  };
+}
+
+export const experimental_useAppLocale = useAppLocale;
+
 export function isAutomationEditRoutePath(pathname: string): boolean {
   return (
     matchPath({ path: AUTOMATION_EDIT_ROUTE_PATH, end: true }, pathname) !==
@@ -288,9 +573,45 @@ interface BbNavigateWithDeprecatedAliases extends BbNavigate {
 export function useBbNavigate(): BbNavigate {
   const pluginId = usePluginId();
   const location = useLocation();
+  const sourceDraftScope = useRoutePromptDraftScope();
+  const draftPreferenceStore = useStore();
+  const preserveDraftForOperation = useCallback(
+    (operationId: string) => {
+      if (operationId.trim() === "")
+        throw new Error("A draft recovery operation ID is required.");
+      preservePromptDraftForOperation(pluginId, operationId, sourceDraftScope);
+    },
+    [pluginId, sourceDraftScope],
+  );
   const openThreadPanelHandler = usePluginThreadPanelOpenHandler();
+  const openThreadSecondaryPanelHandler =
+    usePluginThreadSecondaryPanelOpenHandler();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const appNavigation = useAppNavigationHost();
+  const paneContext = useOptionalPaneContext();
+  const conversationSelectionSurfaceId = paneContext?.paneId ?? null;
+  const conversationSelectionGeneration = useRef(0);
+  const conversationSelectionAbort = useRef<AbortController | null>(null);
+  const conversationSelectionPending = useRef<{
+    surfaceId: string;
+    token: symbol;
+  } | null>(null);
+  useEffect(
+    () => () => {
+      conversationSelectionAbort.current?.abort();
+      const pending = conversationSelectionPending.current;
+      if (pending !== null) {
+        conversationSelectionPending.current = null;
+        setPluginThreadConversationSelectionPending(
+          pending.surfaceId,
+          pending.token,
+          false,
+        );
+      }
+    },
+    [conversationSelectionSurfaceId],
+  );
   const toThread = useCallback(
     (threadId: string) => {
       void sdk.threads
@@ -303,6 +624,117 @@ export function useBbNavigate(): BbNavigate {
         .catch(() => navigate(`/threads/${threadId}`));
     },
     [navigate],
+  );
+  const setTreePlaybackFrame = useSetAtom(treePlaybackFrameAtom);
+  const selectThreadConversation = useCallback<
+    BbNavigate["experimental_selectThreadConversation"]
+  >(
+    async (selection, options) => {
+      const generation = ++conversationSelectionGeneration.current;
+      conversationSelectionAbort.current?.abort();
+      const priorPending = conversationSelectionPending.current;
+      if (priorPending !== null) {
+        conversationSelectionPending.current = null;
+        setPluginThreadConversationSelectionPending(
+          priorPending.surfaceId,
+          priorPending.token,
+          false,
+        );
+      }
+      const abort = new AbortController();
+      const pendingToken = Symbol("plugin thread conversation selection");
+      conversationSelectionAbort.current = abort;
+      if (conversationSelectionSurfaceId !== null) {
+        conversationSelectionPending.current = {
+          surfaceId: conversationSelectionSurfaceId,
+          token: pendingToken,
+        };
+        setPluginThreadConversationSelectionPending(
+          conversationSelectionSurfaceId,
+          pendingToken,
+          true,
+        );
+      }
+      try {
+        const preloaded = await preloadPluginThreadConversationSelection(
+          selection,
+          abort.signal,
+          undefined,
+          queryClient,
+        );
+        if (
+          abort.signal.aborted ||
+          generation !== conversationSelectionGeneration.current
+        ) {
+          throw new DOMException(
+            "Superseded Tree Node selection",
+            "AbortError",
+          );
+        }
+        if (!preloaded.snapshotsAreCached) {
+          cacheThreadTimelineSnapshots({
+            queryClient,
+            snapshots: preloaded.snapshots.map((snapshot) => ({
+              threadId: snapshot.identity.threadId,
+              throughSequence: snapshot.identity.throughSequence,
+              timeline: snapshot.timeline,
+            })),
+          });
+        }
+        if (options?.experimental_restorePrompt !== undefined) {
+          restorePromptDraftAfterRewind({
+            ...options.experimental_restorePrompt,
+            operationId: `${pluginId}:${options.experimental_restorePrompt.operationId}`,
+            source: preservedPromptDraftScope(
+              pluginId,
+              options.experimental_restorePrompt.operationId,
+              sourceDraftScope,
+            ),
+            destination: treePromptDraftScope({
+              projectId: preloaded.rootThread.projectId,
+              rootThreadId: selection.rootThreadId,
+              nodeId: selection.selectedNodeId,
+              independent: draftPreferenceStore.get(independentNodeDraftsAtom),
+            }),
+          });
+        }
+        if (options?.experimental_removedMentionItemIds !== undefined) {
+          removePluginPromptDraftMentions(
+            pluginId,
+            options.experimental_removedMentionItemIds,
+          );
+        }
+        navigate(
+          getThreadRoutePath({
+            projectId: preloaded.rootThread.projectId,
+            threadId: selection.rootThreadId,
+          }),
+          { state: { pluginThreadConversationSelection: selection } },
+        );
+      } finally {
+        if (conversationSelectionAbort.current === abort) {
+          conversationSelectionAbort.current = null;
+        }
+        if (conversationSelectionPending.current?.token === pendingToken) {
+          conversationSelectionPending.current = null;
+        }
+        if (conversationSelectionSurfaceId !== null) {
+          setPluginThreadConversationSelectionPending(
+            conversationSelectionSurfaceId,
+            pendingToken,
+            false,
+          );
+        }
+      }
+    },
+    [
+      conversationSelectionSurfaceId,
+      navigate,
+      queryClient,
+      sourceDraftScope,
+      draftPreferenceStore,
+      pluginId,
+    ],
   );
   const toProject = useCallback(
     (projectId: string) => {
@@ -343,6 +775,13 @@ export function useBbNavigate(): BbNavigate {
     (options) => openThreadPanelHandler?.({ ...options, pluginId }) ?? false,
     [openThreadPanelHandler, pluginId],
   );
+  const openThreadSecondaryPanel = useCallback<
+    BbNavigate["experimental_openThreadSecondaryPanel"]
+  >(
+    (options) =>
+      openThreadSecondaryPanelHandler?.({ ...options, pluginId }) ?? false,
+    [openThreadSecondaryPanelHandler, pluginId],
+  );
   const openUrl = useCallback<BbNavigate["openUrl"]>(
     (url) => appNavigation.openUrl({ url }),
     [appNavigation],
@@ -367,9 +806,19 @@ export function useBbNavigate(): BbNavigate {
     },
     [appNavigation],
   );
+  const setTreePlayback = useCallback(
+    (frame: PluginTreePlaybackFrame | null) => {
+      setTreePlaybackFrame(frame);
+    },
+    [setTreePlaybackFrame],
+  );
   return useMemo<BbNavigateWithDeprecatedAliases>(
     () => ({
       toThread,
+      experimental_preserveDraftForOperation: preserveDraftForOperation,
+      experimental_selectThreadConversation: selectThreadConversation,
+      experimental_setTreePlayback: setTreePlayback,
+      experimental_openThreadSecondaryPanel: openThreadSecondaryPanel,
       toProject,
       toPluginPanel,
       toCompose,
@@ -385,6 +834,10 @@ export function useBbNavigate(): BbNavigate {
     }),
     [
       toThread,
+      preserveDraftForOperation,
+      selectThreadConversation,
+      setTreePlayback,
+      openThreadSecondaryPanel,
       toProject,
       toPluginPanel,
       toCompose,
@@ -590,13 +1043,7 @@ export function useComposerView(): ComposerView {
   const providedView = useContext(PluginComposerViewContext);
   const composerHost = usePluginComposerHost();
   const { projectId, threadId } = useRouteState();
-  const routeScope: PromptDraftScope = useMemo(
-    () =>
-      threadId !== undefined && projectId !== undefined
-        ? { kind: "thread", projectId, threadId }
-        : { kind: "new-thread" },
-    [projectId, threadId],
-  );
+  const routeScope = useRoutePromptDraftScope();
   const routeDraft = usePromptDraftStorage(routeScope);
   const hostDraft = usePluginComposerHostDraft(composerHost);
   const draft = hostDraft ?? routeDraft;
@@ -626,13 +1073,7 @@ export function useComposer(): PluginComposerApi {
   const composerHost = usePluginComposerHost();
   const composerHostDraft = usePluginComposerHostDraft(composerHost);
   const { projectId, threadId } = useRouteState();
-  const routeScope: PromptDraftScope = useMemo(
-    () =>
-      threadId !== undefined && projectId !== undefined
-        ? { kind: "thread", projectId, threadId }
-        : { kind: "new-thread" },
-    [projectId, threadId],
-  );
+  const routeScope = useRoutePromptDraftScope();
   const routeDraft = usePromptDraftStorage(routeScope);
   const getCurrent = composerHost?.getCurrent ?? routeDraft.getCurrent;
   const setDraft = composerHost?.setDraft ?? routeDraft.setDraft;

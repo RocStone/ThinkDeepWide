@@ -4,6 +4,7 @@ import type {
 } from "@bb/domain";
 import {
   isApprovalPendingInteractionPayload,
+  isComputerUsePendingInteractionPayload,
   isUserQuestionPendingInteractionPayload,
 } from "@bb/domain";
 import { assertNever } from "./assert-never.js";
@@ -38,6 +39,13 @@ export function formatPendingInteractionSummary(
 
   if (isUserQuestionPendingInteractionPayload(interaction.payload)) {
     return interaction.payload.questions[0]?.prompt ?? "User answer requested";
+  }
+
+  if (isComputerUsePendingInteractionPayload(interaction.payload)) {
+    return (
+      interaction.payload.reason ??
+      `Scroll ${interaction.payload.subject.proposal.target.appDisplayName} ${interaction.payload.subject.proposal.direction}`
+    );
   }
 
   if (!isApprovalPendingInteractionPayload(interaction.payload)) {

@@ -233,6 +233,11 @@ function createOpeningWebSocket(): CreateReconnectingWebSocket {
 function createFakeRuntime(): AgentRuntime {
   return {
     async ensureProvider() {},
+    providerMcpList: vi.fn(async () => ({ supported: false as const })),
+    providerMcpLogin: vi.fn(async () => ({ supported: false as const })),
+    providerMcpCancel: vi.fn(async () => ({ supported: false as const })),
+    providerMcpWait: vi.fn(async () => ({ supported: false as const })),
+    providerMcpReload: vi.fn(async () => ({ supported: false as const })),
     async startThread() {
       return { providerThreadId: "provider-thread-app-test" };
     },
@@ -253,8 +258,24 @@ function createFakeRuntime(): AgentRuntime {
     async clearThreadGoal() {
       return { cleared: true };
     },
+    async setThreadGoal(args) {
+      return {
+        goal: {
+          threadId: "provider-thread-app-test",
+          objective: args.objective ?? "goal",
+          status: args.status,
+          tokenBudget: null,
+          tokensUsed: 0,
+          timeUsedSeconds: 0,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        confirmed: true,
+      };
+    },
     async renameThread() {},
     async archiveThread() {},
+    async deleteThread() {},
     async unarchiveThread() {},
     async listModels() {
       return {
@@ -383,6 +404,7 @@ async function createAppFixture(
     logger,
     releaseLock: async () => undefined,
     localApiConfig: null,
+    codexSessionStateHome: path.join(dataDir, "runtime", "codex", "session-state"),
     createRuntime: (options) => {
       runtimeOptions.current = options;
       return createFakeRuntime();
@@ -445,6 +467,7 @@ describe("createHostDaemonApp", () => {
       logger,
       releaseLock: async () => undefined,
       localApiConfig: null,
+      codexSessionStateHome: path.join(dataDir, "runtime", "codex", "session-state"),
       runtimeShellEnv: {
         PATH: "/old/bin:/usr/bin",
       },
@@ -547,6 +570,7 @@ describe("createHostDaemonApp", () => {
       logger,
       releaseLock: async () => undefined,
       localApiConfig: null,
+      codexSessionStateHome: path.join(dataDir, "runtime", "codex", "session-state"),
       runtimeShellEnv: {
         PATH: "/startup/bin:/usr/bin",
         BB_SERVER_URL: "http://127.0.0.1:3334",
@@ -777,6 +801,7 @@ describe("createHostDaemonApp", () => {
       logger,
       releaseLock: async () => undefined,
       localApiConfig: null,
+      codexSessionStateHome: path.join(dataDir, "runtime", "codex", "session-state"),
       createRuntime: () => runtime,
       fetchFn: fetchRecorder.fetchFn,
       hostWatcher,

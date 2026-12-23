@@ -1,0 +1,201 @@
+{
+  "sourceCommit": "a04a371eb",
+  "mode": "production frontend in isolated Electron QA; not packaged release",
+  "requestedInputHz": 60,
+  "drags": [
+    {
+      "widthChanges": 43,
+      "pointerMoves": 56,
+      "firstWidthChangeMs": 303.457,
+      "presentedIntervalsMs": {
+        "n": 38,
+        "p50": 16.667,
+        "p95": 33.333,
+        "max": 33.333
+      },
+      "inputIntervalsMs": {
+        "n": 55,
+        "p50": 16.681,
+        "p95": 26.636,
+        "max": 40.042
+      }
+    },
+    {
+      "widthChanges": 54,
+      "pointerMoves": 59,
+      "firstWidthChangeMs": 41.632,
+      "presentedIntervalsMs": {
+        "n": 42,
+        "p50": 16.667,
+        "p95": 33.333,
+        "max": 33.334
+      },
+      "inputIntervalsMs": {
+        "n": 58,
+        "p50": 16.643,
+        "p95": 32.993,
+        "max": 33.351
+      }
+    },
+    {
+      "widthChanges": 46,
+      "pointerMoves": 59,
+      "firstWidthChangeMs": 249.929,
+      "presentedIntervalsMs": {
+        "n": 34,
+        "p50": 16.667,
+        "p95": 33.334,
+        "max": 33.334
+      },
+      "inputIntervalsMs": {
+        "n": 58,
+        "p50": 16.602,
+        "p95": 32.931,
+        "max": 33.98
+      }
+    },
+    {
+      "widthChanges": 50,
+      "pointerMoves": 55,
+      "firstWidthChangeMs": 26.724,
+      "presentedIntervalsMs": {
+        "n": 40,
+        "p50": 16.667,
+        "p95": 33.334,
+        "max": 33.334
+      },
+      "inputIntervalsMs": {
+        "n": 54,
+        "p50": 16.989,
+        "p95": 33.31,
+        "max": 34.573
+      }
+    },
+    {
+      "widthChanges": 46,
+      "pointerMoves": 59,
+      "firstWidthChangeMs": 248.864,
+      "presentedIntervalsMs": {
+        "n": 42,
+        "p50": 16.667,
+        "p95": 16.667,
+        "max": 33.334
+      },
+      "inputIntervalsMs": {
+        "n": 58,
+        "p50": 16.666,
+        "p95": 18.616,
+        "max": 26.113
+      }
+    },
+    {
+      "widthChanges": 54,
+      "pointerMoves": 59,
+      "firstWidthChangeMs": 28.98,
+      "presentedIntervalsMs": {
+        "n": 48,
+        "p50": 16.667,
+        "p95": 33.333,
+        "max": 33.333
+      },
+      "inputIntervalsMs": {
+        "n": 58,
+        "p50": 16.667,
+        "p95": 31.958,
+        "max": 32.728
+      }
+    },
+    {
+      "widthChanges": 47,
+      "pointerMoves": 60,
+      "firstWidthChangeMs": 260.372,
+      "presentedIntervalsMs": {
+        "n": 41,
+        "p50": 16.667,
+        "p95": 16.667,
+        "max": 33.334
+      },
+      "inputIntervalsMs": {
+        "n": 59,
+        "p50": 16.672,
+        "p95": 28.886,
+        "max": 30.641
+      }
+    },
+    {
+      "widthChanges": 52,
+      "pointerMoves": 57,
+      "firstWidthChangeMs": 26.735,
+      "presentedIntervalsMs": {
+        "n": 41,
+        "p50": 16.667,
+        "p95": 33.333,
+        "max": 33.334
+      },
+      "inputIntervalsMs": {
+        "n": 56,
+        "p50": 16.65,
+        "p95": 33.046,
+        "max": 33.434
+      }
+    },
+    {
+      "widthChanges": 47,
+      "pointerMoves": 60,
+      "firstWidthChangeMs": 249.177,
+      "presentedIntervalsMs": {
+        "n": 42,
+        "p50": 16.667,
+        "p95": 16.667,
+        "max": 33.333
+      },
+      "inputIntervalsMs": {
+        "n": 59,
+        "p50": 16.673,
+        "p95": 18.609,
+        "max": 27.854
+      }
+    },
+    {
+      "widthChanges": 52,
+      "pointerMoves": 56,
+      "firstWidthChangeMs": 43.089,
+      "presentedIntervalsMs": {
+        "n": 36,
+        "p50": 16.668,
+        "p95": 33.334,
+        "max": 33.334
+      },
+      "inputIntervalsMs": {
+        "n": 55,
+        "p50": 16.611,
+        "p95": 33.22,
+        "max": 33.665
+      }
+    }
+  ],
+  "presentedIntervalsWithinWidthChangeWindowMs": {
+    "n": 404,
+    "p50": 16.667,
+    "p95": 33.333,
+    "max": 33.334
+  },
+  "actualPointerMoveIntervalsMs": {
+    "n": 570,
+    "p50": 16.668,
+    "p95": 32.534,
+    "max": 40.042
+  },
+  "presentedGapsOver17ms": 71,
+  "limitations": [
+    "Presentation timestamps are not paired to individual width changes.",
+    "Frame gaps include compositor scheduling and cannot establish per-input latency.",
+    "Initial snap retention is included in firstWidthChangeMs."
+  ],
+  "acceptance": "User accepted current interaction on 2026-09-07; regression baseline",
+  "thresholds": {
+    "presentedIntervalP95Ms": 42,
+    "presentedIntervalMaxMs": 50,
+    "presentedGapsOver17msRatio": 0.25
+  }
+}

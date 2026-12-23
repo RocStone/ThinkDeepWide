@@ -32,7 +32,7 @@ describe("formatStartedAt", () => {
 
 describe("formatSurface", () => {
   it("names how bb was started", () => {
-    expect(formatSurface("desktop")).toBe("the bb desktop app");
+    expect(formatSurface("desktop")).toBe("the ThinkDeepWide desktop app");
     expect(formatSurface("web")).toBe("a terminal");
   });
 });
@@ -48,9 +48,28 @@ describe("renderExistingServerDialogHtml", () => {
     for (const choice of EXISTING_SERVER_DIALOG_CHOICES) {
       expect(html).toContain(`data-choice="${choice}"`);
     }
-    expect(html).toContain(">Quit this bb<");
-    expect(html).toContain(">Quit other bb<");
+    expect(html).toContain(">Quit this ThinkDeepWide<");
+    expect(html).toContain(">Quit other ThinkDeepWide<");
     expect(html).toContain(">Connect<");
+  });
+
+  it("keeps stop and quit available while disabling unavailable Connect", () => {
+    const html = renderExistingServerDialogHtml({
+      connectUnavailableReason:
+        "The ThinkDeepWide page is unavailable until the running copy finishes starting.",
+      details: DETAILS,
+      now: NOW,
+      serverUrl: "http://127.0.0.1:38886",
+    });
+
+    expect(html).toContain(
+      "The ThinkDeepWide page is unavailable until the running copy finishes starting.",
+    );
+    expect(html).toContain(
+      'data-choice="connect" disabled aria-describedby="connect-unavailable"',
+    );
+    expect(html).toContain('data-choice="replace"');
+    expect(html).toContain('data-choice="quit"');
   });
 
   it("describes the running bb", () => {

@@ -2,6 +2,7 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { Host } from "@bb/domain";
+import type { SshConnection } from "@bb/server-contract";
 import { makeHost } from "@bb/test-helpers/domain-fixtures";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MachinePickerUI } from "./MachinePicker";
@@ -34,6 +35,7 @@ function renderMachineMenu(overrides?: {
   hosts?: readonly Host[];
   selectedHostId?: string | null;
   onChange?: (hostId: string) => void;
+  sshConnections?: readonly SshConnection[];
 }) {
   render(
     <MachinePickerUI
@@ -42,6 +44,7 @@ function renderMachineMenu(overrides?: {
       primaryHostId={thisMachine.id}
       selectedHostId={overrides?.selectedHostId ?? thisMachine.id}
       onChange={overrides?.onChange ?? vi.fn()}
+      sshConnections={overrides?.sshConnections}
       modal={false}
     />,
   );
@@ -74,7 +77,7 @@ describe("MachinePickerUI", () => {
     expect(
       screen.getByRole("button", { name: "Machine" }).textContent,
     ).toContain("Mac Studio");
-    expect(screen.getByText("this machine")).toBeTruthy();
+    expect(screen.getByText("This machine")).toBeTruthy();
   });
 
   it("emits the picked machine's host id", () => {
@@ -91,6 +94,32 @@ describe("MachinePickerUI", () => {
     const offlineItem = screen.getByRole("menuitem", { name: /dev-vm/u });
     expect(offlineItem.getAttribute("aria-disabled")).toBe("true");
     expect(screen.getByText(/last seen 2h ago/u)).toBeTruthy();
+  });
+
+  it("shows install progress on an SSH machine that is not online yet", () => {
+    renderMachineMenu({
+      sshConnections: [
+        {
+          id: "sshconn_vm",
+          alias: "dev-vm",
+          hostId: devVm.id,
+          enabled: true,
+          remoteTunnelPort: 42100,
+          remoteStartCommand: null,
+          status: "connecting",
+          statusDetail: "xai-grok-pager",
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    });
+
+    expect(screen.getByText("Installing Grok on dev-vm…")).toBeTruthy();
+    expect(
+      screen
+        .getByRole("menuitem", { name: /dev-vm/u })
+        .querySelector('[data-icon="Loading"]'),
+    ).not.toBeNull();
   });
 
   it("falls back to the primary host when the selected host is unknown", () => {

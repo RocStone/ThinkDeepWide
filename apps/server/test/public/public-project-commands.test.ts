@@ -795,7 +795,7 @@ describe("public project command typeahead route", () => {
       const stub = registerCommandRpc(harness, {
         hostId: host.id,
         sessionId: session.id,
-        commands: [skill("bb-cli", "user", { description: "Use the bb CLI" })],
+        commands: [skill("bb-cli", "user", { description: "Use the tdw CLI" })],
       });
 
       const response = await harness.app.request(

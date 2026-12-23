@@ -91,6 +91,8 @@ interface ActiveCallAdmission {
 interface PluginHostManagerOptions {
   dataDir: string;
   logger: Pick<HostDaemonLogger, "debug" | "info" | "warn">;
+  codexCliPath?: string;
+  codexAppServerPath?: string;
   fetchArtifact: (args: {
     pluginId: string;
     digest: string;
@@ -127,6 +129,30 @@ const MAX_WATCH_DEBOUNCE_MS = 5_000;
 const MAX_WATCH_WAIT_MS = 30_000;
 const HOST_DIAGNOSTIC_LINE_MAX_BYTES = 16 * 1024;
 const HOST_DIAGNOSTIC_MAX_LINES = 1_000;
+
+export function hostPluginWorkerEnv(args: {
+  env: NodeJS.ProcessEnv;
+  shellPath?: string;
+  grokCliPath?: string;
+  codexCliPath?: string;
+  codexAppServerPath?: string;
+}): NodeJS.ProcessEnv {
+  const sanitized = sanitizeInheritedChildProcessEnv({
+    env: args.env,
+    ...(args.shellPath !== undefined ? { shellPath: args.shellPath } : {}),
+  });
+  const grokCliPath = args.grokCliPath?.trim();
+  if (grokCliPath !== undefined && grokCliPath !== "") {
+    sanitized.BB_GROK_CLI_PATH = grokCliPath;
+  }
+  if (args.codexCliPath?.trim()) {
+    sanitized.BB_CODEX_CLI_PATH = args.codexCliPath.trim();
+  }
+  if (args.codexAppServerPath?.trim()) {
+    sanitized.BB_CODEX_APP_SERVER_PATH = args.codexAppServerPath.trim();
+  }
+  return sanitized;
+}
 
 function elapsedMs(startedAtMs: number): number {
   return Math.max(0, Math.round(performance.now() - startedAtMs));
@@ -444,7 +470,7 @@ export class PluginHostManager {
       pluginId: command.pluginId,
       prefix: "bb-host",
     });
-    const shellPath = this.options.shellEnv?.().PATH;
+    const shellEnv = this.options.shellEnv?.();
     const startedAtMs = performance.now();
     let child: ChildProcess;
     try {
@@ -452,9 +478,12 @@ export class PluginHostManager {
         defaultWorkerEntryPath(),
         [artifactPath, command.pluginId, command.generation, dataDir, tempDir],
         {
-          env: sanitizeInheritedChildProcessEnv({
+          env: hostPluginWorkerEnv({
             env: process.env,
-            ...(shellPath !== undefined ? { shellPath } : {}),
+            shellPath: shellEnv?.PATH,
+            grokCliPath: shellEnv?.BB_GROK_CLI_PATH,
+            codexCliPath: this.options.codexCliPath,
+            codexAppServerPath: this.options.codexAppServerPath,
           }),
           stdio: ["ignore", "ignore", "pipe", "ipc"],
         },

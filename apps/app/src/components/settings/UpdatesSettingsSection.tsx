@@ -8,7 +8,7 @@ import {
 import ReactMarkdown, { type Components } from "react-markdown";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { BbDesktopInfo } from "@bb/desktop-contract";
+import type { BbDesktopApi, BbDesktopInfo } from "@bb/desktop-contract";
 import type { SystemVersionResponse } from "@bb/server-contract";
 import {
   RETRY_ACTION_ICON,
@@ -40,6 +40,8 @@ import {
   type ProviderCliIssue,
   type ProviderCliStatusEntry,
 } from "@/components/provider-cli/provider-cli-install";
+import { isBundledEngineProvider } from "@/lib/bundled-engine-providers";
+import type { SettingsSurface } from "./settings-surface";
 import {
   openProviderCliInstallLog,
   providerCliJobKey,
@@ -58,7 +60,7 @@ import {
   type ChangelogBlock,
 } from "@/components/settings/changelog-preview";
 import { appToast } from "@/components/ui/app-toast";
-import { BbLogo } from "@/components/ui/bb-logo";
+import { ThinkDeepWideLogo } from "@/components/ui/thinkdeepwide-logo";
 import { OverflowFade } from "@/components/ui/overflow-fade";
 import {
   SettingsBadge,
@@ -89,6 +91,8 @@ import { getProviderIconInfo } from "@/lib/provider-icon";
 import { useSystemProviders } from "@/hooks/queries/system-queries";
 import { sdk } from "@/lib/sdk";
 import { rawStringLocalStorage } from "@/lib/browser-storage";
+import { appSettingsMessage, localizeSettingsText } from "@/lib/app-i18n";
+import { useAppLocale } from "@/lib/app-locale";
 
 const EMPTY_PROVIDER_CLI_FAILURES: ReadonlyMap<
   string,
@@ -596,7 +600,7 @@ export function ChangelogPreviewCard() {
                         variant="ghost"
                         size="icon"
                         className="size-7 text-muted-foreground hover:text-foreground"
-                        aria-label={`Dismiss bb ${entry.version} changelog preview`}
+                        aria-label={`Dismiss ThinkDeepWide ${entry.version} changelog preview`}
                         onClick={() => {
                           rawStringLocalStorage.setItem(
                             CHANGELOG_DISMISSED_VERSION_STORAGE_KEY,
@@ -668,7 +672,7 @@ export function ChangelogPreviewCard() {
               <button
                 type="button"
                 disabled={!releaseVisible}
-                aria-label={`Open the full bb ${entry.version} changelog`}
+                aria-label={`Open the full ThinkDeepWide ${entry.version} changelog`}
                 onClick={() =>
                   openUrlInExternalBrowser(
                     `${CHANGELOG_URL}#${entry.version.replaceAll(".", "-")}`,
@@ -711,7 +715,7 @@ export function ChangelogPreviewCard() {
                   You're all caught up
                 </h3>
                 <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                  We'll show the next bb release here.
+                  We'll show the next ThinkDeepWide release here.
                 </p>
               </div>
             </div>
@@ -739,16 +743,18 @@ export function BbAppUpdateRows({
   onRetryDesktop,
   isChecking = false,
 }: BbAppUpdateRowsProps) {
-  const settledStatus = isChecking ? (
-    <RowStateControl live state="in-progress" />
-  ) : (
-    <RowStateControl state="up-to-date" />
-  );
+  const locale = useAppLocale();
+  const settledStatus =
+    isChecking && desktopInfo === null ? (
+      <RowStateControl live state="in-progress" />
+    ) : (
+      <RowStateControl state="up-to-date" />
+    );
   const row = (name: ReactNode, indicator: ReactNode, caption?: ReactNode) => (
     <UpdatesRow
       leading={
         <span data-bb-update-role="app" aria-hidden>
-          <BbLogo className="size-4" />
+          <ThinkDeepWideLogo className="size-4" />
         </span>
       }
     >
@@ -761,7 +767,11 @@ export function BbAppUpdateRows({
   );
   if (isDesktop && desktopInfo === null) {
     return row(
-      <RowName name="bb app" current={null} latest={null} />,
+      <RowName
+        name={appSettingsMessage(locale, "ThinkDeepWide app")}
+        current={null}
+        latest={null}
+      />,
       <RowStateControl live state="in-progress" />,
     );
   }
@@ -771,7 +781,11 @@ export function BbAppUpdateRows({
       desktopInfo.pendingVersion ?? desktopInfo.latestVersion;
     const latest = desktopInfo.updateAvailable ? pendingVersion : null;
     const name = (
-      <RowName name="bb app" current={desktopInfo.version} latest={latest} />
+      <RowName
+        name={appSettingsMessage(locale, "ThinkDeepWide app")}
+        current={desktopInfo.version}
+        latest={latest}
+      />
     );
 
     if (desktopInfo.updateDownloaded) {
@@ -779,9 +793,12 @@ export function BbAppUpdateRows({
         name,
         <RowStateControl
           state="restart-required"
-          buttonLeading={<BbLogo className="size-3" />}
-          buttonLabel="Relaunch"
-          actionLabel="Relaunch bb to finish updating"
+          buttonLeading={<ThinkDeepWideLogo className="size-3" />}
+          buttonLabel={appSettingsMessage(locale, "Relaunch")}
+          actionLabel={appSettingsMessage(
+            locale,
+            "Relaunch ThinkDeepWide to finish updating",
+          )}
           onClick={() => onRelaunchDesktop?.()}
         />,
       );
@@ -794,11 +811,25 @@ export function BbAppUpdateRows({
         name,
         <RowStateControl
           state="failed"
-          buttonLabel="Retry"
-          actionLabel="Retry the download"
+          buttonLabel={appSettingsMessage(locale, "Retry")}
+          actionLabel={appSettingsMessage(locale, "Retry the download")}
           onClick={() => onRetryDesktop?.()}
         />,
-        <RowStateCaption state="failed">Download failed</RowStateCaption>,
+        <RowStateCaption state="failed">
+          {appSettingsMessage(
+            locale,
+            "Update could not be downloaded or verified.",
+          )}{" "}
+          <button
+            type="button"
+            className="underline underline-offset-2"
+            onClick={() =>
+              openUrlInExternalBrowser("https://thinkdeepwide.com/")
+            }
+          >
+            {appSettingsMessage(locale, "Download from website")}
+          </button>
+        </RowStateCaption>,
       );
     }
     if (desktopInfo.updateAvailable) {
@@ -809,14 +840,18 @@ export function BbAppUpdateRows({
 
   if (systemVersion === undefined) {
     return row(
-      <RowName name="bb app" current={null} latest={null} />,
+      <RowName
+        name={appSettingsMessage(locale, "ThinkDeepWide app")}
+        current={null}
+        latest={null}
+      />,
       <RowStateControl state="in-progress" />,
     );
   }
 
   const name = (
     <RowName
-      name="bb app"
+      name={appSettingsMessage(locale, "ThinkDeepWide app")}
       detail={
         systemVersion.updateAvailable ? (
           <span className="hidden truncate font-mono text-2xs text-muted-foreground sm:inline">
@@ -837,12 +872,18 @@ export function BbAppUpdateRows({
       <RowStateControl
         state="update-available"
         actionIcon="Copy"
-        actionLabel="Copy the upgrade command"
-        actionTooltip="Copy command"
+        actionLabel={appSettingsMessage(locale, "Copy the upgrade command")}
+        actionTooltip={appSettingsMessage(locale, "Copy command")}
         onClick={() => {
           void copyToClipboardWithToast(systemVersion.upgradeCommand, {
-            successMessage: "Upgrade command copied",
-            errorMessage: "Couldn't copy upgrade command",
+            successMessage: appSettingsMessage(
+              locale,
+              "Upgrade command copied",
+            ),
+            errorMessage: appSettingsMessage(
+              locale,
+              "Couldn't copy upgrade command",
+            ),
           });
         }}
       />,
@@ -859,6 +900,7 @@ interface MachineUpdatesRowsProps {
   failuresByJobKey?: ReadonlyMap<string, ProviderCliInstallFailure>;
   onStartInstall: (hostId: string, issue: ProviderCliActionableIssue) => void;
   onOpenProvider: (providerId: string) => void;
+  settingsSurface?: SettingsSurface;
 }
 
 function machineHasRelevantHealthStatus(
@@ -916,6 +958,7 @@ export function BbDaemonUpdateRow({
   onRetryDaemonUpdate: (hostId: string) => void;
   onOpenMachine: (hostId: string) => void;
 }) {
+  const locale = useAppLocale();
   const { host } = machine;
   const updateStalled =
     machine.canRetryDaemonUpdate && hostUpdateIsStalled(host, now);
@@ -924,10 +967,12 @@ export function BbDaemonUpdateRow({
   const offline = host.status !== "connected";
 
   const daemonCaption = updateStalled ? (
-    <RowStateCaption state="failed">Update didn&apos;t finish</RowStateCaption>
+    <RowStateCaption state="failed">
+      {appSettingsMessage(locale, "Update didn't finish")}
+    </RowStateCaption>
   ) : machineIsAhead ? (
     <RowStateCaption state="offline">
-      Update this app to reconnect
+      {appSettingsMessage(locale, "Update this app to reconnect")}
     </RowStateCaption>
   ) : null;
 
@@ -935,14 +980,16 @@ export function BbDaemonUpdateRow({
     <ResourceRow
       className={ROW_SPACING}
       actionsVisibility="always"
-      openLabel={`Open ${host.name} settings`}
+      openLabel={appSettingsMessage(locale, "Open {name} settings", {
+        name: host.name,
+      })}
       onOpen={() => onOpenMachine(host.id)}
       leading={
         <span data-bb-update-role="daemon" aria-hidden>
-          <BbLogo className="size-4" />
+          <ThinkDeepWideLogo className="size-4" />
         </span>
       }
-      title="bb daemon"
+      title={appSettingsMessage(locale, "ThinkDeepWide daemon")}
       state={daemonCaption}
       trailingMeta={null}
       actions={
@@ -951,8 +998,10 @@ export function BbDaemonUpdateRow({
         ) : updateStalled ? (
           <RowStateControl
             state="failed"
-            buttonLabel="Retry"
-            actionLabel={`Retry on ${host.name} now`}
+            buttonLabel={appSettingsMessage(locale, "Retry")}
+            actionLabel={appSettingsMessage(locale, "Retry on {name} now", {
+              name: host.name,
+            })}
             loading={retryUpdatePending}
             onClick={() => onRetryDaemonUpdate(host.id)}
           />
@@ -975,12 +1024,15 @@ export function ProviderCliCheckRow({
   onRecheckClis: (hostId: string) => void;
   onOpenMachine: (hostId: string) => void;
 }) {
+  const locale = useAppLocale();
   const { host } = machine;
   return (
     <ResourceRow
       className={ROW_SPACING}
       actionsVisibility="always"
-      openLabel={`Open ${host.name} settings`}
+      openLabel={appSettingsMessage(locale, "Open {name} settings", {
+        name: host.name,
+      })}
       onOpen={() => onOpenMachine(host.id)}
       leading={
         <Icon
@@ -989,18 +1041,20 @@ export function ProviderCliCheckRow({
           className="size-3.5 text-muted-foreground"
         />
       }
-      title="Provider CLIs"
+      title={appSettingsMessage(locale, "Provider CLIs")}
       state={
         <RowStateCaption state="failed">
-          Couldn&apos;t check for updates
+          {appSettingsMessage(locale, "Couldn't check for updates")}
         </RowStateCaption>
       }
       trailingMeta={null}
       actions={
         <RowStateControl
           state="failed"
-          buttonLabel="Retry"
-          actionLabel={`Check ${host.name}'s CLIs again`}
+          buttonLabel={appSettingsMessage(locale, "Retry")}
+          actionLabel={appSettingsMessage(locale, "Check {name}'s CLIs again", {
+            name: host.name,
+          })}
           loading={machine.statusFetching}
           onClick={() => onRecheckClis(host.id)}
         />
@@ -1030,125 +1084,181 @@ export function MachineUpdatesRows({
   failuresByJobKey = EMPTY_PROVIDER_CLI_FAILURES,
   onStartInstall,
   onOpenProvider,
+  settingsSurface,
 }: MachineUpdatesRowsProps) {
+  const locale = useAppLocale();
   const { host } = machine;
   const providerRoster = useSystemProviders().data;
   const providerEntries = visibleInstalledProviderEntries(machine);
+  const bundledEntries =
+    settingsSurface === "unsupported-bb"
+      ? []
+      : providerEntries.filter((entry) =>
+          isBundledEngineProvider(entry.provider),
+        );
+  const optionalEntries =
+    settingsSurface === "product"
+      ? []
+      : providerEntries.filter(
+          (entry) => !isBundledEngineProvider(entry.provider),
+        );
   const issuesByProvider = new Map(
-    visibleProviderUpdateIssues(machine).map((issue) => [
-      issue.provider,
-      issue,
-    ]),
+    visibleProviderUpdateIssues(machine)
+      .filter((issue) => {
+        if (settingsSurface === "product") {
+          return false;
+        }
+        if (settingsSurface === "unsupported-bb") {
+          return !isBundledEngineProvider(issue.provider);
+        }
+        return true;
+      })
+      .map((issue) => [issue.provider, issue]),
   );
 
-  if (providerEntries.length === 0) {
+  if (bundledEntries.length === 0 && optionalEntries.length === 0) {
     return null;
   }
 
-  const rows = providerEntries.map(({ provider, status }) => {
-    const issue = issuesByProvider.get(provider) ?? null;
-    const state = providerRowState({ issue });
-    const jobKey = providerCliJobKey(host.id, provider);
-    const running = runningJobKey === jobKey;
-    const queued = queuedJobKeys.has(jobKey);
-    const storedFailure = failuresByJobKey.get(jobKey) ?? null;
-    const failure =
-      issue !== null && storedFailure?.issueFingerprint === issue.fingerprint
-        ? storedFailure
-        : null;
-    const actionable =
-      issue !== null && hasProviderCliAction(issue) && !running && !queued;
-    const providerId = provider;
-    const providerInfo = providerRoster?.find(
-      (candidate) => candidate.id === providerId,
-    );
-    const ProviderIcon = getProviderIconInfo(
-      providerId,
-      providerInfo ?? null,
-    )?.icon;
-    return (
-      <ResourceRow
-        key={provider}
-        className={ROW_SPACING}
-        actionsVisibility="always"
-        openLabel={`Open ${status.displayName} settings`}
-        onOpen={() => onOpenProvider(providerId)}
-        leading={
-          ProviderIcon === undefined ? null : (
-            <span
-              data-provider-icon={providerId}
-              aria-hidden
-              className="flex size-3.5 shrink-0 items-center justify-center"
-            >
-              <ProviderIcon className="size-3.5 text-muted-foreground" />
+  const rowsFor = (entries: ProviderCliStatusEntry[]) =>
+    entries.map(({ provider, status }) => {
+      const issue = issuesByProvider.get(provider) ?? null;
+      const state = providerRowState({ issue });
+      const jobKey = providerCliJobKey(host.id, provider);
+      const running = runningJobKey === jobKey;
+      const queued = queuedJobKeys.has(jobKey);
+      const storedFailure = failuresByJobKey.get(jobKey) ?? null;
+      const failure =
+        issue !== null && storedFailure?.issueFingerprint === issue.fingerprint
+          ? storedFailure
+          : null;
+      const actionable =
+        issue !== null && hasProviderCliAction(issue) && !running && !queued;
+      const providerId = provider;
+      const providerInfo = providerRoster?.find(
+        (candidate) => candidate.id === providerId,
+      );
+      const ProviderIcon = getProviderIconInfo(
+        providerId,
+        providerInfo ?? null,
+      )?.icon;
+      return (
+        <ResourceRow
+          key={provider}
+          className={ROW_SPACING}
+          actionsVisibility="always"
+          openLabel={appSettingsMessage(locale, "Open {name} settings", {
+            name: localizeSettingsText(locale, status.displayName),
+          })}
+          onOpen={() => onOpenProvider(providerId)}
+          leading={
+            ProviderIcon === undefined ? null : (
+              <span
+                data-provider-icon={providerId}
+                aria-hidden
+                className="flex size-3.5 shrink-0 items-center justify-center"
+              >
+                <ProviderIcon className="size-3.5 text-muted-foreground" />
+              </span>
+            )
+          }
+          title={localizeSettingsText(locale, status.displayName)}
+          titleMeta={
+            <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+              <RowVersions
+                current={status.currentVersion}
+                latest={issue !== null ? status.latestVersion : null}
+              />
+              {failure === null ? null : (
+                <>
+                  <RowStateCaption state="failed">
+                    {appSettingsMessage(locale, "Failed")}
+                  </RowStateCaption>
+                  <code
+                    role="alert"
+                    className="rounded bg-muted/70 px-1.5 py-0.5 font-mono text-xs text-destructive"
+                  >
+                    {failure.logDialogState.message}
+                  </code>
+                </>
+              )}
             </span>
-          )
-        }
-        title={status.displayName}
-        titleMeta={
-          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-            <RowVersions
-              current={status.currentVersion}
-              latest={issue !== null ? status.latestVersion : null}
-            />
-            {failure === null ? null : (
-              <>
-                <RowStateCaption state="failed">Failed</RowStateCaption>
-                <code
-                  role="alert"
-                  className="rounded bg-muted/70 px-1.5 py-0.5 font-mono text-xs text-destructive"
-                >
-                  {failure.logDialogState.message}
-                </code>
-              </>
-            )}
-          </span>
-        }
-        trailingMeta={null}
-        actions={
-          running ? (
-            <RowStateControl live state="in-progress" />
-          ) : queued ? (
-            <RowStateControl live state="in-progress" />
-          ) : failure !== null ? (
-            <span className="flex items-center gap-1">
-              <UpdateActionButton
-                label={`View ${status.displayName} update log`}
-                tooltipLabel="View log"
-                icon="File"
-                onClick={() =>
-                  openProviderCliInstallLog(failure.logDialogState)
+          }
+          trailingMeta={null}
+          actions={
+            running ? (
+              <RowStateControl live state="in-progress" />
+            ) : queued ? (
+              <RowStateControl live state="in-progress" />
+            ) : failure !== null ? (
+              <span className="flex items-center gap-1">
+                <UpdateActionButton
+                  label={appSettingsMessage(locale, "View {name} update log", {
+                    name: localizeSettingsText(locale, status.displayName),
+                  })}
+                  tooltipLabel={appSettingsMessage(locale, "View log")}
+                  icon="File"
+                  onClick={() =>
+                    openProviderCliInstallLog(failure.logDialogState)
+                  }
+                />
+                {actionable ? (
+                  <RowStateControl
+                    state="failed"
+                    actionLabel={appSettingsMessage(
+                      locale,
+                      "Retry {name} on {host}",
+                      {
+                        name: localizeSettingsText(locale, status.displayName),
+                        host: host.name,
+                      },
+                    )}
+                    actionTooltip={appSettingsMessage(locale, "Retry")}
+                    onClick={() => onStartInstall(host.id, issue)}
+                  />
+                ) : null}
+              </span>
+            ) : state === null ? null : (
+              <RowStateControl
+                state={state}
+                actionLabel={
+                  actionable
+                    ? appSettingsMessage(locale, "{action} {name} on {host}", {
+                        action: localizeSettingsText(
+                          locale,
+                          issue.action.label,
+                        ),
+                        name: localizeSettingsText(locale, status.displayName),
+                        host: host.name,
+                      })
+                    : undefined
+                }
+                actionTooltip={
+                  actionable
+                    ? localizeSettingsText(locale, issue.action.label)
+                    : undefined
+                }
+                onClick={
+                  actionable ? () => onStartInstall(host.id, issue) : undefined
                 }
               />
-              {actionable ? (
-                <RowStateControl
-                  state="failed"
-                  actionLabel={`Retry ${status.displayName} on ${host.name}`}
-                  actionTooltip="Retry"
-                  onClick={() => onStartInstall(host.id, issue)}
-                />
-              ) : null}
-            </span>
-          ) : state === null ? null : (
-            <RowStateControl
-              state={state}
-              actionLabel={
-                actionable
-                  ? `${issue.action.label} ${status.displayName} on ${host.name}`
-                  : undefined
-              }
-              actionTooltip={actionable ? issue.action.label : undefined}
-              onClick={
-                actionable ? () => onStartInstall(host.id, issue) : undefined
-              }
-            />
-          )
-        }
-      />
-    );
-  });
+            )
+          }
+        />
+      );
+    });
 
-  return <>{rows}</>;
+  return (
+    <>
+      {rowsFor(bundledEntries)}
+      {optionalEntries.length > 0 ? (
+        <div className="px-px pt-2 text-xs font-medium text-muted-foreground">
+          {appSettingsMessage(locale, "Optional CLIs")}
+        </div>
+      ) : null}
+      {rowsFor(optionalEntries)}
+    </>
+  );
 }
 
 export function MachineUpdatesSection({
@@ -1160,6 +1270,7 @@ export function MachineUpdatesSection({
   isThisMachine: boolean;
   children: ReactNode;
 }) {
+  const locale = useAppLocale();
   return (
     <div data-updates-machine={machine.host.id}>
       <div data-updates-domain="machine">
@@ -1173,7 +1284,9 @@ export function MachineUpdatesSection({
               />
               <span className="truncate">{machine.host.name}</span>
               {isThisMachine ? (
-                <SettingsBadge>This machine</SettingsBadge>
+                <SettingsBadge>
+                  {appSettingsMessage(locale, "This machine")}
+                </SettingsBadge>
               ) : null}
             </span>
           }
@@ -1192,14 +1305,112 @@ export function MachineUpdatesFleetSection({
   action?: ReactNode;
   children: ReactNode;
 }) {
+  const locale = useAppLocale();
   return (
     <SettingsSection
       action={action}
       bodyClassName="border-0 bg-transparent p-0"
-      description="Manage bb and provider CLI updates across all machines."
-      title="Machine updates"
+      description={appSettingsMessage(
+        locale,
+        "Manage ThinkDeepWide, bundled engines, and optional provider CLIs across all machines.",
+      )}
+      title={appSettingsMessage(locale, "Machine updates")}
     >
       <div className="space-y-6 pt-1.5">{children}</div>
+    </SettingsSection>
+  );
+}
+
+function formatUpdateCacheSize(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB"] as const;
+  let value = bytes;
+  let unitIndex = 0;
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024;
+    unitIndex += 1;
+  }
+  const formatted = new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: unitIndex === 0 ? 0 : 1,
+  }).format(value);
+  return `${formatted} ${units[unitIndex]}`;
+}
+
+function UpdateCacheSection({
+  desktopApi,
+  desktopInfo,
+}: {
+  desktopApi: BbDesktopApi | null;
+  desktopInfo: BbDesktopInfo | null;
+}) {
+  const locale = useAppLocale();
+  const [isClearing, setIsClearing] = useState(false);
+  const cachedUpdateBytes = desktopInfo?.cachedUpdateBytes;
+
+  if (
+    desktopApi?.clearUpdateCache === undefined ||
+    cachedUpdateBytes === undefined ||
+    cachedUpdateBytes <= 0
+  ) {
+    return null;
+  }
+
+  async function clearCache(): Promise<void> {
+    const api = desktopApi;
+    if (isClearing || api?.clearUpdateCache === undefined) {
+      return;
+    }
+    setIsClearing(true);
+    try {
+      await api.clearUpdateCache();
+      await api.getInfo();
+    } catch (error) {
+      appToast.error(
+        appSettingsMessage(locale, "Couldn't clear update cache"),
+        { description: checkErrorDescription(error) },
+      );
+    } finally {
+      setIsClearing(false);
+    }
+  }
+
+  return (
+    <SettingsSection
+      description={appSettingsMessage(
+        locale,
+        "Keeps one installed-version package for future updates. Clearing it does not delete your conversations.",
+      )}
+      title={appSettingsMessage(locale, "Update cache")}
+    >
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <p className="text-sm text-foreground">
+            {appSettingsMessage(locale, "Cached package")}
+          </p>
+          <p
+            className="mt-0.5 text-xs tabular-nums text-subtle-foreground/75"
+            data-update-cache-size
+          >
+            {formatUpdateCacheSize(cachedUpdateBytes)}
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={isClearing}
+          aria-busy={isClearing}
+          onClick={() => {
+            void clearCache();
+          }}
+        >
+          <Icon
+            aria-hidden
+            name={isClearing ? "Spinner" : "Trash2"}
+            className={cn("size-3.5", isClearing && "animate-spin")}
+          />
+          {appSettingsMessage(locale, "Clear cache")}
+        </Button>
+      </div>
     </SettingsSection>
   );
 }
@@ -1215,11 +1426,14 @@ function useNow(intervalMs: number): number {
 
 interface UpdatesSettingsSectionProps {
   showChangelogPreview?: boolean;
+  settingsSurface?: SettingsSurface;
 }
 
 export function UpdatesSettingsSection({
   showChangelogPreview = false,
+  settingsSurface,
 }: UpdatesSettingsSectionProps = {}) {
+  const locale = useAppLocale();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const inventory = useUpdateInventory();
@@ -1238,10 +1452,20 @@ export function UpdatesSettingsSection({
     hostId: string;
     issue: ProviderCliIssue;
   }[] = inventory.machines.flatMap((machine) =>
-    visibleProviderUpdateIssues(machine).map((issue) => ({
-      hostId: machine.host.id,
-      issue,
-    })),
+    visibleProviderUpdateIssues(machine)
+      .filter((issue) => {
+        if (settingsSurface === "product") {
+          return false;
+        }
+        if (settingsSurface === "unsupported-bb") {
+          return !isBundledEngineProvider(issue.provider);
+        }
+        return true;
+      })
+      .map((issue) => ({
+        hostId: machine.host.id,
+        issue,
+      })),
   );
   const actionableIssues = visibleProviderIssues
     .filter(
@@ -1324,7 +1548,11 @@ export function UpdatesSettingsSection({
           (candidate) => candidate.host.id === hostId,
         );
         appToast.success(
-          `Retrying the update on ${machine?.host.name ?? "the requested machine"}`,
+          appSettingsMessage(locale, "Retrying the update on {name}", {
+            name:
+              machine?.host.name ??
+              appSettingsMessage(locale, "the requested machine"),
+          }),
         );
       },
     });
@@ -1335,17 +1563,21 @@ export function UpdatesSettingsSection({
       retryHostUpdate.mutate(machine.host.id);
     }
     appToast.success(
-      `Retrying the update on ${stalledMachines.length} machines`,
+      appSettingsMessage(locale, "Retrying the update on {count} machines", {
+        count: stalledMachines.length,
+      }),
     );
   }
 
   const updateAllButton =
     actionableIssues.length > 1 ? (
       <UpdateActionButton
-        label={`Update all ${actionableIssues.length} CLI tools`}
-        tooltipLabel="Update all"
+        label={appSettingsMessage(locale, "Update all {count} CLI tools", {
+          count: actionableIssues.length,
+        })}
+        tooltipLabel={appSettingsMessage(locale, "Update all")}
         icon={UPDATE_ACTION_ICON}
-        visibleLabel="Update all"
+        visibleLabel={appSettingsMessage(locale, "Update all")}
         variant="default"
         onClick={() => {
           for (const { hostId, issue } of actionableIssues) {
@@ -1357,8 +1589,10 @@ export function UpdatesSettingsSection({
   const retryAllButton =
     stalledMachines.length > BULK_RETRY_THRESHOLD ? (
       <UpdateActionButton
-        label={`Update all ${stalledMachines.length} machines now`}
-        visibleLabel="Retry all"
+        label={appSettingsMessage(locale, "Update all {count} machines now", {
+          count: stalledMachines.length,
+        })}
+        visibleLabel={appSettingsMessage(locale, "Retry all")}
         icon="RotateCcw"
         iconPosition="end"
         variant="default"
@@ -1370,7 +1604,7 @@ export function UpdatesSettingsSection({
     retryAllButton !== null || updateAllButton !== null ? (
       <div
         role="toolbar"
-        aria-label="Bulk update actions"
+        aria-label={appSettingsMessage(locale, "Bulk update actions")}
         className="flex flex-wrap items-center justify-end gap-2"
       >
         {retryAllButton}
@@ -1384,7 +1618,10 @@ export function UpdatesSettingsSection({
 
       <MachineUpdatesFleetSection action={bulkActions}>
         {visibleMachines.length === 0 ? (
-          <ResourceListState state="empty" message="No machines available." />
+          <ResourceListState
+            state="empty"
+            message={appSettingsMessage(locale, "No machines available.")}
+          />
         ) : (
           visibleMachines.map((machine) => {
             const ownsApp = machine.host.id === appMachine?.host.id;
@@ -1411,9 +1648,12 @@ export function UpdatesSettingsSection({
                         ? null
                         : () => {
                             void desktopApi.installUpdate().catch((error) => {
-                              appToast.error("Relaunch failed", {
-                                description: checkErrorDescription(error),
-                              });
+                              appToast.error(
+                                appSettingsMessage(locale, "Relaunch failed"),
+                                {
+                                  description: checkErrorDescription(error),
+                                },
+                              );
                             });
                           }
                     }
@@ -1422,9 +1662,15 @@ export function UpdatesSettingsSection({
                         ? null
                         : () => {
                             void desktopApi.checkForUpdates().catch((error) => {
-                              appToast.error("Update retry failed", {
-                                description: checkErrorDescription(error),
-                              });
+                              appToast.error(
+                                appSettingsMessage(
+                                  locale,
+                                  "Update retry failed",
+                                ),
+                                {
+                                  description: checkErrorDescription(error),
+                                },
+                              );
                             });
                           }
                     }
@@ -1463,11 +1709,16 @@ export function UpdatesSettingsSection({
                   runningJobKey={runningJobKey}
                   queuedJobKeys={queuedJobKeys}
                   failuresByJobKey={failuresByJobKey}
+                  settingsSurface={settingsSurface}
                   onStartInstall={(hostId, issue) =>
                     startInstall({ hostId, issue })
                   }
                   onOpenProvider={() =>
-                    navigate(getSettingsRoutePath("providers"))
+                    navigate(
+                      settingsSurface === "unsupported-bb"
+                        ? `${getSettingsRoutePath("providers")}?bb=1`
+                        : getSettingsRoutePath("providers"),
+                    )
                   }
                 />
               </MachineUpdatesSection>
@@ -1475,6 +1726,7 @@ export function UpdatesSettingsSection({
           })
         )}
       </MachineUpdatesFleetSection>
+      <UpdateCacheSection desktopApi={desktopApi} desktopInfo={desktopInfo} />
     </div>
   );
 }

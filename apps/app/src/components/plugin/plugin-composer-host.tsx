@@ -16,6 +16,7 @@ import type { PromptDraftState } from "@bb/client-core";
 
 export interface PluginComposerHost {
   scope: PluginComposerScope;
+  experimentalSelectedConversationNodeId?: string;
   textEffectKey: string;
   getCurrent(): PromptDraftState;
   subscribeDraft(listener: () => void): () => void;
@@ -76,6 +77,7 @@ export function useComposerHostDraftNotifier(
 
 interface PluginComposerViewModelInput {
   scope: PluginComposerScope;
+  experimentalSelectedConversationNodeId?: string;
   layout: ComposerView["layout"];
   text: string;
   attachmentCount: number;
@@ -85,6 +87,7 @@ interface PluginComposerViewModelInput {
 
 export function usePluginComposerViewModel({
   scope,
+  experimentalSelectedConversationNodeId,
   layout,
   text,
   attachmentCount,
@@ -94,6 +97,12 @@ export function usePluginComposerViewModel({
   return useMemo(
     () => ({
       scope,
+      ...(experimentalSelectedConversationNodeId === undefined
+        ? {}
+        : {
+            experimental_selectedConversationNodeId:
+              experimentalSelectedConversationNodeId,
+          }),
       layout,
       draft: {
         text,
@@ -102,7 +111,15 @@ export function usePluginComposerViewModel({
       },
       run: { isRunning, isSubmitting },
     }),
-    [attachmentCount, isRunning, isSubmitting, layout, scope, text],
+    [
+      attachmentCount,
+      experimentalSelectedConversationNodeId,
+      isRunning,
+      isSubmitting,
+      layout,
+      scope,
+      text,
+    ],
   );
 }
 

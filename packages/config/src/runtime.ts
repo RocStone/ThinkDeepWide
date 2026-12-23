@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
-import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, delimiter } from "node:path";
+import { discoverModifiedEnginePaths } from "./engine-paths.js";
 
 export type BbRuntimeMode = "dev" | "prod";
 
@@ -14,16 +15,25 @@ interface DevPortSet {
 
 export interface DevInstanceConfig {
   dataDir: string;
+  desktopUserDataDir: string;
   homeDir: string;
   instanceId: string;
+  instanceRoot: string;
   ports: DevPortSet;
   repoRoot: string;
   serverUrl: string;
 }
 
 interface ResolveDevInstanceConfigArgs {
+  env?: NodeJS.ProcessEnv;
   homeDir: string;
   repoRoot: string;
+}
+
+interface ResolveDevInstanceDataDirArgs {
+  env: NodeJS.ProcessEnv;
+  homeDir: string;
+  instanceId: string;
 }
 
 interface DevProcessEnvArgs {
@@ -78,8 +88,18 @@ interface ResolvePortFromEnvArgs {
   name: string;
 }
 
-const BB_PROD_DATA_DIR_NAME = ".bb";
-const BB_DEV_DATA_ROOT_DIR = ".bb-dev";
+export const BB_PROD_DATA_DIR_NAME = ".thinkdeepwide";
+export const BB_DEV_DATA_DIR_ENV = "BB_DEV_DATA_DIR";
+export const BB_DEV_USE_ISOLATED_DATA_ENV = "BB_DEV_USE_ISOLATED_DATA";
+export const BB_DEV_DATA_ROOT_DIR = ".thinkdeepwide-dev";
+export const LEGACY_BB_DEV_DATA_ROOT_DIRS = [
+  ".chattree-dev",
+  ".bb-dev",
+] as const;
+export const LEGACY_BB_DEV_DATA_ROOT_DIR = LEGACY_BB_DEV_DATA_ROOT_DIRS[0];
+export const BB_NIGHTLY_DATA_DIR_NAME = ".thinkdeepwide-nightly";
+export const BB_NIGHTLY_SERVER_PORT = 38888;
+export const BB_NIGHTLY_HOST_DAEMON_PORT = 38889;
 export const BB_PROD_SERVER_PORT = 38886;
 export const BB_PROD_HOST_DAEMON_PORT = 38887;
 export const BB_LOOPBACK_HOST = "127.0.0.1";
@@ -141,6 +161,8 @@ function resolvePortOffset(repoRootPath: string): number {
 function reservePackagedAppPorts(port: number): number {
   if (port === BB_PROD_SERVER_PORT) return 59_000;
   if (port === BB_PROD_HOST_DAEMON_PORT) return 59_001;
+  if (port === BB_NIGHTLY_SERVER_PORT) return 59_002;
+  if (port === BB_NIGHTLY_HOST_DAEMON_PORT) return 59_003;
   return port;
 }
 
@@ -177,6 +199,12 @@ export function resolveProdDataDir(args: ResolveProdDataDirArgs): string {
   return join(args.homeDir, BB_PROD_DATA_DIR_NAME);
 }
 
+export function resolveExistingProdDataDir(
+  args: ResolveProdDataDirArgs,
+): string {
+  return resolveProdDataDir(args);
+}
+
 export function parseDataDirEnvValue(args: ParseDataDirEnvValueArgs): string {
   const trimmedDataDir = args.rawDataDir.trim();
   if (trimmedDataDir.length === 0) {
@@ -200,17 +228,40 @@ export function resolveConfiguredDataDir(
   });
 }
 
+export function resolveDevInstanceDataDir(
+  args: ResolveDevInstanceDataDirArgs,
+): string {
+  const rawOverride = args.env[BB_DEV_DATA_DIR_ENV]?.trim();
+  if (rawOverride !== undefined && rawOverride.length > 0) {
+    return parseDataDirEnvValue({
+      homeDir: args.homeDir,
+      rawDataDir: rawOverride,
+    });
+  }
+  if (args.env[BB_DEV_USE_ISOLATED_DATA_ENV] === "1") {
+    return join(args.homeDir, BB_DEV_DATA_ROOT_DIR, args.instanceId);
+  }
+  return resolveExistingProdDataDir({ homeDir: args.homeDir });
+}
+
 export function resolveDevInstanceConfig(
   args: ResolveDevInstanceConfigArgs,
 ): DevInstanceConfig {
   const instanceId = resolveInstanceId(args);
-  const dataDir = join(args.homeDir, BB_DEV_DATA_ROOT_DIR, instanceId);
+  const instanceRoot = join(args.homeDir, BB_DEV_DATA_ROOT_DIR, instanceId);
+  const dataDir = resolveDevInstanceDataDir({
+    env: args.env ?? process.env,
+    homeDir: args.homeDir,
+    instanceId,
+  });
   const ports = resolvePorts(args.repoRoot);
   const serverUrl = `http://${BB_LOOPBACK_HOST}:${ports.serverPort}`;
   return {
     dataDir,
+    desktopUserDataDir: join(instanceRoot, "desktop"),
     homeDir: args.homeDir,
     instanceId,
+    instanceRoot,
     ports,
     repoRoot: args.repoRoot,
     serverUrl,
@@ -221,6 +272,7 @@ export function resolveCurrentDevInstanceConfig(
   repoRoot: string,
 ): DevInstanceConfig {
   return resolveDevInstanceConfig({
+    env: process.env,
     homeDir: homedir(),
     repoRoot,
   });
@@ -229,7 +281,9 @@ export function resolveCurrentDevInstanceConfig(
 export function resolveInheritedDevSkillsRootPaths(
   args: ResolveInheritedDevSkillsRootPathsArgs,
 ): string[] {
-  const roots = [join(resolveProdDataDir({ homeDir: args.homeDir }), "skills")];
+  const roots = [
+    join(resolveExistingProdDataDir({ homeDir: args.homeDir }), "skills"),
+  ];
   const segments = resolve(args.repoRoot).split(/[\\/]+/u);
   const worktreesIndex = segments.lastIndexOf(MANAGED_WORKTREE_DIR_NAME);
   if (worktreesIndex <= 0) {
@@ -253,7 +307,7 @@ export function resolveRuntimeDataDir(args: ResolveRuntimeDataDirArgs): string {
   }
 
   if (args.mode === "prod") {
-    return resolveProdDataDir({ homeDir: args.homeDir });
+    return resolveExistingProdDataDir({ homeDir: args.homeDir });
   }
 
   if (args.repoRoot === undefined) {
@@ -261,6 +315,7 @@ export function resolveRuntimeDataDir(args: ResolveRuntimeDataDirArgs): string {
   }
 
   return resolveDevInstanceConfig({
+    env: args.env,
     homeDir: args.homeDir,
     repoRoot: args.repoRoot,
   }).dataDir;
@@ -320,6 +375,11 @@ export function toDevProcessEnv(args: DevProcessEnvArgs): NodeJS.ProcessEnv {
     homeDir: args.config.homeDir,
     repoRoot: args.config.repoRoot,
   });
+  const discoveredEngines = discoverModifiedEnginePaths({
+    dataDir: args.config.dataDir,
+    env,
+    repoRoot: args.config.repoRoot,
+  });
   return {
     ...env,
     BB_DATA_DIR: args.config.dataDir,
@@ -330,6 +390,7 @@ export function toDevProcessEnv(args: DevProcessEnvArgs): NodeJS.ProcessEnv {
     BB_SERVER_PORT: String(args.config.ports.serverPort),
     BB_SERVER_URL: args.config.serverUrl,
     NODE_ENV: "development",
+    ...discoveredEngines,
   };
 }
 

@@ -68,7 +68,7 @@ async function startThread(threadId: string): Promise<void> {
     dynamicTools: [
       {
         name: "bb_probe",
-        description: "A bb tool.",
+        description: "A tdw tool.",
         inputSchema: {
           type: "object",
           properties: { value: { type: "string" } },
@@ -238,9 +238,12 @@ it("accepts a prompt containing only a local image", async () => {
   expect(response.result).toEqual({ threadId });
   await harness.waitForTurnBoundary(threadId);
   expect(
-    harness.deltasOf(threadId).some(
-      (delta) => delta.kind === "item.textDelta" && delta.text === "Response to: ",
-    ),
+    harness
+      .deltasOf(threadId)
+      .some(
+        (delta) =>
+          delta.kind === "item.textDelta" && delta.text === "Response to: ",
+      ),
   ).toBe(true);
 });
 
@@ -250,7 +253,7 @@ it("a child's tool and prompt files go with the child after release and failed c
     dynamicTools: [
       {
         name: "bb_probe",
-        description: "A bb tool.",
+        description: "A tdw tool.",
         inputSchema: { type: "object" },
       },
     ],

@@ -158,21 +158,27 @@ const distIndexHtmlPath = resolve(import.meta.dirname, "../dist/index.html");
 describe.skipIf(!existsSync(distIndexHtmlPath))(
   "emitted dist/index.html head order",
   () => {
-    it("puts the stylesheet and font preload before every modulepreload, after the theme script", () => {
+    it("puts the stylesheet and font preload before module assets, after the theme script", () => {
       const html = readFileSync(distIndexHtmlPath, "utf8");
       const stylesheetAt = html.search(/<link[^>]*rel="stylesheet"/);
       const fontPreloadAt = html.search(/<link[^>]*as="font"/);
-      const firstModulepreloadAt = html.search(/<link rel="modulepreload"/);
+      const firstModuleScriptAt = html.search(/<script type="module"[^>]*src=/);
+      const modulepreloadsAt = [
+        ...html.matchAll(/<link[^>]*rel="modulepreload"/g),
+      ].map((match) => match.index);
       const themeScriptAt = html.indexOf("bb.theme");
 
       expect(stylesheetAt).toBeGreaterThan(-1);
       expect(fontPreloadAt).toBeGreaterThan(-1);
-      expect(firstModulepreloadAt).toBeGreaterThan(-1);
+      expect(firstModuleScriptAt).toBeGreaterThan(-1);
       expect(themeScriptAt).toBeGreaterThan(-1);
 
-      expect(themeScriptAt).toBeLessThan(stylesheetAt);
-      expect(stylesheetAt).toBeLessThan(firstModulepreloadAt);
-      expect(fontPreloadAt).toBeLessThan(firstModulepreloadAt);
+      expect(themeScriptAt).toBeLessThan(fontPreloadAt);
+      expect(fontPreloadAt).toBeLessThan(stylesheetAt);
+      expect(stylesheetAt).toBeLessThan(firstModuleScriptAt);
+      for (const modulepreloadAt of modulepreloadsAt) {
+        expect(stylesheetAt).toBeLessThan(modulepreloadAt);
+      }
     });
   },
 );

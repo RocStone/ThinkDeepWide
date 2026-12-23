@@ -62,6 +62,14 @@ async function runHostDaemonEntrypoint(): Promise<void> {
     hostId: hostDaemonEntrypointConfig.BB_HOST_ID,
     hostName: hostDaemonEntrypointConfig.BB_HOST_NAME,
     hostType: hostDaemonEntrypointConfig.BB_HOST_TYPE,
+    codexAppServerPath: hostDaemonEntrypointConfig.BB_CODEX_APP_SERVER_PATH,
+    codexCliPath: hostDaemonEntrypointConfig.BB_CODEX_CLI_PATH,
+    codexSessionStateHome:
+      hostDaemonEntrypointConfig.BB_CODEX_SESSION_STATE_HOME,
+    codexSqliteHome: hostDaemonEntrypointConfig.BB_CODEX_SQLITE_HOME,
+    grokCliPath: hostDaemonEntrypointConfig.BB_GROK_CLI_PATH,
+    grokSessionStateHome:
+      hostDaemonEntrypointConfig.BB_GROK_SESSION_STATE_HOME,
   });
   await daemon.waitUntilStopped();
 }

@@ -2,7 +2,7 @@
 
 This frontend-only enhancement adds a theme-aware focus ring to editable bb
 surfaces without rendering a React slot. Install it from this directory and
-use `bb plugin dev` to exercise reloads.
+use `tdw plugin dev` to exercise reloads.
 
 The static rule lives in `app.css`, which is bb's preferred path for plugin
 styles. The host keeps that imported stylesheet active for the content-script

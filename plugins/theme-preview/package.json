@@ -3,14 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Preview and validate bb themes across representative app screens, components, overlays, style tokens, and contrast checks.",
+  "description": "Preview and validate ThinkDeepWide themes across representative app screens, components, overlays, style tokens, and contrast checks.",
   "engines": {
     "bb": ">=0.0",
     "bbPluginSdk": ">=0.4.6"
   },
   "bb": {
     "name": "Theme Preview",
-    "description": "Preview and validate bb themes across representative app screens, components, overlays, style tokens, and contrast checks.",
+    "description": "Preview and validate ThinkDeepWide themes across representative app screens, components, overlays, style tokens, and contrast checks.",
     "branding": {
       "icon": "Palette"
     },
@@ -39,7 +39,7 @@
     "@radix-ui/react-dialog": "^1.1.19",
     "@radix-ui/react-dropdown-menu": "^2.1.20",
     "@testing-library/react": "^16.3.2",
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "jsdom": "^29.0.1",

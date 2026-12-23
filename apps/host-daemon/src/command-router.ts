@@ -62,6 +62,8 @@ interface ReadWriteLaneIdleArgs {
 type CommandRouterTask = Promise<HostDaemonCommandResultForCommand>;
 
 export interface CommandRouterOptions {
+  hostId?: string;
+  sessionId?: () => string | null;
   dataDir: CommandDispatchOptions["dataDir"];
   fetchProjectAttachment: CommandDispatchOptions["fetchProjectAttachment"];
   fetchSkillTree?: CommandDispatchOptions["fetchSkillTree"];
@@ -79,6 +81,7 @@ export interface CommandRouterOptions {
   pluginHostManager?: PluginHostManager;
   ensureConnectTunnelIdentity?: CommandDispatchOptions["ensureConnectTunnelIdentity"];
   threadStorageRootPath: string;
+  codexSessionStateHome?: CommandDispatchOptions["codexSessionStateHome"];
   logger: CommandRouterLogger;
 }
 
@@ -178,7 +181,9 @@ export class CommandRouter {
     }
     const environmentLaneMode = hostDaemonEnvironmentLaneForCommand(command);
     const result =
-      environmentLaneMode && "environmentId" in command
+      environmentLaneMode &&
+      "environmentId" in command &&
+      typeof command.environmentId === "string"
         ? this.runInEnvironmentLane(
             command.environmentId,
             environmentLaneMode,
@@ -213,7 +218,9 @@ export class CommandRouter {
   private async executeLiveDaemonCommandBody(
     command: HostDaemonCommand,
   ): Promise<HostDaemonCommandResultForCommand> {
-    const result = await dispatchCommand(command, this.createDispatchOptions());
+    const result = await dispatchCommand(command, {
+      ...this.createDispatchOptions(),
+    });
     if (shouldFlushEventsBeforeReportingCommandResult(command)) {
       await this.options.eventSink.flush();
     }
@@ -277,6 +284,8 @@ export class CommandRouter {
 
   private createDispatchOptions(): CommandDispatchOptions {
     return {
+      hostId: this.options.hostId,
+      sessionId: this.options.sessionId,
       fetchProjectAttachment: this.options.fetchProjectAttachment,
       fetchSkillTree: this.options.fetchSkillTree,
       fetchPluginHostArtifact: this.options.fetchPluginHostArtifact,
@@ -293,6 +302,7 @@ export class CommandRouter {
       resolveInteractiveRequest: this.options.resolveInteractiveRequest,
       ensureConnectTunnelIdentity: this.options.ensureConnectTunnelIdentity,
       threadStorageRootPath: this.options.threadStorageRootPath,
+      codexSessionStateHome: this.options.codexSessionStateHome,
       logger: this.options.logger,
     };
   }
@@ -447,6 +457,8 @@ export class CommandRouter {
       case "thread.stop":
       case "thread.plan.cancel":
       case "thread.goal.clear":
+      case "thread.goal.set":
+      case "thread.goal.status.set":
         return `${command.environmentId}\0thread:${command.threadId}`;
       default:
         return null;

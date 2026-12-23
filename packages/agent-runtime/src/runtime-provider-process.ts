@@ -52,6 +52,9 @@ interface RuntimeProviderProcessManagerArgs {
     options: CreateBridgeAdapterOptions,
   ) => BridgeProtocolAdapter;
   bridgeBundleDir: string | undefined;
+  codexCliPath?: string;
+  codexAppServerPath?: string;
+  codexSqliteHome?: string;
   bridgeNodeEnv?: Record<string, string>;
   bridgeNodeExecutablePath?: string;
   captureThreadExitState: (
@@ -356,6 +359,15 @@ export class RuntimeProviderProcessManager {
       additionalWorkspaceWriteRoots: this.args.additionalWorkspaceWriteRoots,
       bridgeLaunch,
       bridgeBundleDir: this.args.bridgeBundleDir,
+      ...(this.args.codexCliPath !== undefined
+        ? { codexCliPath: this.args.codexCliPath }
+        : {}),
+      ...(this.args.codexAppServerPath !== undefined
+        ? { codexAppServerPath: this.args.codexAppServerPath }
+        : {}),
+      ...(this.args.codexSqliteHome !== undefined
+        ? { codexSqliteHome: this.args.codexSqliteHome }
+        : {}),
       ...(this.args.bridgeNodeEnv !== undefined
         ? { bridgeNodeEnv: this.args.bridgeNodeEnv }
         : {}),
@@ -372,11 +384,19 @@ export class RuntimeProviderProcessManager {
 
   private spawnProvider(args: SpawnProviderArgs): RuntimeProviderProcess {
     const processConfig = args.adapter.process;
-    const env: NodeJS.ProcessEnv = {
-      ...sanitizeInheritedChildProcessEnv({ env: process.env }),
-      ...this.args.env,
-      ...processConfig.env,
-    };
+    const inheritedEnv = sanitizeInheritedChildProcessEnv({ env: process.env });
+    const env: NodeJS.ProcessEnv =
+      args.providerId === "codex"
+        ? {
+            ...inheritedEnv,
+            ...processConfig.env,
+            ...this.args.env,
+          }
+        : {
+            ...inheritedEnv,
+            ...this.args.env,
+            ...processConfig.env,
+          };
     const recordRoot = env[PROVIDER_BRIDGE_RECORD_DIR_ENV];
     if (recordRoot !== undefined && recordRoot !== "") {
       env[PROVIDER_BRIDGE_RECORD_DIR_ENV] = join(recordRoot, args.providerId);

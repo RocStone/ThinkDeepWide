@@ -9,6 +9,8 @@ function RouteMemoryTestSurface() {
   const location = useLocation();
   const {
     appRoutePath,
+    appRouteState,
+    toolsBackRouteState,
     settingsRoutePath,
     toolsBackRoutePath,
     toolsRoutePath,
@@ -21,10 +23,18 @@ function RouteMemoryTestSurface() {
         {location.search}
         {location.hash}
       </div>
-      <Link to={appRoutePath}>App</Link>
+      <div data-testid="route-state">{JSON.stringify(location.state)}</div>
+      <Link to={appRoutePath} state={appRouteState}>
+        App
+      </Link>
+      <Link to={location.pathname} state={{ selectedNodeId: "latest-node" }}>
+        Select another node
+      </Link>
       <Link to={settingsRoutePath}>Settings</Link>
       <Link to={toolsRoutePath}>Tools</Link>
-      <Link to={toolsBackRoutePath}>Tools back</Link>
+      <Link to={toolsBackRoutePath} state={toolsBackRouteState}>
+        Tools back
+      </Link>
       <Link to="/extensions/plugins/ui-patterns?tab=settings#source">
         Plugin detail
       </Link>
@@ -39,6 +49,33 @@ function RouteMemoryTestSurface() {
 
 describe("useAppSettingsRouteMemory", () => {
   afterEach(cleanup);
+
+  it("remembers state-only node changes through Settings and Extensions", () => {
+    render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: "/projects/p/threads/t",
+            state: { selectedNodeId: "old-node" },
+          },
+        ]}
+      >
+        <RouteMemoryTestSurface />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("link", { name: "Select another node" }));
+    fireEvent.click(screen.getByRole("link", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("link", { name: "Codex settings" }));
+    fireEvent.click(screen.getByRole("link", { name: "App" }));
+    expect(JSON.parse(screen.getByTestId("route-state").textContent!)).toEqual({
+      selectedNodeId: "latest-node",
+    });
+    fireEvent.click(screen.getByRole("link", { name: "Tools" }));
+    fireEvent.click(screen.getByRole("link", { name: "Tools back" }));
+    expect(JSON.parse(screen.getByTestId("route-state").textContent!)).toEqual({
+      selectedNodeId: "latest-node",
+    });
+  });
 
   it("switches between the most recent app and settings routes", () => {
     render(

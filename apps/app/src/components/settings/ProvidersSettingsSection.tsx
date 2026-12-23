@@ -31,11 +31,18 @@ import {
 import { useSystemProviders } from "@/hooks/queries/system-queries";
 import { getProviderIconInfo } from "@/lib/provider-icon";
 import { ProviderIconMark } from "./ProviderIconMark";
+import { appSettingsMessage, localizeSettingsText } from "@/lib/app-i18n";
+import { useAppLocale } from "@/lib/app-locale";
+import {
+  filterProvidersForSettingsSurface,
+  type SettingsSurface,
+} from "./settings-surface";
 
 interface ProvidersSettingsSectionProps {
   disabled: boolean;
   generalSettings: AppSettings;
   onGeneralSettingsChange: (next: AppSettings) => Promise<unknown> | void;
+  settingsSurface?: SettingsSurface;
 }
 
 const restrictProviderDragToVerticalAxis: Modifier = ({ transform }) => ({
@@ -93,6 +100,7 @@ function SortableProviderRow({
   onGeneralSettingsChange,
   provider,
 }: SortableProviderRowProps) {
+  const locale = useAppLocale();
   const {
     attributes,
     isDragging,
@@ -133,7 +141,9 @@ function SortableProviderRow({
           !disabled && "cursor-grab active:cursor-grabbing",
         )}
         disabled={disabled}
-        aria-label={`Reorder ${provider.displayName}`}
+        aria-label={appSettingsMessage(locale, "Reorder {name}", {
+          name: localizeSettingsText(locale, provider.displayName),
+        })}
         {...attributes}
         {...listeners}
       >
@@ -151,11 +161,15 @@ function SortableProviderRow({
         )}
       </span>
       <span className="min-w-0 flex-1 truncate font-medium">
-        {provider.displayName}
+        {localizeSettingsText(locale, provider.displayName)}
       </span>
-      {!provider.available ? <SettingsBadge>Unavailable</SettingsBadge> : null}
+      {!provider.available ? (
+        <SettingsBadge>
+          {appSettingsMessage(locale, "Unavailable")}
+        </SettingsBadge>
+      ) : null}
       {isDefault ? (
-        <SettingsBadge>Default</SettingsBadge>
+        <SettingsBadge>{appSettingsMessage(locale, "Default")}</SettingsBadge>
       ) : (
         <Button
           variant="ghost"
@@ -168,7 +182,7 @@ function SortableProviderRow({
             })
           }
         >
-          Make default
+          {appSettingsMessage(locale, "Make default")}
         </Button>
       )}
     </SettingsRow>
@@ -179,9 +193,15 @@ export function ProvidersSettingsSection({
   disabled,
   generalSettings,
   onGeneralSettingsChange,
+  settingsSurface,
 }: ProvidersSettingsSectionProps) {
+  const locale = useAppLocale();
   const providersQuery = useSystemProviders();
-  const serverProviders: ProviderInfo[] = providersQuery.data ?? [];
+  const listed = providersQuery.data ?? [];
+  const serverProviders: ProviderInfo[] =
+    settingsSurface === undefined
+      ? listed
+      : [...filterProvidersForSettingsSurface(listed, settingsSurface)];
   const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
   const providers = applyProviderOrder(serverProviders, optimisticOrder);
   const ids = providers.map((provider) => provider.id);
@@ -220,14 +240,22 @@ export function ProvidersSettingsSection({
 
   return (
     <SettingsSection
-      title="Providers"
-      description="Set the default agent and its order in provider pickers. Configure each provider on its plugin page under Plugins."
+      title={appSettingsMessage(locale, "Providers")}
+      description={appSettingsMessage(
+        locale,
+        "Set the default agent and its order in provider pickers. Configure each provider on its plugin page under Plugins.",
+      )}
     >
       {providersQuery.isPending ? (
-        <p className="text-sm text-muted-foreground">Loading providers…</p>
+        <p className="text-sm text-muted-foreground">
+          {appSettingsMessage(locale, "Loading providers…")}
+        </p>
       ) : providers.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          No agent provider is enabled. Enable a provider plugin under Plugins.
+          {appSettingsMessage(
+            locale,
+            "No agent provider is enabled. Enable a provider plugin under Plugins.",
+          )}
         </p>
       ) : (
         <DndContext

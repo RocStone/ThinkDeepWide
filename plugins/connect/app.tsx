@@ -565,7 +565,7 @@ function MobilePairingCard({
           The code works once. Your phone gets its own credential on your{" "}
           {dashboardHost} account — it shows up in the dashboard&apos;s machine
           list, where you can revoke it. Same thing from a terminal:{" "}
-          <span className="font-mono">bb connect machine-code</span>.
+          <span className="font-mono">tdw connect machine-code</span>.
         </p>
       </div>
     </div>
@@ -674,8 +674,9 @@ function AddMobileDeviceSectionContent({
         />
       ) : (
         <p className="text-xs text-subtle-foreground/75">
-          Pair the bb mobile app with this bb. It gets a one-time code to scan
-          or type; the phone then reaches this bb through {dashboardHost}.
+          Pair the bb mobile app with this ThinkDeepWide. It gets a one-time
+          code to scan or type; the phone then reaches this ThinkDeepWide
+          through {dashboardHost}.
         </p>
       )}
 
@@ -695,7 +696,7 @@ function AddMobileDeviceSectionContent({
       ) : errorCode !== null ? (
         <p className="text-xs text-destructive-text">
           {errorCode === "not_paired"
-            ? "This bb is no longer paired — re-pair, then try again."
+            ? "This ThinkDeepWide is no longer paired — re-pair, then try again."
             : "Couldn't reach the Connect service to create a code — check your connection, then try again."}
         </p>
       ) : null}
@@ -999,7 +1000,7 @@ function NotPairedContent({
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        Pairing gives this bb a private URL like{" "}
+        Pairing gives this ThinkDeepWide a private URL like{" "}
         <span className="rounded bg-surface-recessed px-1.5 py-0.5 font-mono text-xs text-foreground">
           you.{dashboardHost}
         </span>
@@ -1035,7 +1036,7 @@ function NotPairedContent({
           className="mt-px size-3.5 shrink-0 opacity-70"
         />
         Anyone signed in to your {dashboardHost} account gets full control of
-        this bb.
+        this ThinkDeepWide.
       </p>
     </div>
   );
@@ -1073,7 +1074,7 @@ function ConnectedContent({
     );
   }, [rpc, onChanged, onDisconnected]);
 
-  const host = status.url !== null ? hostOf(status.url) : "this bb";
+  const host = status.url !== null ? hostOf(status.url) : "this ThinkDeepWide";
 
   return (
     <div className="space-y-4">
@@ -1103,8 +1104,8 @@ function ConnectedContent({
       {repairOpen ? (
         <div className="space-y-2 rounded-md border border-border bg-surface-recessed/50 px-3 py-3">
           <p className="text-xs text-muted-foreground">
-            Re-pairing replaces this bb&apos;s credential. Paste a fresh code
-            from your dashboard.
+            Re-pairing replaces this ThinkDeepWide&apos;s credential. Paste a
+            fresh code from your dashboard.
           </p>
           <PairForm dashboardUrl={status.dashboardUrl} onPaired={onChanged} />
         </div>
@@ -1116,7 +1117,7 @@ function ConnectedContent({
 
       <div className="-mx-4 mt-4 flex items-center gap-3 border-t border-border-seam px-4 pt-3">
         <span className="min-w-0 text-xs text-muted-foreground">
-          Disconnecting forgets this bb&apos;s credential.
+          Disconnecting forgets this ThinkDeepWide&apos;s credential.
         </span>
         <span className="flex-1" />
         <Button
@@ -1176,7 +1177,7 @@ function ReconnectingContent({
     );
   }, [rpc, onChanged, onDisconnected]);
 
-  const host = status.url !== null ? hostOf(status.url) : "this bb";
+  const host = status.url !== null ? hostOf(status.url) : "this ThinkDeepWide";
   const why = [status.lastError, retryHint(status.nextRetryAt)]
     .filter((part): part is string => part !== null && part.length > 0)
     .join(" · ");
@@ -1196,7 +1197,7 @@ function ReconnectingContent({
 
       <div className="space-y-2 pointer-events-none opacity-60 saturate-[0.85]">
         <p className="text-sm text-muted-foreground">
-          Your bb will be reachable again at:
+          Your ThinkDeepWide will be reachable again at:
         </p>
         {status.url !== null ? (
           <UrlHero url={status.url} showOpen={false} />
@@ -1207,8 +1208,8 @@ function ReconnectingContent({
 
       <div className="-mx-4 mt-4 flex items-center gap-3 border-t border-border-seam px-4 pt-3">
         <span className="min-w-0 text-xs text-muted-foreground">
-          Remote devices can&apos;t reach this bb right now. Local access is
-          unaffected.
+          Remote devices can&apos;t reach this ThinkDeepWide right now. Local
+          access is unaffected.
         </span>
         <span className="flex-1" />
         <Button
@@ -1332,16 +1333,9 @@ export default definePluginApp((app) => {
   app.slots.settingsSection({
     id: "remote-access",
     description:
-      "Use this bb from any device, anywhere — powered by getbb.app.",
+      "Use this ThinkDeepWide from any device, anywhere — powered by getbb.app.",
     component: ConnectSettingsSection,
   });
-  app.experimental_sidebarFooter.register({
-    kind: "action",
-    id: "remote-access",
-    label: "Remote access",
-    icon: "Smartphone",
-    onActivate({ openPluginDetails }) {
-      openPluginDetails();
-    },
-  });
+  // ThinkDeepWide does not expose bb Connect from the main sidebar.
+  // Keep its implementation under Unsupported bb features in Settings.
 });

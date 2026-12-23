@@ -1,3 +1,10 @@
+import {
+  recoverGitHubActionsMonitors,
+  runGitHubActionsMonitorSweep,
+} from "../github-actions/monitor.js";
+
+import { recoverThreadDeletionCleanupClaims } from "@bb/db";
+import { runThreadDeletionCleanupSweep } from "../threads/thread-deletion-cleanup.js";
 import { and, eq, isNull } from "drizzle-orm";
 import {
   CLOSED_SESSION_ROW_RETENTION_MS,
@@ -588,8 +595,24 @@ const PERIODIC_SWEEP_JOBS: PeriodicSweepJob[] = [
   {
     cadenceMs: 0,
     category: "durable-intent-retry",
+    name: "github-actions-monitor",
+    run: async (deps) => {
+      await runGitHubActionsMonitorSweep(deps);
+    },
+  },
+  {
+    cadenceMs: 0,
+    category: "durable-intent-retry",
     name: "project-deletion",
     run: runProjectDeletionSweep,
+  },
+  {
+    cadenceMs: 0,
+    category: "durable-intent-retry",
+    name: "thread-deletion",
+    run: async (deps) => {
+      await runThreadDeletionCleanupSweep(deps);
+    },
   },
   {
     cadenceMs: 0,
@@ -608,6 +631,10 @@ const PERIODIC_SWEEP_JOBS: PeriodicSweepJob[] = [
 export async function runStartupRecoverySweep(
   deps: LoggedPendingInteractionWorkSessionDeps,
 ): Promise<void> {
+  recoverThreadDeletionCleanupClaims(deps.db, { now: Date.now() });
+  await runThreadDeletionCleanupSweep(deps);
+  recoverGitHubActionsMonitors(deps);
+  await runGitHubActionsMonitorSweep(deps);
   await deliverLegacyDeferredThreadMessages(deps);
   await runEnvironmentProvisioningSweep(deps);
   await runThreadLifecycleSweep(deps);

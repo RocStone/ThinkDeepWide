@@ -48,6 +48,7 @@ import {
 import {
   prefetchSkillDetail,
   useDeleteSkill,
+  useInstallRegistrySkill,
   useProjectSkills,
   useSkillContent,
   useSkillFiles,
@@ -146,6 +147,7 @@ export function SkillsLibrary() {
   const [registrySearch, setRegistrySearch] = useState("");
   const [registryPage, setRegistryPage] = useState(0);
   const skillsQuery = useProjectSkills(PERSONAL_PROJECT_ID);
+  const installRegistrySkill = useInstallRegistrySkill(PERSONAL_PROJECT_ID);
   const skills = skillsQuery.data?.skills ?? EMPTY_SKILLS;
   const hasError = skillsQuery.isError && skillsQuery.data === undefined;
   const isLoading =
@@ -465,6 +467,12 @@ export function SkillsLibrary() {
     },
     [navigate],
   );
+  const installRegistrySkillDirect = useCallback(
+    (skill: RegistrySkill) => {
+      installRegistrySkill.mutate(skill.id);
+    },
+    [installRegistrySkill.mutate],
+  );
   const registryDetail = registryDetailQuery.data ?? null;
   const selectedLocalRegistrySkill = selectedRegistrySkill
     ? findLocalRegistrySkill(selectedRegistrySkill)
@@ -529,6 +537,15 @@ export function SkillsLibrary() {
           detail={registryDetail}
           localSkill={selectedLocalRegistrySkill}
           localPath={selectedLocalRegistrySkill?.filePath ?? null}
+          installError={
+            installRegistrySkill.isError &&
+            installRegistrySkill.variables === selectedRegistrySkill.id
+          }
+          installPending={
+            installRegistrySkill.isPending &&
+            installRegistrySkill.variables === selectedRegistrySkill.id
+          }
+          onInstall={installRegistrySkillDirect}
           onRetry={() => void registryDetailQuery.refetch()}
           onFork={forkRegistrySkill}
           onEditLocalSkill={editSkillViaThread}
@@ -547,7 +564,7 @@ export function SkillsLibrary() {
               action={
                 <CreateWithTemplatesButton
                   kind="skill"
-                  label="New bb skill"
+                  label="New ThinkDeepWide skill"
                   onCreate={handleCreateSkill}
                 />
               }

@@ -57,6 +57,7 @@ import {
   scheduleThreadProvisioningAdvance,
 } from "./thread-provisioning.js";
 import {
+  type ThreadProvisionContext,
   threadForkDescriptorSchema,
   threadProvisionEnvironmentIntentSchema,
 } from "./thread-provisioning-context.js";
@@ -75,6 +76,7 @@ import {
   type SendThreadMessageTransactionPreflight,
 } from "./thread-send.js";
 import type { TurnRequestRetryMarker } from "./thread-events.js";
+import { NotificationBuffer } from "../lib/notification-buffer.js";
 
 /**
  * The half of a never-started thread's first turn that the message itself does
@@ -131,7 +133,8 @@ export function intendedThreadHostId(
   threadId: string,
 ): string | null {
   const intent =
-    getActiveThreadProvisionContext(threadId)?.request.environmentIntent ??
+    getActiveThreadProvisionContext(threadId, deps.db)?.request
+      .environmentIntent ??
     readPendingThreadStartContext(deps, threadId)?.environmentIntent ??
     null;
   return intent === null ? null : hostIdForEnvironmentIntent(deps, intent);
@@ -250,16 +253,18 @@ export function attemptDispatch(
   return runDispatchAttempt(deps, args, false);
 }
 
-async function runDispatchAttempt(
+export async function prepareThreadDispatch(
   deps: LoggedPendingInteractionWorkSessionDeps,
-  args: DispatchAttemptArgs,
-  reattempted: boolean,
-): Promise<DispatchAttemptOutcome> {
-  const { payload, thread } = args;
+  args: Pick<
+    DispatchAttemptArgs,
+    "thread" | "payload" | "executionDefaults"
+  > & {
+    validateAttachments: boolean;
+  },
+) {
+  const { thread, payload } = args;
   ensureThreadIsWritable(thread);
-  if (args.trigger === "user" && args.source.kind === "inline") {
-    // Reject what can never deliver while the sender is still listening; a
-    // drain has nobody to tell, and its rows were validated when they were queued.
+  if (args.validateAttachments) {
     await validatePromptAttachmentReferences({
       dataDir: deps.config.dataDir,
       input: payload.input,
@@ -272,6 +277,36 @@ async function runDispatchAttempt(
       : {}),
     targetThread: thread,
   });
+  const execution = await buildExecutionOptions(
+    deps,
+    payload,
+    args.executionDefaults ?? { threadId: thread.id },
+  );
+  if (
+    thread.status === "active" &&
+    payload.mode === "start" &&
+    (payload.sendAt === undefined || payload.sendAt <= Date.now())
+  ) {
+    throwThreadNotWritable(
+      thread,
+      "already_active",
+      "Thread is already active",
+    );
+  }
+  return { execution, senderThreadId };
+}
+
+async function runDispatchAttempt(
+  deps: LoggedPendingInteractionWorkSessionDeps,
+  args: DispatchAttemptArgs,
+  reattempted: boolean,
+): Promise<DispatchAttemptOutcome> {
+  const { payload, thread } = args;
+  const { execution, senderThreadId } = await prepareThreadDispatch(deps, {
+    ...args,
+    validateAttachments:
+      args.trigger === "user" && args.source.kind === "inline",
+  });
 
   const firstDispatch = thread.status === "pending";
   const claimed = args.source.kind === "drain" ? args.source.claimed : null;
@@ -280,11 +315,6 @@ async function runDispatchAttempt(
     args.source.kind === "drain" && args.source.respectManualStopPause;
   const attempt = resolveDispatchAttemptKind(thread, payload.mode);
 
-  const execution = await buildExecutionOptions(
-    deps,
-    payload,
-    args.executionDefaults ?? { threadId: thread.id },
-  );
   const resolvedPayload = resolveExecutionIntoPayload(payload, execution);
   const queuedMessage: QueuedDispatchMessage = {
     input: payload.input,
@@ -588,6 +618,7 @@ interface AdmitPendingThreadArgs {
  * resolved, so launching cannot fail its way back into `pending`.
  */
 interface PendingThreadAdmission {
+  provisionContext: ThreadProvisionContext | null;
   claimedRow: ClaimedQueuedThreadMessageRow | null;
   execution: Awaited<ReturnType<typeof buildExecutionOptions>>;
   input: PromptInput[];
@@ -643,6 +674,7 @@ async function admitPendingThread(
   });
   const claimedRow = args.claimed?.[0] ?? null;
   let startingThread: Thread | null;
+  const notifications = new NotificationBuffer();
   try {
     startingThread = deps.db.transaction(
       (tx) => {
@@ -687,12 +719,14 @@ async function admitPendingThread(
   if (!startingThread) {
     return null;
   }
+  notifications.flushInto(deps.hub);
   deps.hub.notifyThread(
     startingThread.id,
     ["status-changed"],
     buildThreadStatusChangeMetadata(deps, startingThread),
   );
   return {
+    provisionContext: null,
     claimedRow,
     execution,
     input: args.payload.input,

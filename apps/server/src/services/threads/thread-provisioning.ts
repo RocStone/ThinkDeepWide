@@ -1,4 +1,4 @@
-import { getThread, type DbTransaction } from "@bb/db";
+import { getThread, type DbTransaction, type DbNotifier } from "@bb/db";
 import {
   type Environment,
   type PromptInput,
@@ -14,6 +14,7 @@ import type { AppDeps } from "../../types.js";
 import { requestQueuedMessageDispatch } from "./queued-message-dispatch.js";
 import {
   appendClientTurnEvent,
+  appendClientTurnEventInTransaction,
   appendPreparedClientTurnRequestedEventWithNotificationInTransaction,
   buildCwdBranchEntries,
   createClientTurnRequestId,
@@ -103,7 +104,7 @@ function getCurrentProvisioningFailureThread(
     return null;
   }
 
-  const activeContext = getActiveThreadProvisionContext(args.threadId);
+  const activeContext = getActiveThreadProvisionContext(args.threadId, deps.db);
   if (
     activeContext &&
     activeContext.state.provisioningId !== args.context.state.provisioningId
@@ -210,6 +211,67 @@ async function startThreadIfEnvironmentReady(
   });
 }
 
+export function requestThreadProvisionInTransaction(
+  deps: { db: DbTransaction; hub: DbNotifier },
+  args: RequestThreadProvisionArgs,
+  requestId: ReturnType<typeof createClientTurnRequestId>,
+): ThreadProvisionContext {
+  const initiator = args.startedOnBehalfOf?.initiator ?? "user";
+  const target = { kind: "thread-start" } as const;
+  const request =
+    appendPreparedClientTurnRequestedEventWithNotificationInTransaction(
+      deps.db,
+      {
+        threadId: args.thread.id,
+        environmentId: args.thread.environmentId,
+        type: "client/turn/requested",
+        input: args.input,
+        execution: args.execution,
+        initiator,
+        senderThreadId: args.startedOnBehalfOf?.senderThreadId ?? null,
+        requestMethod: "thread/start",
+        source: "spawn",
+        target,
+        requestId,
+      },
+    );
+  recordAcceptedPromptHistoryEntry(deps, {
+    thread: args.thread,
+    input: args.input,
+    initiator,
+    target,
+    requestSequence: request.sequence,
+  });
+  appendClientTurnEventInTransaction(deps.db, {
+    threadId: args.thread.id,
+    environmentId: args.thread.environmentId,
+    type: "client/thread/start",
+    initiator,
+    requestMethod: "thread/start",
+    source: "spawn",
+  });
+  const context = createMetadataPendingContext({
+    ...args,
+    clientRequestId: requestId,
+    input: args.providerInput ?? args.input,
+    seedWithoutRun: args.startedOnBehalfOf !== null,
+  });
+  rememberActiveThreadProvisionContext({
+    db: deps.db,
+    threadId: args.thread.id,
+    context,
+  });
+  deps.hub.notifyThread(
+    args.thread.id,
+    request.notificationChanges,
+    request.notificationMetadata,
+  );
+  deps.hub.notifyThread(args.thread.id, ["events-appended"], {
+    eventTypes: ["client/thread/start"],
+  });
+  return context;
+}
+
 export function requestThreadProvision(
   deps: Pick<AppDeps, "db" | "hub">,
   args: RequestThreadProvisionArgs,
@@ -253,6 +315,7 @@ export function requestThreadProvision(
     seedWithoutRun: args.startedOnBehalfOf !== null,
   });
   rememberActiveThreadProvisionContext({
+    db: deps.db,
     threadId: args.thread.id,
     context,
   });
@@ -321,6 +384,7 @@ export function requestThreadReprovision(
     provisioningId: args.provisioningId,
   });
   rememberActiveThreadProvisionContext({
+    db: deps.db,
     threadId: args.thread.id,
     context,
   });
@@ -385,8 +449,9 @@ export async function advanceThreadProvisioning(
   deps: ThreadProvisioningDeps,
   args: AdvanceThreadProvisioningArgs,
 ): Promise<void> {
-  await deps.lifecycleDedupers.threadProvisionAdvance.run(args.threadId, () =>
-    advanceThreadProvisioningOnce(deps, args),
+  await deps.lifecycleDedupers.threadProvisionAdvance.run(
+    args.threadId,
+    () => advanceThreadProvisioningOnce(deps, args),
   );
 }
 

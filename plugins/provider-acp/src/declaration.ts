@@ -25,6 +25,14 @@ const DEFAULT_FORK = "none" as const;
 
 function acpStrings(agent: AcpAgentDefinition): PluginProviderStrings {
   const signIn = agent.signInCommand;
+  if (agent.inAppSignIn === true) {
+    return {
+      signInHint: `Open Settings → ${agent.displayName} and sign in from this app.`,
+      expiredHint: `Your ${agent.displayName} session expired. Open Settings → ${agent.displayName} and sign in again.`,
+      installUrl: agent.installUrl ?? "https://agentclientprotocol.com",
+      ...(agent.iconTint === undefined ? {} : { iconTint: agent.iconTint }),
+    };
+  }
   return {
     signInHint:
       signIn === undefined
@@ -80,6 +88,9 @@ export function acpProviderDeclaration(
           }),
       acpLaunchSpec: { ...agent.launch },
     },
+    ...(agent.id === "grok"
+      ? { env: { passthrough: ["BB_GROK_CLI_PATH"] } }
+      : {}),
     models: { scope: "host" },
     maintenance: {
       health: true,

@@ -1,6 +1,6 @@
 ---
 kind: instruction
-title: bb Guide — Threads
+title: tdw Guide — Threads
 summary: Command reference for thread spawning, inspecting, messaging, and lifecycle.
 intent: Provide complete thread command documentation for agents.
 editingNotes: Keep flags accurate against the CLI implementation. Run the json-flag-enforcement and command-output tests after changes.
@@ -11,7 +11,10 @@ Every command supports --json for machine-readable output.
 
 Spawning:
 
-  bb thread spawn --project <id> --prompt "..." [options]
+  tdw thread spawn --project <id> --prompt "..." [options]
+
+Omitting `--machine` uses the project's only source machine. If the project
+has sources on more than one machine, pass `--machine <id-or-name>`.
 
     --prompt <prompt>              Initial prompt (required)
     --title <title>                Thread title
@@ -38,7 +41,7 @@ Spawning:
     --source-seq-end <seq>         Fork after the source turn containing this event sequence
 
   Execution defaults resolve from explicit flags, live parent execution, and
-  remembered project defaults. With no remembered model, bb uses the explicitly
+  remembered project defaults. With no remembered model, tdw uses the explicitly
   requested provider or Codex and resolves its provider-reported default model
   on the target machine. The product reasoning and permission defaults are
   medium and auto.
@@ -58,14 +61,14 @@ Spawning:
   A machine selector accepts an exact ID or an unambiguous name. It works with
   an unmanaged --environment path, --new-environment worktree, or the personal
   workspace. It cannot be combined with an existing environment ID because that
-  environment already selects its machine. Without the flag, local/primary
-  machine resolution is unchanged.
+  environment already selects its machine. Omit --machine when the project has
+  exactly one source machine.
   Omit --base-branch for bb's default. Explicit values are exact; use
   origin/<branch> for a remote ref.
 
 Forking:
 
-  bb thread fork <source-thread-id> [options]
+  tdw thread fork <source-thread-id> [options]
 
     --prompt <prompt>              Optional first prompt; omit for an idle fork
     --source-seq-end <seq>         Fork after the source turn containing this event sequence (tip by default)
@@ -95,7 +98,7 @@ Forking:
 
 Editing a sent message (requires the default-on `editMessages` experiment):
 
-  bb thread edit-message <id> --message "Replacement text"
+  tdw thread edit-message <id> --message "Replacement text"
     --self                              Target the current thread (BB_THREAD_ID)
     --expected-request-sequence <seq>   Select the message and reject a stale target
 
@@ -110,7 +113,7 @@ Editing a sent message (requires the default-on `editMessages` experiment):
 
 Listing:
 
-  bb thread list                           List threads
+  tdw thread list                           List threads
     --project <id>                         Filter by project
     --parent-thread <id>                   Filter by parent thread
     --archived                             Show only archived threads
@@ -123,11 +126,11 @@ Listing:
   titles are cut at 60 characters. Project shows the project name; the
   personal project shows "-". Use --json for the full thread records.
 
-  bb thread search <query> [--limit <1-50>]
+  tdw thread search <query> [--limit <1-50>]
                                              Search threads and messages
-  bb thread history <id>                   List prompt history
+  tdw thread history <id>                   List prompt history
 
-  bb thread count                          Count threads without listing them
+  tdw thread count                          Count threads without listing them
     --status <status>                      Count threads in this status: pending, idle, starting, active, stopping, error
     --host <id>                            Count threads whose environment is on this machine
     --provider <id>                        Count threads running on this provider
@@ -136,21 +139,21 @@ Listing:
     --by <dimension>                       Group the count by host, provider, or project
 
   Counting happens in the database, so use it instead of listing threads and
-  counting rows: `bb thread list` pages a bounded window and would miscount.
+  counting rows: `tdw thread list` pages a bounded window and would miscount.
   Archived, deleted, and hidden threads are excluded. Without --by the command
   prints one number; with --by it prints a count per group (threads with no
   host/provider/project group under "-") followed by the total.
 
 Sections:
 
-  bb thread section list
-  bb thread section create <name>
-  bb thread section rename <id> <name>
-  bb thread section delete <id> [--yes]
+  tdw thread section list
+  tdw thread section create <name>
+  tdw thread section rename <id> <name>
+  tdw thread section delete <id> [--yes]
 
 Inspecting:
 
-  bb thread show [id]                      Show thread details and pull request status
+  tdw thread show [id]                      Show thread details and pull request status
     --self                                 Target current thread
     --work-status                          Include git working-tree status
     --git-diff                             Include git diff
@@ -160,21 +163,22 @@ Inspecting:
 
   Shows pull request status for the attached environment branch when available.
 
-  bb thread log [id]                       Show thread event log
+  tdw thread log [id]                       Show thread event log
     --self                                 Target current thread
     --format <format>                      Output format: json, minimal, verbose
     --limit <count>                        Max entries: events for json (oldest first, default 100);
                                            user-message turns for minimal/verbose (newest first, default 20, max 100)
+    --through-seq <seq>                    Historical cutoff, inclusive (minimal/verbose only)
     --after-seq <seq>                      Paginate after sequence number (json only)
     --all                                  Print the whole thread, paging through every entry
 
   Human formats end with a notice when older history was omitted; --json warns
   on stderr when more events exist beyond the printed page.
 
-  bb thread output [id]                    Get the final output of a thread
+  tdw thread output [id]                    Get the final output of a thread
     --self                                 Target current thread
 
-  bb thread wait <id>                      Wait for a thread status or event (defaults to --status idle)
+  tdw thread wait <id>                      Wait for a thread status or event (defaults to --status idle)
     --status <status>                      Wait for this status
     --event <type>                         Wait for this event type
     --timeout <seconds>                    Timeout in seconds (default: 1200 / 20 min)
@@ -182,11 +186,11 @@ Inspecting:
 
 Opening threads and files in the app:
 
-  bb thread open <path>                    Open a file in the current BB thread panel
-  bb thread open <thread-id> [path]        Open a thread, optionally with a panel file
+  tdw thread open <path>                    Open a file in the current BB thread panel
+  tdw thread open <thread-id> [path]        Open a thread, optionally with a panel file
     --line <number>                        Line number to focus
     --split <placement>                    right, down, left, top, or replace
-  bb thread pane <action> [thread-id]      Maximize, restore, toggle, spotlight, or clear spotlight
+  tdw thread pane <action> [thread-id]      Maximize, restore, toggle, spotlight, or clear spotlight
 
   Inside a BB thread, BB_THREAD_ID selects the current thread automatically and
   the thread ID argument is omitted for file-only opens. Pass an explicit thread
@@ -204,7 +208,7 @@ Opening threads and files in the app:
 
 Messaging:
 
-  bb thread tell <id> <message>            Send a follow-up message
+  tdw thread tell <id> <message>            Send a follow-up message
     --mode <mode>                          Message mode: steer (default), queue, or auto
     --model <model>                        Model override for this turn
     --reasoning-level <level>              Reasoning level override
@@ -230,16 +234,16 @@ Messaging:
   sends, so the agent proposes a plan for approval before executing (Claude
   Code and Codex threads). Plain "/plan ..." text is not recognized; it reaches
   the provider as literal text. Approve or deny the proposed plan with
-  `bb thread interactions`; `bb thread cancel-plan` leaves Plan mode early.
+  `tdw thread interactions`; `tdw thread cancel-plan` leaves Plan mode early.
   SDK callers build the same input with
   `createBuiltinPlanCommandTextInput(text)` from `@bb/sdk` and pass it as
   `input` to `threads.spawn` or `threads.send`.
 
-  bb thread stop [id]                      Stop work and release the agent runtime
-  bb thread compact [id]                   Request compaction of an idle or errored thread's context
-  bb thread clear [id]                     Clear model context for an idle or failed thread
-  bb thread cancel-plan [id]               Exit the provider's active Plan mode
-  bb thread clear-goal [id]                Clear the provider's active Goal
+  tdw thread stop [id]                      Stop work and release the agent runtime
+  tdw thread compact [id]                   Request compaction of an idle or errored thread's context
+  tdw thread clear [id]                     Clear model context for an idle or failed thread
+  tdw thread cancel-plan [id]               Exit the provider's active Plan mode
+  tdw thread clear-goal [id]                Clear the provider's active Goal
     --self                                 Target current thread
 
   `thread compact` enqueues the same structured /compact turn used by the
@@ -251,7 +255,7 @@ Messaging:
 
 Ownership:
 
-  bb thread update [id]                    Update thread metadata
+  tdw thread update [id]                    Update thread metadata
     --self                                 Target current thread
     --title <title>                        Set title
     --parent-thread <id>                   Assign to a parent thread
@@ -266,24 +270,24 @@ Ownership:
   validates them against that provider's current model catalog, applies them on
   the next turn, and keeps using them on later turns until changed.
 
-  bb thread read [id]                      Mark read
-  bb thread unread [id]                    Mark unread
-  bb thread reorder-pinned <id> [--after <id>] [--before <id>]
+  tdw thread read [id]                      Mark read
+  tdw thread unread [id]                    Mark unread
+  tdw thread reorder-pinned <id> [--after <id>] [--before <id>]
 
 Interactions:
 
-  bb thread interactions list [id]         List a thread's pending and past interactions
-  bb thread interactions show <interaction-id> [id]
+  tdw thread interactions list [id]         List a thread's pending and past interactions
+  tdw thread interactions show <interaction-id> [id]
                                            Show one interaction (approval details, questions, or a plugin form's data)
-  bb thread interactions approve <interaction-id> [id]
+  tdw thread interactions approve <interaction-id> [id]
                                            Allow a command, file-change, plan, or tool-use approval
-  bb thread interactions deny <interaction-id> [id]
+  tdw thread interactions deny <interaction-id> [id]
                                            Deny an approval
-  bb thread interactions grant <interaction-id> [id] --scope turn|session
+  tdw thread interactions grant <interaction-id> [id] --scope turn|session
                                            Grant a permission interaction
-  bb thread interactions answer <interaction-id> [id] --choice <questionId=value> --text <questionId=text>
+  tdw thread interactions answer <interaction-id> [id] --choice <questionId=value> --text <questionId=text>
                                            Answer a provider's user question
-  bb thread interactions respond <interaction-id> [id] --value '<json>'
+  tdw thread interactions respond <interaction-id> [id] --value '<json>'
                                            Answer a plugin form: a plugin's own request, or a request the agent raised through a provider (kind `<pluginId>/<name>`)
     --self                                 Target current thread (every subcommand)
     --json                                 Machine-readable output (every subcommand)
@@ -294,13 +298,13 @@ Interactions:
 
 Queued messages:
 
-  bb thread queue list [<thread-id>] [--wait-holder plugin:<plugin-id>]
-  bb thread queue create <thread-id> <message>
-  bb thread queue update <thread-id> <message-id> <message> [--file <path>] [--image <path>]
-  bb thread queue send <thread-id> <message-id> [--mode auto|steer]
-  bb thread queue reorder <thread-id> <message-id> [--after <id>] [--before <id>]
-  bb thread queue group <thread-id> <boundary-id> --prefix <comma-separated-ids>
-  bb thread queue delete <thread-id> <message-id>
+  tdw thread queue list [<thread-id>] [--wait-holder plugin:<plugin-id>]
+  tdw thread queue create <thread-id> <message>
+  tdw thread queue update <thread-id> <message-id> <message> [--file <path>] [--image <path>]
+  tdw thread queue send <thread-id> <message-id> [--mode auto|steer]
+  tdw thread queue reorder <thread-id> <message-id> [--after <id>] [--before <id>]
+  tdw thread queue group <thread-id> <boundary-id> --prefix <comma-separated-ids>
+  tdw thread queue delete <thread-id> <message-id>
 
   A queued message is one that could not dispatch yet. Every one carries a
   typed reason in its `Waiting on` column: waiting for the current turn to
@@ -324,12 +328,12 @@ Queued messages:
 
 Persisted panel tabs:
 
-  bb thread tabs show <thread-id>
-  bb thread tabs set <thread-id> --expected-revision <n> --tabs-json '<json>'
+  tdw thread tabs show <thread-id>
+  tdw thread tabs set <thread-id> --expected-revision <n> --tabs-json '<json>'
 
 Lifecycle:
 
-  bb thread retry [id]                     Retry the thread's failed turn
+  tdw thread retry [id]                     Retry the thread's failed turn
     --self                                 Target current thread
     --turn <requestId>                     Retry this turn request id specifically; fails when it is not the thread's failed turn
     --send-at <when>                       Dispatch at an ISO 8601 timestamp or a duration from now (30s, 10m, 2h, 7d)
@@ -346,7 +350,7 @@ Lifecycle:
   failed or a turn that already has a retry queued. Without --send-at the retry
   is attempted now, and may still queue behind a busy thread or a plugin.
 
-  bb thread archive [id]                   Archive a thread (and children/hidden forks)
+  tdw thread archive [id]                   Archive a thread (and children/hidden forks)
     --self                                 Archive current thread
 
   `thread stop` preserves the thread history, metadata, environment, and future
@@ -356,10 +360,10 @@ Lifecycle:
   releases an idle runtime adds no interruption: it leaves the timeline and any
   pending interaction of that thread untouched.
 
-  bb thread unarchive [id]                 Unarchive a thread
+  tdw thread unarchive [id]                 Unarchive a thread
     --self                                 Unarchive current thread
 
-  bb thread delete <id>                    Delete permanently
+  tdw thread delete <id>                    Delete permanently
     --yes                                  Skip confirmation
 
 Read-only commands require a thread ID or --self where supported.

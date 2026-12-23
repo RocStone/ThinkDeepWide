@@ -93,6 +93,7 @@ function createRouter(
     resolveInteractiveRequest: args.resolveInteractiveRequest,
     runtimeManager: args.runtimeManager ?? harness.manager,
     threadStorageRootPath: "/tmp/bb-router-test-thread-storage",
+    codexSessionStateHome: "/tmp/bb-router-test-codex-session-state",
   });
 }
 

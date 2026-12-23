@@ -4,7 +4,9 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "lib": ["ES2022", "DOM"],
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "esModuleInterop": true,
     "noEmit": true,
     "skipLibCheck": true,
     "paths": {
@@ -15,7 +17,7 @@
         "../../packages/plugin-sdk/bundled-types/bb-plugin-sdk-app.d.ts"
       ]
     },
-    "types": ["node"]
+    "types": ["node", "vitest/globals"]
   },
-  "include": ["server.ts", "src", "vitest.config.ts"]
+  "include": ["server.ts", "app.tsx", "src", "vitest.config.ts"]
 }

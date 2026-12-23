@@ -35,12 +35,15 @@ const codexPlanStepStatusSchema = z.enum([
 const codexThreadGoalStatusSchema = z.enum([
   "active",
   "paused",
+  "blocked",
+  "usageLimited",
   "budgetLimited",
   "complete",
 ]);
 
-const codexThreadGoalSchema = z
+export const codexThreadGoalSchema = z
   .object({
+    threadId: z.string(),
     objective: z.string(),
     status: codexThreadGoalStatusSchema,
     tokenBudget: z.number().nullable(),
@@ -323,6 +326,95 @@ export const codexPermissionsRequestApprovalParamsSchema = z.object({
   permissions: codexRequestPermissionsSchema,
 });
 
+const codexToolRequestUserInputOptionSchema = z.object({
+  label: z.string(),
+  description: z.string(),
+});
+
+const codexToolRequestUserInputQuestionSchema = z.object({
+  id: z.string(),
+  header: z.string(),
+  question: z.string(),
+  isOther: z.boolean().optional().default(false),
+  isSecret: z.boolean().optional().default(false),
+  options: z.array(codexToolRequestUserInputOptionSchema).nullish(),
+});
+
+/**
+ * Candidate Codex App Server `item/tool/requestUserInput` request payload.
+ * `isBlocking` was absent on older engines, where the protocol defines its
+ * default as true. `autoResolutionMs` remains parseable for compatibility but
+ * is not a substitute for a bb user-question resolution.
+ */
+export const codexToolRequestUserInputParamsSchema = z.object({
+  threadId: z.string(),
+  turnId: z.string(),
+  itemId: z.string(),
+  questions: z.array(codexToolRequestUserInputQuestionSchema),
+  isBlocking: z.boolean().optional().default(true),
+  autoResolutionMs: z.number().int().nonnegative().nullable().optional(),
+});
+
+const codexComputerUseElicitationMetaSchema = z
+  .object({
+    connector_id: z.literal("computer-use"),
+    connector_name: z.string(),
+    persist: z.array(z.enum(["session", "always"])).min(1),
+    riskLevel: z.enum(["low", "high"]).nullable().optional(),
+    tool_name: z.string(),
+    tool_params: z.object({ app: z.string().min(1) }).passthrough(),
+    tool_params_display: z
+      .array(
+        z
+          .object({
+            name: z.string(),
+            display_name: z.string(),
+            value: z.string(),
+          })
+          .passthrough(),
+      )
+      .optional(),
+  })
+  .passthrough();
+
+const codexTypedComputerUseElicitationMetaSchema = z
+  .object({
+    // The typed client treats an accepted response as process-session access
+    // by default and advertises only the extra persistent choice.
+    persist: z.array(z.literal("always")).min(1),
+  })
+  .passthrough();
+
+/**
+ * The bounded application-permission elicitation emitted by the official
+ * Computer Use runtime. `node_repl` remains accepted for compatibility with
+ * the prerequisite bridge, while new BBE sessions use the typed
+ * `bb_computer_use` observation-only server.
+ */
+const codexComputerUseElicitationBaseSchema = z.object({
+  threadId: z.string().min(1),
+  turnId: z.string().min(1).nullable(),
+  mode: z.literal("form"),
+  message: z.string().min(1),
+  requestedSchema: z
+    .object({
+      type: z.literal("object"),
+      properties: z.record(z.string(), z.unknown()),
+    })
+    .passthrough(),
+});
+
+export const codexComputerUseElicitationParamsSchema = z.union([
+  codexComputerUseElicitationBaseSchema.extend({
+    serverName: z.literal("node_repl"),
+    _meta: codexComputerUseElicitationMetaSchema,
+  }),
+  codexComputerUseElicitationBaseSchema.extend({
+    serverName: z.literal("bb_computer_use"),
+    _meta: codexTypedComputerUseElicitationMetaSchema,
+  }),
+]);
+
 const codexThreadItemEnvelopeSchema = z
   .object({
     type: z.string(),
@@ -529,6 +621,9 @@ const codexTurnSchema = z
 const codexThreadSchema = z
   .object({
     id: z.string(),
+    sessionId: z.string().optional(),
+    forkedFromId: z.string().nullable().optional(),
+    historyMode: z.string().optional(),
     preview: z.string().optional(),
   })
   .passthrough();
@@ -562,6 +657,13 @@ const codexWarningParamsSchema = z
   .object({
     summary: z.string(),
     details: z.string().nullish(),
+  })
+  .passthrough();
+
+const codexGeneralWarningParamsSchema = z
+  .object({
+    threadId: z.string().nullable(),
+    message: z.string(),
   })
   .passthrough();
 
@@ -860,6 +962,14 @@ export const codexHandledEventSchema = z.discriminatedUnion("method", [
       .passthrough(),
   ),
   createCodexEventSchema(
+    "thread/deleted",
+    z
+      .object({
+        threadId: z.string(),
+      })
+      .passthrough(),
+  ),
+  createCodexEventSchema(
     "thread/unarchived",
     z
       .object({
@@ -1001,6 +1111,7 @@ export const codexHandledEventSchema = z.discriminatedUnion("method", [
       })
       .passthrough(),
   ),
+  createCodexEventSchema("warning", codexGeneralWarningParamsSchema),
   createCodexEventSchema("deprecationNotice", codexWarningParamsSchema),
   createCodexEventSchema("configWarning", codexWarningParamsSchema),
 ]);

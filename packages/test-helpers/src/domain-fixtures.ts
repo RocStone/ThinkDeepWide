@@ -113,6 +113,7 @@ export function makeThread(overrides: Partial<Thread> = {}): Thread {
     sourceThreadId: null,
     originKind: null,
     originPluginId: null,
+    originPluginOperationId: null,
     visibility: "visible",
     archivedAt: null,
     pinnedAt: null,

@@ -6,7 +6,7 @@ usage() {
   cat >&2 <<'EOF'
 Usage: install.sh --join-code <code> --host-id <host-id> --server <url> [--machine-code <code>] [--host-daemon-port <port>]
 
-The first three options are required. --machine-code is required through bb connect.
+The first three options are required. --machine-code is required through tdw connect.
 By default, the installer assigns this enrolled daemon its own local API port.
 EOF
   exit 2
@@ -122,33 +122,29 @@ done
 [ -n "$host_id" ] || usage
 [ -n "$server_url" ] || usage
 
-printf '\n  %s\n\n' "$(bold "bb machine setup")"
+printf '\n  %s\n\n' "$(bold "tdw machine setup")"
 active_step "Setting up this machine as $host_id for $server_url"
 
 case "$(uname -s)" in
   Darwin) platform=darwin ;;
   Linux) platform=linux ;;
   *)
-    fail_step "bb machine installation supports macOS and Linux only."
+    fail_step "ThinkDeepWide machine installation supports macOS and Linux only."
     exit 1
     ;;
 esac
 
 if ! command -v node >/dev/null 2>&1; then
-  fail_step "bb-app requires Node.js 22.19 or newer (22.19, 24, and 26 are tested), but node is not on PATH."
+  fail_step "bb-app requires Node.js 26, but node is not on PATH."
   exit 1
 fi
 node_version=$(node -p 'process.versions.node')
-# Open-ended floor rather than an allow-list of tested majors: Pi only requires
-# >=22.19, and a closed list turns every future release line into a hard
-# install failure on the day it ships.
 node_supported=$(node -e '
-  const [major, minor] = process.versions.node.split(".").map(Number);
-  const supported = major > 22 || (major === 22 && minor >= 19);
-  process.exit(supported ? 0 : 1);
+  const [major] = process.versions.node.split(".").map(Number);
+  process.exit(major >= 26 ? 0 : 1);
 ' && echo yes || echo no)
 if [ "$node_supported" != yes ]; then
-  fail_step "Node.js $node_version is too old; bb-app requires Node.js 22.19 or newer (22.19, 24, and 26 are tested)."
+  fail_step "Node.js $node_version is too old; bb-app requires Node.js 26."
   exit 1
 fi
 node_bin=$(command -v node)
@@ -171,7 +167,17 @@ service_slug=$(printf '%s' "$server_host" | tr '.' '-')
 
 # Each server gets its own data dir and daemon instance, so one machine can
 # serve several bb servers and a full local bb install keeps ~/.bb to itself.
-data_dir=${BB_DATA_DIR:-"$HOME/.bb-machines/$server_host"}
+machines_root="$HOME/.thinkdeepwide-machines"
+legacy_product_machines_root="$HOME/.roc-chattree-machines"
+legacy_machines_root="$HOME/.bb-machines"
+if [ ! -e "$machines_root/$server_host" ]; then
+  if [ -d "$legacy_product_machines_root/$server_host" ]; then
+    machines_root="$legacy_product_machines_root"
+  elif [ -d "$legacy_machines_root/$server_host" ]; then
+    machines_root="$legacy_machines_root"
+  fi
+fi
+data_dir=${BB_DATA_DIR:-"$machines_root/$server_host"}
 mkdir -p "$data_dir"
 mkdir -p "$data_dir/logs"
 canonical_data_dir=$(node -e '
@@ -188,7 +194,7 @@ machine_npm_prefix="$canonical_data_dir/npm"
 # npm 10 ignores the unknown flag; npm 11 accepts it.
 bb_app_native_modules="better-sqlite3,node-pty,@parcel/watcher"
 bb_app_allow_scripts="--allow-scripts=$bb_app_native_modules"
-port_registry_dir="$HOME/.bb-machines/host-daemon-ports"
+port_registry_dir="$machines_root/host-daemon-ports"
 mkdir -p "$port_registry_dir"
 
 valid_port() {
@@ -289,7 +295,7 @@ release_port_for_data_dir() {
 # per-port mkdir is the allocation lock: concurrent installers cannot claim the
 # same port even after its availability probe closes.
 register_existing_default_ports() {
-  for existing_data_dir in "$HOME/.bb-machines"/*; do
+  for existing_data_dir in "$machines_root"/*; do
     [ -d "$existing_data_dir" ] || continue
     existing_port_file="$existing_data_dir/host-daemon-port"
     [ -f "$existing_port_file" ] || continue
@@ -379,7 +385,7 @@ package_headers="$package_dir/headers"
 host_artifact_digest_file="$data_dir/host-artifact.sha256"
 installed_artifact_digest=
 if [ -x "$machine_npm_prefix/bin/bb-app" ] && \
-   [ -x "$machine_npm_prefix/bin/bb" ] && \
+   [ -x "$machine_npm_prefix/bin/tdw" ] && \
    [ -f "$machine_npm_prefix/lib/node_modules/bb-app/host-daemon/dist/daemon-bundle.mjs" ]; then
   installed_artifact_digest=$(node -e '
     const fs = require("node:fs");
@@ -519,10 +525,10 @@ if [ -n "$machine_code" ]; then
     url.hash = "";
     process.stdout.write(url.origin);
   ' "$server_url" 2>/dev/null) || {
-    fail_step "Could not derive the bb connect apex from $server_url."
+    fail_step "Could not derive the tdw connect apex from $server_url."
     exit 1
   }
-  active_step "Authorizing this machine with bb connect"
+  active_step "Authorizing this machine with tdw connect"
   redeem_response=$(curl -fsS \
     --connect-timeout "$CURL_CONNECT_TIMEOUT_SECONDS" \
     --max-time "$MACHINE_CODE_REDEEM_TIMEOUT_SECONDS" \
@@ -530,7 +536,7 @@ if [ -n "$machine_code" ]; then
     -H 'content-type: application/json' \
     --data "{\"code\":\"$machine_code\"}" \
     "$connect_apex/api/connect/redeem-machine") || {
-    fail_step "Could not redeem the bb connect machine code."
+    fail_step "Could not redeem the tdw connect machine code."
     exit 1
   }
   printf '%s' "$redeem_response" | node -e '
@@ -560,10 +566,10 @@ if [ -n "$machine_code" ]; then
       fs.renameSync(temporary, configPath);
     });
   ' "$data_dir" "$server_url" || {
-    fail_step "The bb connect machine-code response was invalid."
+    fail_step "The tdw connect machine-code response was invalid."
     exit 1
   }
-  complete_step "Authorized this machine with bb connect"
+  complete_step "Authorized this machine with tdw connect"
 fi
 
 auth_matches_host() {
@@ -600,7 +606,7 @@ if [ "$already_joined" = no ]; then
   active_step "Joining $server_url as $host_id"
   detail "Join progress is logged to $join_log"
   # The daemon passes this prefix back to npm during protocol self-updates.
-  BB_APP_NPM_PREFIX="$bb_app_npm_prefix" BB_DATA_DIR="$data_dir" nohup "$bb_app" host-daemon join \
+  BB_APP_NPM_PREFIX="$bb_app_npm_prefix" BB_DATA_DIR="$data_dir" nohup "$node_bin" "$bb_app" host-daemon join \
     --auto-update \
     --host-daemon-port "$host_daemon_port" \
     --join-code "$join_code" \
@@ -645,7 +651,7 @@ if [ "${BB_INSTALL_SKIP_SERVICE:-0}" = 1 ]; then
     daemon_log="$data_dir/install-daemon.log"
     active_step "Starting the host daemon"
     detail "Host daemon output is logged to $daemon_log"
-    BB_APP_NPM_PREFIX="$bb_app_npm_prefix" BB_DATA_DIR="$data_dir" nohup "$bb_app" host-daemon \
+    BB_APP_NPM_PREFIX="$bb_app_npm_prefix" BB_DATA_DIR="$data_dir" nohup "$node_bin" "$bb_app" host-daemon \
       --auto-update \
       --host-daemon-port "$host_daemon_port" \
       --server-url "$server_url" >"$daemon_log" 2>&1 &
@@ -741,7 +747,7 @@ EOF
   fi
   complete_step "Installed and started the launch agent"
   printf '\n'
-  log "$(green "●")" "$(bold "bb machine is ready")"
+  log "$(green "●")" "$(bold "tdw machine is ready")"
   printf '\n'
   ready_row "server" "$(cyan "$server_url")"
   ready_row "daemon" "http://127.0.0.1:$host_daemon_port"
@@ -795,7 +801,7 @@ EOF
   fi
   complete_step "Installed and started the systemd user service"
   printf '\n'
-  log "$(green "●")" "$(bold "bb machine is ready")"
+  log "$(green "●")" "$(bold "tdw machine is ready")"
   printf '\n'
   ready_row "server" "$(cyan "$server_url")"
   ready_row "daemon" "http://127.0.0.1:$host_daemon_port"

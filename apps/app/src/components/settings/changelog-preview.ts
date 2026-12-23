@@ -1,7 +1,7 @@
 import changelogSource from "../../../../../CHANGELOG.md?raw";
 
 const LATEST_CHANGELOG_SOURCE_URL =
-  "https://raw.githubusercontent.com/get-bb/bb/main/CHANGELOG.md";
+  "https://raw.githubusercontent.com/RocStone/ThinkDeepWide/main/CHANGELOG.md";
 
 export type ChangelogBlock =
   | { kind: "paragraph"; text: string }

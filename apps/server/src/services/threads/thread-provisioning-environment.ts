@@ -272,7 +272,7 @@ export function loadActiveThreadProvisionContext(
   threadId: string,
 ): ThreadProvisionContext | null {
   const thread = getThread(deps.db, threadId);
-  const context = getActiveThreadProvisionContext(threadId);
+  const context = getActiveThreadProvisionContext(threadId, deps.db);
   if (
     !thread ||
     thread.deletedAt !== null ||
@@ -303,7 +303,7 @@ function ensureWorkspaceReadyEventRecord(
 ): EnsureWorkspaceReadyEventResult {
   const thread = getThread(db, args.threadId);
   const context =
-    args.context ?? getActiveThreadProvisionContext(args.threadId);
+    args.context ?? getActiveThreadProvisionContext(args.threadId, db);
   if (
     !thread ||
     thread.deletedAt !== null ||
@@ -338,6 +338,7 @@ function ensureWorkspaceReadyEventRecord(
           entries: args.entries,
         });
   rememberActiveThreadProvisionContext({
+    db,
     threadId: args.threadId,
     context: createWorkspaceReadyContext(provisionableContext, {
       workspaceReadyEventSequence: appendedSequence,
@@ -424,6 +425,7 @@ async function resolveMetadataIfNeeded(
       branchSlug: metadata.branchSlug,
     });
     rememberActiveThreadProvisionContext({
+      db: deps.db,
       threadId: args.thread.id,
       context: resolvedContext,
     });
@@ -485,6 +487,7 @@ async function resolveMetadataIfNeeded(
       branchSlug: null,
     });
     rememberActiveThreadProvisionContext({
+      db: deps.db,
       threadId: args.thread.id,
       context: resolvedContext,
     });
@@ -498,6 +501,7 @@ async function resolveMetadataIfNeeded(
         : null,
     });
     rememberActiveThreadProvisionContext({
+      db: deps.db,
       threadId: args.thread.id,
       context: resolvedContext,
     });
@@ -517,6 +521,7 @@ async function resolveMetadataIfNeeded(
     branchSlug: metadata.branchSlug,
   });
   rememberActiveThreadProvisionContext({
+    db: deps.db,
     threadId: args.thread.id,
     context: resolvedContext,
   });
@@ -542,6 +547,7 @@ function attachThreadToEnvironment(
     attachedEnvironmentId: args.environment.id,
   });
   rememberActiveThreadProvisionContext({
+    db: deps.db,
     threadId: args.thread.id,
     context: attachedContext,
   });
@@ -568,6 +574,7 @@ function appendProvisioningStartedEvent(
     provisionEventSequence: appendedSequence,
   });
   rememberActiveThreadProvisionContext({
+    db: deps.db,
     threadId: args.thread.id,
     context: updatedContext,
   });
@@ -581,7 +588,7 @@ function createProvisioningEnvironment(
   const result = deps.db.transaction(
     (tx) => {
       const activeThread = getThread(tx, args.thread.id);
-      const activeContext = getActiveThreadProvisionContext(args.thread.id);
+      const activeContext = getActiveThreadProvisionContext(args.thread.id, tx);
       if (
         !activeThread ||
         activeThread.status !== "starting" ||
@@ -630,6 +637,7 @@ function createProvisioningEnvironment(
         provisionEventSequence: appendedSequence,
       });
       rememberActiveThreadProvisionContext({
+        db: tx,
         threadId: args.thread.id,
         context,
       });
@@ -654,7 +662,7 @@ function createPreparedProvisioningEnvironment(
   const result = deps.db.transaction(
     (tx) => {
       const activeThread = getThread(tx, args.thread.id);
-      const activeContext = getActiveThreadProvisionContext(args.thread.id);
+      const activeContext = getActiveThreadProvisionContext(args.thread.id, tx);
       if (
         !activeThread ||
         activeThread.status !== "starting" ||
@@ -691,6 +699,7 @@ function createPreparedProvisioningEnvironment(
         provisionEventSequence: appendedSequence,
       });
       rememberActiveThreadProvisionContext({
+        db: tx,
         threadId: args.thread.id,
         context,
       });
@@ -913,7 +922,7 @@ function requestCheckoutUnmanagedEnvironmentProvision(
       }
 
       const activeThread = getThread(tx, args.thread.id);
-      const activeContext = getActiveThreadProvisionContext(args.thread.id);
+      const activeContext = getActiveThreadProvisionContext(args.thread.id, tx);
       if (
         !activeThread ||
         activeThread.status !== "starting" ||
@@ -949,6 +958,7 @@ function requestCheckoutUnmanagedEnvironmentProvision(
       });
 
       rememberActiveThreadProvisionContext({
+        db: tx,
         threadId: args.thread.id,
         context,
       });
@@ -1028,7 +1038,7 @@ async function requestPreparedEnvironmentProvision(
   return deps.db.transaction(
     (tx) => {
       const activeThread = getThread(tx, args.thread.id);
-      const activeContext = getActiveThreadProvisionContext(args.thread.id);
+      const activeContext = getActiveThreadProvisionContext(args.thread.id, tx);
       if (
         !activeThread ||
         activeThread.status !== "starting" ||
@@ -1054,6 +1064,7 @@ async function requestPreparedEnvironmentProvision(
         provisionEventSequence: activeContext.state.provisionEventSequence,
       });
       rememberActiveThreadProvisionContext({
+        db: tx,
         threadId: args.thread.id,
         context,
       });

@@ -115,6 +115,7 @@ export function makeThread(overrides: MakeThreadArgs): Thread {
     sourceThreadId: null,
     originKind: null,
     originPluginId: null,
+    originPluginOperationId: null,
     visibility: "visible",
     archivedAt: null,
     pinnedAt: null,

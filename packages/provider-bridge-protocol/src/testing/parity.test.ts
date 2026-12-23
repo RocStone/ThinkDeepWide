@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { threadEventSchema, type ThreadEvent } from "@bb/domain";
-import { replayRecording } from "./parity.js";
+import { compareParity, replayRecording } from "./parity.js";
 
 function writeLane(
   dir: string,
@@ -164,5 +164,52 @@ it("waits for the exact planned tail and a quiet period before closing", async (
     ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function identityRun(sessions: readonly (string | undefined)[]) {
+  const events: ThreadEvent[] = sessions.map((providerSessionId, index) => ({
+    type: "thread/identity",
+    threadId: `thread-${index}`,
+    providerThreadId: `provider-${index}`,
+    scope: { kind: "thread" },
+    ...(providerSessionId === undefined ? {} : { providerSessionId }),
+  }));
+  return { events, rows: events.map((event) => ({ identity: event })) };
+}
+
+const identityScope = { provider: "codex", cell: "identity" };
+
+it("accepts session identity added after a historical recording", () => {
+  const recorded = identityRun([undefined, undefined]);
+  const current = identityRun(["native-session", "native-session"]);
+  expect(compareParity(recorded, current, [], identityScope).passed).toBe(true);
+  expect(current.events[0]).toHaveProperty(
+    "providerSessionId",
+    "native-session",
+  );
+});
+
+it("normalizes backend session values while preserving shared identity", () => {
+  const oldRun = identityRun(["old-shared", "old-shared", "old-other"]);
+  const newRun = identityRun(["new-shared", "new-shared", "new-other"]);
+  expect(compareParity(oldRun, newRun, [], identityScope).passed).toBe(true);
+});
+
+it("detects lost session identity and changed sharing in events and rows", () => {
+  const oldRun = identityRun(["old-shared", "old-shared"]);
+  for (const sessions of [
+    [undefined, undefined],
+    ["new-a", "new-b"],
+  ]) {
+    const result = compareParity(
+      oldRun,
+      identityRun(sessions),
+      [],
+      identityScope,
+    );
+    expect(result.passed).toBe(false);
+    expect(result.events.onlyInOld.length).toBeGreaterThan(0);
+    expect(result.rows.onlyInOld.length).toBeGreaterThan(0);
   }
 });

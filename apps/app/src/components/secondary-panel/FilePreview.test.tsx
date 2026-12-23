@@ -8,7 +8,15 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { act, type ReactElement } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   FilePreview,
   buildCsvPreviewData,
@@ -184,6 +192,10 @@ function mockCsvTableLayout() {
 }
 
 describe("FilePreview", () => {
+  beforeAll(async () => {
+    await import("@/components/code/BbSourceCode");
+  });
+
   beforeEach(() => {
     pierreMock.state.cachedFileKeys.clear();
     pierreMock.state.initialStats = pierreMock.createStats();
@@ -260,8 +272,9 @@ describe("FilePreview", () => {
     );
 
     await waitFor(() => expect(pierreMock.state.statsCallback).not.toBeNull());
+    const pierreFile = await screen.findByTestId("pierre-file");
     const renderCountBeforeStatsChange = Number(
-      screen.getByTestId("pierre-file").dataset.renderCount,
+      pierreFile.dataset.renderCount,
     );
 
     act(() => {
@@ -308,9 +321,10 @@ describe("FilePreview", () => {
     );
 
     expect(screen.queryByTestId("pierre-file")).toBeNull();
+    await waitFor(() => expect(pierreMock.state.statsCallback).not.toBeNull());
 
     act(() => {
-      pierreMock.state.statsCallback?.(
+      pierreMock.state.statsCallback!(
         pierreMock.createStats({ managerState: "initialized" }),
       );
     });

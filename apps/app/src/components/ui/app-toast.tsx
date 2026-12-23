@@ -207,8 +207,8 @@ export function AppToastContent({
 }: AppToastContentProps) {
   const hasActions = action !== undefined || cancel !== undefined;
   const showNotification = () => {
-    dismissToast(id);
     openNotificationCenter(notificationId);
+    queueMicrotask(() => dismissToast(id));
   };
   const actions = hasActions ? (
     <>
@@ -298,7 +298,10 @@ function showAppToast({
     ...sonnerOptions
   } = options ?? {};
   const nextDuration =
-    duration ?? (tone === "loading" ? Infinity : DEFAULT_TOAST_DURATION);
+    duration ??
+    (tone === "loading" || tone === "error" || tone === "warning"
+      ? Infinity
+      : DEFAULT_TOAST_DURATION);
   const notificationId =
     tone === "loading"
       ? null

@@ -148,7 +148,7 @@ const LONG_MARKDOWN_MESSAGE = [
   "## Reference",
   "",
   "See the [bb docs](https://docs.getbb.app) for the server contract and the",
-  "plan in `plans/bb-mobile-expo.md` for the phase breakdown.",
+  "plan in `docs/archive/plans/bb-mobile-expo.md` for the phase breakdown.",
   "",
   "## Notes",
   "",

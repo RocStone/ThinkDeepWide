@@ -1,6 +1,6 @@
 ---
 name: submit-a-plugin
-description: Submit a bb plugin to the BB Community marketplace. Use whenever a user asks to submit, list, publish, or add a plugin to the BB marketplace, or asks for a marketplace pull request. This skill validates the plugin and release, creates the marketplace entry, icon, screenshots, and long-form overview, and opens the pull request.
+description: Submit a ThinkDeepWide plugin to the BB Community marketplace. Use whenever a user asks to submit, list, publish, or add a plugin to the BB marketplace, or asks for a marketplace pull request. This skill validates the plugin and release, creates the marketplace entry, icon, screenshots, and long-form overview, and opens the pull request.
 ---
 
 # Submit a plugin
@@ -45,7 +45,7 @@ rules.
 ## Workflow
 
 1. Read repository instructions, package.json, Git state, and release state.
-2. Validate the plugin with its package manager and bb plugin build.
+2. Validate the plugin with its package manager and tdw plugin build.
 3. Select and verify one public release source.
 4. Get separate approval before any release mutation.
 5. Create one marketplace entry with a vendored icon.

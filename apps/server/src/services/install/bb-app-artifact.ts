@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import {
   chmod,
   copyFile,
@@ -12,7 +13,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { HOST_DAEMON_PROTOCOL_VERSION } from "@bb/host-daemon-contract";
@@ -20,13 +21,15 @@ import { HOST_DAEMON_PROTOCOL_VERSION } from "@bb/host-daemon-contract";
 const execFileAsync = promisify(execFile);
 const HOST_DEPENDENCIES = [
   "@parcel/watcher",
+  "better-sqlite3",
   "node-pty",
   "pino",
   "pino-pretty",
   "pino-roll",
 ] as const;
 const HOST_DAEMON_FILES = [
-  "bb",
+  "tdw",
+  "bb-directory-browser-child.mjs",
   "bb-parcel-watcher-child.mjs",
   "bb-plugin-host-worker.mjs",
   "bb-provider-bridge-worker.mjs",
@@ -63,15 +66,31 @@ interface BbAppPackageJson {
   version: string;
 }
 
+function resolvePackagingCommand(command: string): string {
+  if (command !== "npm" && command !== "pnpm") {
+    return command;
+  }
+  const besideNode = join(dirname(process.execPath), command);
+  return existsSync(besideNode) ? besideNode : command;
+}
+
 async function defaultCommandRunner(
   command: string,
   args: readonly string[],
   cwd: string,
 ): Promise<string> {
-  const result = await execFileAsync(command, [...args], {
-    cwd,
-    maxBuffer: 10 * 1024 * 1024,
-  });
+  const result = await execFileAsync(
+    resolvePackagingCommand(command),
+    [...args],
+    {
+      cwd,
+      env: {
+        ...process.env,
+        PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}`,
+      },
+      maxBuffer: 10 * 1024 * 1024,
+    },
+  );
   return result.stdout;
 }
 
@@ -161,11 +180,11 @@ function hostPackageJson(packageJson: BbAppPackageJson): object {
   return {
     name: packageJson.name,
     version: packageJson.version,
-    description: "bb enrolled host runtime",
+    description: "ThinkDeepWide enrolled host runtime",
     type: "module",
     os: packageJson.os,
     bin: {
-      bb: "dist/bb.js",
+      tdw: "dist/bb.js",
       "bb-app": "dist/bb-app.js",
       "bb-host-daemon": "dist/bb-host-daemon.js",
     },
@@ -199,16 +218,18 @@ async function materializePackagedHostPackage(
       join(hostDaemonTarget, fileName),
     );
   }
-  await chmod(join(hostDaemonTarget, "bb"), 0o755);
+  await chmod(join(hostDaemonTarget, "tdw"), 0o755);
   await cp(
-    join(hostDaemonSource, "bb-chunks"),
-    join(hostDaemonTarget, "bb-chunks"),
+    join(hostDaemonSource, "tdw-chunks"),
+    join(hostDaemonTarget, "tdw-chunks"),
     { recursive: true },
   );
-  await copyFile(
-    join(packageRoot, "README.md"),
-    join(hostPackageRoot, "README.md"),
-  );
+  if (existsSync(join(packageRoot, "README.md"))) {
+    await copyFile(
+      join(packageRoot, "README.md"),
+      join(hostPackageRoot, "README.md"),
+    );
+  }
   await writeFile(
     join(hostPackageRoot, "package.json"),
     `${JSON.stringify(hostPackageJson(packageJson), null, 2)}\n`,
@@ -250,6 +271,11 @@ export function createBbAppArtifactService(
         repoRoot,
       );
       hostPackageRoot = join(packageRoot, "host-package");
+      if (!existsSync(join(hostPackageRoot, "package.json"))) {
+        throw new Error(
+          `bb-app host package was not materialized at ${hostPackageRoot}`,
+        );
+      }
     } else {
       temporaryHostPackageRoot = await materializePackagedHostPackage(
         packageRoot,

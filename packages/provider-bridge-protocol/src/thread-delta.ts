@@ -336,6 +336,7 @@ export const threadDeltaSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("thread.identity"),
     providerThreadId: z.string().min(1),
+    providerSessionId: z.string().min(1).optional(),
   }),
   z.object({ kind: z.literal("thread.name"), name: z.string().min(1) }),
 

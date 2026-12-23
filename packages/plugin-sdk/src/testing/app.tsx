@@ -18,6 +18,7 @@ import {
   type ComposerCustomization,
   type ComposerView,
   type ExperimentalAppOverlayRegistration,
+  type ExperimentalLocalFolderPicker,
   type PluginAppDefinition,
   type PluginAppSetup,
   type PluginCodeThemeState,
@@ -55,6 +56,7 @@ import {
   type PluginThreadHeaderActionRegistration,
   type PluginThreadListRegistration,
   type PluginThreadPanelActionRegistration,
+  type PluginThreadSecondaryPanelRegistration,
   type PluginRpcContract,
   type PluginRpcResult,
   type StandardSchemaV1InferInput,
@@ -74,6 +76,7 @@ import {
   type SourceCodeProps,
   type JsonValue,
 } from "@get-bb/plugin-sdk";
+import type { AppLocale } from "@bb/domain";
 import { isComposerDraftEmpty } from "../internal/composer-view.js";
 import { normalizePluginThreadRowStatus } from "../internal/composer-customization-validation.js";
 import { normalizeExperimentalFileOpenOptions } from "../internal/file-navigation-validation.js";
@@ -130,6 +133,29 @@ export type NavigateCall =
   | {
       method: "openThreadPanel";
       options: Parameters<BbNavigate["openThreadPanel"]>[0];
+    }
+  | {
+      method: "experimental_preserveDraftForOperation";
+      operationId: string;
+    }
+  | {
+      method: "experimental_selectThreadConversation";
+      selection: Parameters<
+        BbNavigate["experimental_selectThreadConversation"]
+      >[0];
+      options?: Parameters<
+        BbNavigate["experimental_selectThreadConversation"]
+      >[1];
+    }
+  | {
+      method: "experimental_setTreePlayback";
+      frame: Parameters<BbNavigate["experimental_setTreePlayback"]>[0];
+    }
+  | {
+      method: "experimental_openThreadSecondaryPanel";
+      options: Parameters<
+        BbNavigate["experimental_openThreadSecondaryPanel"]
+      >[0];
     }
   | { method: "openUrl"; url: string }
   | {
@@ -188,6 +214,8 @@ interface SlotEnv {
   realtimeConnection: TestRealtimeConnectionStore;
   settingsState: PluginSettingsState;
   bbContext: BbContext;
+  locale: AppLocale;
+  localFolderPicker: ExperimentalLocalFolderPicker;
   navigate: BbNavigate;
   navigateCalls: NavigateCall[];
   appPanel: ExperimentalAppPanel;
@@ -320,6 +348,7 @@ function TestThreadChat({
             void action.run({
               id: "test-message",
               threadId,
+              turnId: null,
               role: action.roles?.[0] ?? "assistant",
               text: "test message text",
               sourceSeqEnd: 1,
@@ -756,6 +785,12 @@ const testPluginSdkApp = {
   useBbNavigate(): BbNavigate {
     return useSlotEnv("useBbNavigate").navigate;
   },
+  experimental_useAppLocale() {
+    return useSlotEnv("experimental_useAppLocale").locale;
+  },
+  experimental_useLocalFolderPicker() {
+    return useSlotEnv("experimental_useLocalFolderPicker").localFolderPicker;
+  },
   experimental_useAppPanel(): ExperimentalAppPanel {
     return useSlotEnv("experimental_useAppPanel").appPanel;
   },
@@ -910,6 +945,7 @@ export interface CapturedPluginApp {
   experimentalSidebarNavigations: ExperimentalSidebarNavigationRegistration[];
   threadLists: PluginThreadListRegistration[];
   threadHeaderActions: PluginThreadHeaderActionRegistration[];
+  threadSecondaryPanels: PluginThreadSecondaryPanelRegistration[];
   fileOpeners: PluginFileOpenerRegistration[];
   sourceCodeRenderers: PluginSourceCodeRendererRegistration[];
   diffRenderers: PluginDiffRendererRegistration[];
@@ -1140,6 +1176,20 @@ export interface RenderSlotOptions<
    * by thread id. Omitted → every thread reports none.
    */
   sidebarPullRequests?: Record<string, PluginSidebarPullRequest>;
+  /**
+   * Test-only completion seam for an App-owned product conversation switch.
+   * The call is recorded before this handler resolves or rejects.
+   */
+  selectThreadConversation?: (
+    ...args: Parameters<BbNavigate["experimental_selectThreadConversation"]>
+  ) => Promise<void>;
+  /** Host acceptance for revealing a fixed plugin Thread secondary panel. */
+  openThreadSecondaryPanel?: (
+    options: Parameters<BbNavigate["experimental_openThreadSecondaryPanel"]>[0],
+  ) => boolean;
+  /** Effective host product locale; omitted → English. */
+  appLocale?: AppLocale;
+  localFolderPicker?: ExperimentalLocalFolderPicker;
   /** Host acceptance for `useBbNavigate().openThreadPanel`. */
   openThreadPanel?: (
     options: Parameters<BbNavigate["openThreadPanel"]>[0],
@@ -1448,6 +1498,33 @@ export function renderSlot<
       });
       return options.openThreadPanel?.(panelOptions) ?? false;
     },
+    experimental_preserveDraftForOperation(operationId) {
+      navigateCalls.push({
+        method: "experimental_preserveDraftForOperation",
+        operationId,
+      });
+    },
+    async experimental_selectThreadConversation(selection, restoreOptions) {
+      navigateCalls.push({
+        method: "experimental_selectThreadConversation",
+        selection,
+        ...(restoreOptions === undefined ? {} : { options: restoreOptions }),
+      });
+      await options.selectThreadConversation?.(selection, restoreOptions);
+    },
+    experimental_setTreePlayback(frame) {
+      navigateCalls.push({
+        method: "experimental_setTreePlayback",
+        frame,
+      });
+    },
+    experimental_openThreadSecondaryPanel(panelOptions) {
+      navigateCalls.push({
+        method: "experimental_openThreadSecondaryPanel",
+        options: panelOptions,
+      });
+      return options.openThreadSecondaryPanel?.(panelOptions) ?? false;
+    },
     openUrl(url) {
       navigateCalls.push({ method: "openUrl", url });
       return options.openUrl?.(url) ?? false;
@@ -1586,6 +1663,11 @@ export function renderSlot<
     realtimeConnection,
     settingsState: { values: options.settings, isLoading: false },
     bbContext: { projectId, threadId },
+    locale: options.appLocale ?? "en",
+    localFolderPicker: options.localFolderPicker ?? {
+      available: false,
+      pick: async () => null,
+    },
     navigate,
     navigateCalls,
     appPanel,

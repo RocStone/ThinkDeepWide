@@ -1,4 +1,4 @@
-import { access } from "node:fs/promises";
+import { access, copyFile, mkdir } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -104,12 +104,12 @@ await copyBuildOutput({
   label: "@bb/host-daemon dist",
   to: resolve(packageRoot, "host-daemon", "dist"),
 });
-// The bb CLI is code-split into host-daemon/dist/bb-chunks. A turbo cache hit
+// The ThinkDeepWide CLI is code-split into host-daemon/dist/tdw-chunks. A turbo cache hit
 // restores apps/host-daemon/dist without clearing it first, so the copy can
-// carry an earlier build's hashed chunks; ship only the ones `bb` reaches.
+// carry an earlier build's hashed chunks; ship only the ones `tdw` reaches.
 await assertPathExists(
-  resolve(packageRoot, "host-daemon", "dist", "bb-chunks"),
-  "bundled bb CLI chunks",
+  resolve(packageRoot, "host-daemon", "dist", "tdw-chunks"),
+  "bundled ThinkDeepWide CLI chunks",
 );
 const pruneRun = await execFileAsync(
   "node",
@@ -119,3 +119,8 @@ const pruneRun = await execFileAsync(
 process.stderr.write(pruneRun.stderr);
 
 process.stdout.write("bb-app: built package assets\n");
+await mkdir(resolve(packageRoot, "dist/licenses"), { recursive: true });
+await copyFile(
+  resolve(workspaceRoot, "LICENSE"),
+  resolve(packageRoot, "dist/licenses/bb-LICENSE.txt"),
+);

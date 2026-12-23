@@ -2,7 +2,10 @@
 
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ThreadPullRequest } from "@bb/domain";
-import type { EnvironmentPullRequestResponse } from "@bb/server-contract";
+import type {
+  EnvironmentDiffFileResponse,
+  EnvironmentPullRequestResponse,
+} from "@bb/server-contract";
 import { sdk } from "@/lib/sdk";
 import { createQueryClientTestHarness } from "@/test/queryClientTestHarness";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,11 +14,12 @@ import {
   buildEnvironmentFilePreview,
   getEnvironmentPullRequestRefetchInterval,
   getEnvironmentPullRequestStaleTime,
+  useEnvironmentFilePreview,
   useEnvironmentPullRequest,
 } from "./environment-queries";
 
 vi.mock("@/lib/sdk", () => ({
-  sdk: { environments: { pullRequest: vi.fn() } },
+  sdk: { environments: { diffFile: vi.fn(), pullRequest: vi.fn() } },
 }));
 
 vi.mock("@/hooks/useRealtimeSubscription", () => ({
@@ -54,6 +58,28 @@ const pullRequestFixture: ThreadPullRequest = {
   attention: "ready_to_merge",
 };
 
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
+
+function fileResponse(content: string): EnvironmentDiffFileResponse {
+  return {
+    content,
+    contentEncoding: "utf8",
+    path: "readme.md",
+    sizeBytes: content.length,
+  };
+}
+
 function pullRequestResponse(
   pullRequest: ThreadPullRequest | null,
 ): EnvironmentPullRequestResponse {
@@ -68,7 +94,62 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  vi.mocked(sdk.environments.diffFile).mockReset();
   vi.mocked(sdk.environments.pullRequest).mockReset();
+});
+
+describe("useEnvironmentFilePreview", () => {
+  it("aborts an old environment request and never lets its late response replace the current preview", async () => {
+    const firstRequest = deferred<EnvironmentDiffFileResponse>();
+    vi.mocked(sdk.environments.diffFile)
+      .mockReturnValueOnce(firstRequest.promise)
+      .mockResolvedValueOnce(fileResponse("remote environment B"));
+    const { wrapper } = createQueryClientTestHarness();
+    const { result, rerender } = renderHook(
+      ({ environmentId }: { environmentId: string }) =>
+        useEnvironmentFilePreview(environmentId, "readme.md", {
+          kind: "working-tree",
+        }),
+      { initialProps: { environmentId: "env-a" }, wrapper },
+    );
+
+    await waitFor(() => {
+      expect(sdk.environments.diffFile).toHaveBeenCalledTimes(1);
+    });
+    const staleCall = vi.mocked(sdk.environments.diffFile).mock.calls[0]?.[0];
+    expect(staleCall?.environmentId).toBe("env-a");
+    expect(staleCall?.signal?.aborted).toBe(false);
+
+    rerender({ environmentId: "env-b" });
+
+    await waitFor(() => {
+      expect(sdk.environments.diffFile).toHaveBeenCalledTimes(2);
+    });
+    expect(staleCall?.signal?.aborted).toBe(true);
+    expect(
+      vi.mocked(sdk.environments.diffFile).mock.calls[1]?.[0]?.environmentId,
+    ).toBe("env-b");
+
+    await waitFor(() => {
+      const preview = result.current.data;
+      expect(preview?.kind).toBe("text");
+      if (preview?.kind !== "text") {
+        throw new Error("Expected a text file preview");
+      }
+      expect(preview.content).toBe("remote environment B");
+    });
+
+    firstRequest.resolve(fileResponse("stale environment A"));
+
+    await waitFor(() => {
+      const preview = result.current.data;
+      expect(preview?.kind).toBe("text");
+      if (preview?.kind !== "text") {
+        throw new Error("Expected a text file preview");
+      }
+      expect(preview.content).toBe("remote environment B");
+    });
+  });
 });
 
 describe("useEnvironmentPullRequest", () => {

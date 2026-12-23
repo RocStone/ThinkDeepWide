@@ -5,4 +5,4 @@ maintenance capability. The card follows the provider picker's ordering,
 names, and icons.
 
 The same underlying data is available to people and agents with
-`bb settings usage --json` and `bb.sdk.system.usageLimits()`.
+`tdw settings usage --json` and `bb.sdk.system.usageLimits()`.

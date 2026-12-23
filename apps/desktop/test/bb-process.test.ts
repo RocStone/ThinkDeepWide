@@ -342,12 +342,17 @@ setInterval(() => undefined, 1000);
     });
     const killSpy = vi.spyOn(processEntry.childProcess, "kill");
 
-    await processEntry.stop({
+    const stop = processEntry.stop({
       killSignal: "SIGKILL",
       killTimeoutMs: 1_000,
       signal: "SIGTERM",
-      timeoutMs: 50,
+      timeoutMs: 1_000,
     });
+    await waitForLog({
+      process: processEntry,
+      text: "ignored SIGTERM",
+    });
+    await stop;
 
     const exit = await processEntry.exit;
     expect(killSpy).toHaveBeenNthCalledWith(1, "SIGTERM");

@@ -1,3 +1,4 @@
+import type { Usage } from "@earendil-works/pi-ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { registerFakeAiService } from "../helpers/ai-services.js";
 import { generateCommitMessage } from "../../src/services/ai/commit-message.js";
@@ -39,6 +40,15 @@ const commitMessageArgs = {
   shortstat: "1 file changed, 1 insertion(+)\n",
 };
 
+const mockUsage = {
+  cacheRead: 0,
+  cacheWrite: 0,
+  cost: { cacheRead: 0, cacheWrite: 0, input: 0, output: 0, total: 0 },
+  input: 0,
+  output: 0,
+  totalTokens: 0,
+} satisfies Usage;
+
 vi.mock("@earendil-works/pi-ai/providers/all", () => ({
   builtinModels: () => ({
     complete: piAiMocks.complete,
@@ -77,6 +87,7 @@ function mockCommitMessageCompletion(commitMessage: MockCommitMessage) {
         type: "toolCall",
       },
     ],
+    usage: mockUsage,
   };
 }
 
@@ -90,12 +101,14 @@ function mockInvalidCommitMessageCompletion() {
         type: "toolCall",
       },
     ],
+    usage: mockUsage,
   };
 }
 
 function mockNoResultCompletion() {
   return {
     content: [],
+    usage: mockUsage,
   };
 }
 

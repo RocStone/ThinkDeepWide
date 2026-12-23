@@ -7,6 +7,9 @@ export async function resolvePackagedAppBinary({
   productName,
   releaseDir,
 }) {
+  if (platform === "win32") {
+    return join(releaseDir, "win-unpacked", `${productName}.exe`);
+  }
   if (platform === "linux") {
     return join(releaseDir, "linux-unpacked", executableName);
   }

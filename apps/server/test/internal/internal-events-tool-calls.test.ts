@@ -100,6 +100,7 @@ describe("internal event and tool-call routes", () => {
           name === record.name ? { pluginId: "fixture", record } : undefined,
         invokeAgentTool: () => toolResult,
         resolveMention: async () => ({ ok: false, error: "unused" }),
+        resolveMentions: async () => [{ ok: false, error: "unused" }],
       });
 
       try {
@@ -194,6 +195,7 @@ describe("internal event and tool-call routes", () => {
           contentItems: [{ type: "inputText", text: "unused" }],
         }),
         resolveMention: async () => ({ ok: false, error: "unused" }),
+        resolveMentions: async () => [{ ok: false, error: "unused" }],
       });
 
       try {
@@ -267,6 +269,65 @@ describe("internal event and tool-call routes", () => {
     });
   });
 
+  it("passes the existing provider Turn and tool-call identities to native plugin tools", async () => {
+    await withTestHarness(async (harness) => {
+      const record = { name: "node_memory_index" } as PluginAgentToolRecord;
+      const invokeAgentTool = vi.fn(async () => ({
+        success: true,
+        contentItems: [{ type: "inputText" as const, text: "memory result" }],
+      }));
+      setPluginAgentContributions({
+        listSkillRootContributions: () => [],
+        listAgentTools: () => [],
+        listInstructionContributions: () => [],
+        findAgentTool: (name) =>
+          name === record.name ? { pluginId: "chat-tree", record } : undefined,
+        invokeAgentTool,
+        resolveMention: async () => ({ ok: false, error: "unused" }),
+        resolveMentions: async () => [{ ok: false, error: "unused" }],
+      });
+      try {
+        const { session } = seedHostSession(harness.deps);
+        const { project } = seedProjectWithSource(harness.deps, {
+          hostId: session.hostId,
+        });
+        const environment = seedEnvironment(harness.deps, {
+          hostId: session.hostId,
+          projectId: project.id,
+        });
+        const thread = seedThread(harness.deps, {
+          environmentId: environment.id,
+          projectId: project.id,
+          status: "active",
+        });
+
+        const response = await postToolCall({
+          arguments: { terms: "cache" },
+          callId: "call-memory-17",
+          harness,
+          sessionId: session.id,
+          threadId: thread.id,
+          tool: record.name,
+          turnId: "turn-memory-17",
+        });
+
+        expect(response.status).toBe(200);
+        expect(invokeAgentTool).toHaveBeenCalledWith(
+          expect.objectContaining({
+            ctx: expect.objectContaining({
+              experimental_toolCallId: "call-memory-17",
+              experimental_turnId: "turn-memory-17",
+              projectId: project.id,
+              threadId: thread.id,
+            }),
+          }),
+        );
+      } finally {
+        setPluginAgentContributions(undefined);
+      }
+    });
+  });
+
   it("appends event batches and returns accepted event indexes", async () => {
     await withTestHarness(async (harness) => {
       const { session } = seedHostSession(harness.deps);
@@ -282,6 +343,7 @@ describe("internal event and tool-call routes", () => {
         environmentId: environment.id,
         status: "active",
       });
+      const notifyThread = vi.spyOn(harness.hub, "notifyThread");
 
       const response = await postEventBatch({
         harness,
@@ -332,6 +394,14 @@ describe("internal event and tool-call routes", () => {
           .where(eq(events.threadId, thread.id))
           .all(),
       ).toHaveLength(2);
+      expect(notifyThread).toHaveBeenCalledWith(
+        thread.id,
+        ["status-changed"],
+        expect.objectContaining({
+          projectId: project.id,
+          statusChange: expect.objectContaining({ status: "idle" }),
+        }),
+      );
     });
   });
 

@@ -5,6 +5,7 @@ import {
 
 export default defineWorkspaceTestConfig({
   test: {
+    setupFiles: ["./vitest.setup.ts"],
     // The DOM suite renders the whole panel (mock frame, style sheet, overlays)
     // per test; vitest's 5s default flakes on the heavier cases. Matches the
     // precedent in plugins/tasks.

@@ -1,10 +1,8 @@
 import { useCallback } from "react";
-import { normalizeProjectPathInput } from "@bb/domain";
 import type { HostPlatform } from "@bb/host-daemon-contract";
 import { useDialogState } from "@/hooks/useDialogState";
 import { useHostDaemon } from "@/hooks/useHostDaemon";
-import { useHosts, usePrimaryHost } from "@/hooks/queries/host-queries";
-import { sdk } from "@/lib/sdk";
+import { usePrimaryHost } from "@/hooks/queries/host-queries";
 import type {
   ProjectPathDialogSubmitHandler,
   ProjectPathDialogTarget,
@@ -19,7 +17,7 @@ export interface LocalPathSubmitParams {
 
 interface UseLocalPathPickerOptions {
   isPending: boolean;
-  submit: (params: LocalPathSubmitParams) => void;
+  submit: (params: LocalPathSubmitParams) => Promise<void> | void;
 }
 
 interface LocalPathPickerController {
@@ -67,13 +65,7 @@ export function useLocalPathPicker({
   submit,
 }: UseLocalPathPickerOptions): LocalPathPickerController {
   const { platform } = useHostDaemon();
-  const { canUseNativeFolderPicker, clientHostId, hostId, hostName } =
-    usePathPickerHost();
-  const hostsQuery = useHosts();
-  const isLoadingHosts = hostsQuery.isPending;
-  const connectedHostCount = (hostsQuery.data ?? []).filter(
-    (host) => host.status === "connected",
-  ).length;
+  const { hostId, hostName } = usePathPickerHost();
   const projectPathDialog = useDialogState<ProjectPathDialogTarget>();
   const closeDialog = projectPathDialog.onClose;
 
@@ -82,69 +74,48 @@ export function useLocalPathPicker({
       path: string,
       target: ProjectPathDialogTarget,
       targetHostId: string | null,
-    ) => {
-      if (isPending || !targetHostId) return;
-      submit({ path, hostId: targetHostId, target, closeDialog });
+      closeOnSuccess = true,
+    ): Promise<void> => {
+      if (isPending) {
+        return Promise.reject(
+          new Error("A project update is already running."),
+        );
+      }
+      if (!targetHostId) {
+        return Promise.reject(new Error("Select a connected machine."));
+      }
+      return Promise.resolve(
+        submit({
+          path,
+          hostId: targetHostId,
+          target,
+          closeDialog: closeOnSuccess ? closeDialog : () => {},
+        }),
+      );
     },
     [closeDialog, isPending, submit],
   );
 
   const openPicker = useCallback(
     (target: ProjectPathDialogTarget) => {
-      if (isPending || !hostId) return;
-
-      if (canUseNativeFolderPicker && clientHostId !== null) {
-        void (async () => {
-          let selectedPath: string | null;
-          try {
-            selectedPath = (
-              await sdk.hosts.pickFolder({ hostId, clientHostId })
-            ).path;
-          } catch {
-            projectPathDialog.onOpen(target);
-            return;
-          }
-          if (!selectedPath) return;
-          submitPath(normalizeProjectPathInput(selectedPath), target, hostId);
-        })();
-        return;
-      }
-
+      if (isPending) return;
       projectPathDialog.onOpen(target);
     },
-    [
-      canUseNativeFolderPicker,
-      clientHostId,
-      hostId,
-      isPending,
-      projectPathDialog,
-      submitPath,
-    ],
+    [isPending, projectPathDialog],
   );
 
   const submitProjectPath = useCallback<ProjectPathDialogSubmitHandler>(
     (target, path, selectedHostId) => {
-      submitPath(path, target, selectedHostId);
+      return submitPath(path, target, selectedHostId);
     },
     [submitPath],
-  );
-
-  const openPathEntry = useCallback(
-    (target: ProjectPathDialogTarget) => {
-      if (isLoadingHosts || connectedHostCount > 1) {
-        projectPathDialog.onOpen(target);
-        return;
-      }
-      openPicker(target);
-    },
-    [connectedHostCount, isLoadingHosts, openPicker, projectPathDialog],
   );
 
   return {
     isAvailable: hostId != null,
     hostId,
     hostName,
-    openPathEntry,
+    openPathEntry: openPicker,
     openPicker,
     platform,
     projectPathDialog,

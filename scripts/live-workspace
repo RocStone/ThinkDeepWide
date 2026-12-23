@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+repo_root="$(cd -- "${script_dir}/.." && pwd -P)"
+mac_root="${BB_LIVE_WORKSPACE_MAC_ROOT:-/tmp/thinkdeepwide-test-workspaces}"
+
+die() {
+  printf 'scripts/live-workspace: %s\n' "$*" >&2
+  exit 1
+}
+
+usage() {
+  cat <<'EOF'
+Usage:
+  scripts/live-workspace create
+  scripts/live-workspace check <path>
+  scripts/live-workspace rm <path>
+EOF
+}
+
+resolved_root() {
+  local root
+  root="$(cd -- "${mac_root}" && pwd -P)"
+  [[ -d "${root}" ]] || die "missing Mac test root: ${mac_root}"
+  printf '%s\n' "${root}"
+}
+
+is_allowed_workspace() {
+  local root="$1"
+  local path="$2"
+  local rel
+  [[ "${path}" == "${root}/"* ]] || return 1
+  rel="${path#"${root}"/}"
+  [[ -n "${rel}" && "${rel}" != */* && "${rel}" != .* ]] || return 1
+  [[ "${path}" != "${repo_root}" && "${path}" != "${repo_root}/"* ]] || return 1
+}
+
+canonicalize() {
+  local path="$1"
+  [[ -e "${path}" || -L "${path}" ]] || die "path does not exist: ${path}"
+  python3 - "${path}" <<'PY'
+import os, sys
+print(os.path.realpath(sys.argv[1]))
+PY
+}
+
+cmd="${1:-}"
+case "${cmd}" in
+  create)
+    root="$(resolved_root)"
+    name="run-$(date -u +%Y%m%dT%H%M%SZ)-$RANDOM"
+    path="${root}/${name}"
+    mkdir "${path}"
+    printf '%s\n' "${path}"
+    ;;
+  check)
+    [[ "${2:-}" != "" ]] || die "check needs a path"
+    root="$(resolved_root)"
+    path="$(canonicalize "$2")"
+    is_allowed_workspace "${root}" "${path}" || die "path is not a unique child of ${root}: $2"
+    printf '%s\n' "${path}"
+    ;;
+  rm)
+    [[ "${2:-}" != "" ]] || die "rm needs a path"
+    root="$(resolved_root)"
+    path="$(canonicalize "$2")"
+    is_allowed_workspace "${root}" "${path}" || die "refusing to delete path outside ${root}: $2"
+    rm -rf "${path}"
+    ;;
+  -h|--help|"")
+    usage
+    [[ "${cmd}" == "-h" || "${cmd}" == "--help" ]]
+    ;;
+  *)
+    usage >&2
+    die "unknown command: ${cmd}"
+    ;;
+esac

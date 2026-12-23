@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import {
   PERSONAL_PROJECT_ID,
@@ -40,6 +41,7 @@ import { type PluginComposerHost } from "@/components/plugin/plugin-composer-hos
 import { newThreadEnvironmentArgsToSeed } from "@/components/plugin/new-thread-environment-seed";
 import { useUploadPromptAttachment } from "@/hooks/mutations/project-mutations";
 import { selectPrimaryHost, useHosts } from "@/hooks/queries/host-queries";
+import { useHostDaemon } from "@/hooks/useHostDaemon";
 import { useProjectDefaultExecutionOptions } from "@/hooks/queries/project-default-execution-options-query";
 import {
   stripProjectThreads,
@@ -123,6 +125,7 @@ interface NewThreadComposerPromptOptions {
   textEffects?: NewThreadPromptBoxProps["textEffects"];
   allowNoProject?: boolean;
   createProject?: ProjectSelectorCreateProjectConfig;
+  createRemoteProject?: ProjectSelectorCreateProjectConfig;
   onRequestMachineSetup?: (host: Host) => void;
   locks?: NewThreadComposerLocks;
 }
@@ -195,6 +198,8 @@ export interface ResolveNewThreadSubmitDisabledReasonArgs {
   projectDefaultsUnavailable: boolean;
   promptInputEmpty: boolean;
   providerDisplayName: string;
+  selectedHostName: string | null;
+  selectedHostOffline: boolean;
   selectedProviderId: string;
   selectedThreadModel: string;
   submissionEnvironmentUnavailable: boolean;
@@ -212,6 +217,8 @@ export function resolveNewThreadSubmitDisabledReason({
   projectDefaultsUnavailable,
   promptInputEmpty,
   providerDisplayName,
+  selectedHostName,
+  selectedHostOffline,
   selectedProviderId,
   selectedThreadModel,
   submissionEnvironmentUnavailable,
@@ -227,6 +234,11 @@ export function resolveNewThreadSubmitDisabledReason({
       : "Loading the project's execution defaults...";
   }
   if (!selectedProviderId) return "Select a provider.";
+  if (selectedHostOffline) {
+    return selectedHostName
+      ? `${selectedHostName} is offline.`
+      : "Host is offline.";
+  }
   if (isLoadingModels) {
     return "Loading models from the selected machine...";
   }
@@ -408,12 +420,14 @@ export function NewThreadComposer({
     () => currentProject?.sources ?? [],
     [currentProject?.sources],
   );
-  const projectOptions = useMemo(
-    () => projects?.map(({ id, name }) => ({ id, name })) ?? [],
-    [projects],
-  );
 
   const hostsQuery = useHosts();
+  const { localDaemonHostId } = useHostDaemon();
+  const sshConnectionsQuery = useQuery({
+    queryKey: ["sshConnections"],
+    queryFn: () => sdk.sshConnections.list(),
+    staleTime: 5_000,
+  });
   const systemConfigQuery = useSystemConfig();
   const primaryHostId =
     selectPrimaryHost(
@@ -432,6 +446,35 @@ export function NewThreadComposer({
           .map((host) => host.id),
       ),
     [hostsQuery.data],
+  );
+  const remoteConnectionLabel = useMemo(() => {
+    const connected = (sshConnectionsQuery.data?.connections ?? []).filter(
+      (connection) => connection.status === "connected",
+    );
+    return connected.length === 1 ? connected[0]?.alias ?? null : null;
+  }, [sshConnectionsQuery.data]);
+  const projectOptions = useMemo(
+    () =>
+      projects?.map((project) => {
+        const source =
+          project.sources.find((entry) => entry.isDefault) ??
+          project.sources[0];
+        const isRemote =
+          source !== undefined &&
+          localDaemonHostId !== null &&
+          source.hostId !== localDaemonHostId;
+        const hostName =
+          hostsQuery.data?.find((host) => host.id === source?.hostId)?.name ??
+          null;
+        return {
+          id: project.id,
+          name: project.name,
+          remoteLabel: isRemote
+            ? (remoteConnectionLabel ?? hostName ?? "Remote")
+            : null,
+        };
+      }) ?? [],
+    [hostsQuery.data, localDaemonHostId, projects, remoteConnectionLabel],
   );
   const worktreeHostNameById = useMemo(() => {
     const hosts = hostsQuery.data ?? [];
@@ -799,6 +842,14 @@ export function NewThreadComposer({
       selectedBranch,
     ],
   );
+  const selectedComposeHost = useMemo(() => {
+    if (parsedEnvironment?.type !== "host") return null;
+    return (
+      (hostsQuery.data ?? []).find(
+        (host) => host.id === parsedEnvironment.hostId,
+      ) ?? null
+    );
+  }, [hostsQuery.data, parsedEnvironment]);
 
   const seedInitialPrompt = promptDraft.restoreIfEmpty;
   useEffect(() => {
@@ -1067,6 +1118,8 @@ export function NewThreadComposer({
     projectDefaultsUnavailable,
     promptInputEmpty: promptInput.length === 0,
     providerDisplayName: selectedProviderDisplayName,
+    selectedHostName: selectedComposeHost?.name ?? null,
+    selectedHostOffline: selectedComposeHost?.status === "disconnected",
     selectedProviderId,
     selectedThreadModel,
     submissionEnvironmentUnavailable: submissionEnvironment === null,
@@ -1345,6 +1398,7 @@ export function NewThreadComposer({
             onChange: handleProjectChange,
             allowNoProject: options.allowNoProject,
             createProject: options.createProject,
+            createRemoteProject: options.createRemoteProject,
             isLoading: !sidebarNavigationSettled,
             disabled:
               locks.project ||

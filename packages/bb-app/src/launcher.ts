@@ -67,7 +67,7 @@ import {
   resolveConfiguredDataDir,
   resolveDataDirDatabasePath,
   resolvePortFromEnv,
-  resolveProdDataDir,
+  resolveExistingProdDataDir,
   stripThreadContextEnv,
 } from "@bb/config/runtime";
 import { z } from "zod";
@@ -792,7 +792,7 @@ export function parseLauncherArgs(args: string[]): ParsedLauncherArgs {
 
 export function resolveDataDir(args: ResolveDataDirArgs): string {
   return resolveConfiguredDataDir({
-    defaultDataDir: resolveProdDataDir({ homeDir: args.homeDir }),
+    defaultDataDir: resolveExistingProdDataDir({ homeDir: args.homeDir }),
     env: args.env,
     homeDir: args.homeDir,
   });
@@ -1332,7 +1332,8 @@ export function resolveBbAppStartContext(
 
   return {
     appDistDir,
-    appVersion: readBbAppPackageVersion(packageRoot),
+    appVersion:
+      args.env.BB_APP_VERSION?.trim() || readBbAppPackageVersion(packageRoot),
     configFile: formatBbAppConfigPath(dataDir),
     daemonBundleDir,
     daemonEntry: resolve(daemonBundleDir, "daemon-bundle.mjs"),
@@ -1371,10 +1372,28 @@ export async function resolveBbAppRuntimeState(
     envFile,
     env: initialEnv,
   });
-  const applyRuntimePolicy = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
-    args.worktreePolicy === undefined
-      ? env
-      : applyWorktreeRuntimePolicy(env, args.worktreePolicy);
+  const applyRuntimePolicy = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
+    const nextEnv =
+      args.worktreePolicy === undefined
+        ? { ...env }
+        : applyWorktreeRuntimePolicy(env, args.worktreePolicy);
+    // Only the launching desktop supplies this boundary. Persisted config cannot
+    // replace engines shipped and validated together with the application.
+    const packagedEnginesDir = initialEnv.BB_DESKTOP_PACKAGED_ENGINES_DIR;
+    if (packagedEnginesDir !== undefined) {
+      const suffix = process.platform === "win32" ? ".exe" : "";
+      nextEnv.BB_DESKTOP_PACKAGED_ENGINES_DIR = packagedEnginesDir;
+      nextEnv.BB_CODEX_APP_SERVER_PATH = join(
+        packagedEnginesDir,
+        `codex-app-server${suffix}`,
+      );
+      nextEnv.BB_GROK_CLI_PATH = join(
+        packagedEnginesDir,
+        `xai-grok-pager${suffix}`,
+      );
+    }
+    return nextEnv;
+  };
   const managedEnv = applyRuntimePolicy(persistedEnv);
 
   if (args.serverUrlMode === "local") {
@@ -2101,13 +2120,13 @@ function requiredHostArtifactPaths(context: BbAppStartContext): ArtifactPath[] {
     { kind: "file", label: "host daemon entry", path: context.daemonEntry },
     {
       kind: "file",
-      label: "bundled bb CLI",
-      path: join(context.daemonBundleDir, "bb"),
+      label: "bundled ThinkDeepWide CLI",
+      path: join(context.daemonBundleDir, "tdw"),
     },
     {
       kind: "chunk-dir",
-      label: "bundled bb CLI chunks",
-      path: join(context.daemonBundleDir, "bb-chunks"),
+      label: "bundled ThinkDeepWide CLI chunks",
+      path: join(context.daemonBundleDir, "tdw-chunks"),
     },
     {
       kind: "file",
@@ -2178,7 +2197,7 @@ export function assertBbHostArtifacts(context: BbAppStartContext): void {
   );
   if (missingArtifact) {
     throw new Error(
-      `Missing ${missingArtifact.label} at ${missingArtifact.path}. Rebuild the bb host artifact before running this package.`,
+      `Missing ${missingArtifact.label} at ${missingArtifact.path}. Rebuild the ThinkDeepWide host artifact before running this package.`,
     );
   }
 }
@@ -2610,7 +2629,7 @@ export function createServerEnv(args: CreateServerEnvArgs): NodeJS.ProcessEnv {
     ...args.env,
     BB_APP_VERSION: args.context.appVersion,
     [APP_SURFACE_ENV_NAME]: resolveServerAppSurface(args.env),
-    BB_CLI: join(args.context.daemonBundleDir, "bb"),
+    BB_CLI: join(args.context.daemonBundleDir, "tdw"),
     BB_CLI_DIR: args.context.daemonBundleDir,
     BB_DATA_DIR: args.context.dataDir,
     BB_HOST_DAEMON_PORT: String(args.context.daemonPort),
@@ -2758,7 +2777,7 @@ export async function runBundledCliCommand(
   args: RunBundledCliCommandArgs,
 ): Promise<number> {
   const bbCliOverride = toOptionalString(args.env.BB_CLI);
-  const cliPath = bbCliOverride ?? join(args.context.daemonBundleDir, "bb");
+  const cliPath = bbCliOverride ?? join(args.context.daemonBundleDir, "tdw");
   const childProcess = spawn(cliPath, args.args, {
     cwd: process.cwd(),
     env: createCliEnv({ context: args.context, env: args.env }),
@@ -3029,7 +3048,7 @@ Usage:
   bb-app host-daemon join --server-url <url> [--host-daemon-port <port>] [--join-code <code> --host-id <id>] [--auto-update]
 
 CLI:
-  npx --package bb-app bb <command>
+  npx --package bb-app tdw <command>
 `);
 }
 

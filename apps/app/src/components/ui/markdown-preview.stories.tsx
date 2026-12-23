@@ -78,7 +78,7 @@ GFM task list:
 
 const CODE_MARKDOWN = `Inline \`useMemo\` and \`useCallback\` for memoisation.
 
-Fenced blocks are syntax-highlighted and carry a language label, a wrap toggle, and a copy button:
+Fenced blocks follow Codex chrome: a code-bracket language label, wrap toggle, and copy button. Untagged fences are plain cards with copy only:
 
 \`\`\`ts
 import { useMemo } from "react";
@@ -103,7 +103,7 @@ $ pnpm exec turbo run typecheck --filter=@bb/app --filter=@bb/server --filter=@b
 \`\`\``;
 
 const MATH_MARKDOWN = `Inline math sits in the prose, like the mass–energy
-relation $$E = mc^2$$ or the quadratic root $$x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$.
+relation $E = mc^2$, \\(a^2 + b^2 = c^2\\), or the established $$x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$ form.
 
 Display math gets its own centered block:
 
@@ -111,9 +111,13 @@ $$
 \\int_{-\\infty}^{\\infty} e^{-x^2} \\, dx = \\sqrt{\\pi}
 $$
 
-Single dollars stay literal text, so a budget line like $5 to $10 reads as
-written. Invalid TeX such as $$\\frac{1}{$$ surfaces a contained error instead of
-breaking the document.`;
+\\[
+\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}
+\\]
+
+Currency such as $5 to $10 and shell variables such as $HOME stay literal.
+Invalid TeX such as $$\\frac{1}{$$ surfaces a contained error instead of breaking
+the document.`;
 
 const MERMAID_MARKDOWN = `A Mermaid flowchart renders as a diagram:
 
@@ -212,7 +216,7 @@ export function Overview() {
       </StoryRow>
       <StoryRow
         label="code"
-        hint="inline code, fenced block with language label + copy, fenced without language"
+        hint="inline code, Codex language card with copy/wrap, untagged plain card with copy only"
       >
         <PreviewStage>
           <MarkdownPreview content={CODE_MARKDOWN} />
@@ -220,7 +224,7 @@ export function Overview() {
       </StoryRow>
       <StoryRow
         label="math (LaTeX)"
-        hint="inline $$…$$ and display $$ blocks render with KaTeX; single $ stays literal; invalid TeX is contained"
+        hint="inline $…$, \\(…\\), and $$…$$ plus display $$ blocks and \\[…] render with KaTeX; ambiguous dollars stay literal"
       >
         <PreviewStage>
           <MarkdownPreview content={MATH_MARKDOWN} />

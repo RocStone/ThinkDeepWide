@@ -351,7 +351,7 @@ const correctnessChild17: TimelineRow = {
   workKind: "file-read",
   status: "completed",
   callId: "toolu_01Pwrk89FbvmiHknCqNte62x",
-  path: "/Users/michael/.bb-dev/worktrees/env_stt3jzymfp/bb/docs/CODE_REVIEW.md",
+  path: "/Users/michael/.bb-dev/worktrees/env_stt3jzymfp/bb/docs/development/code-review.md",
   cmd: null,
   completedAt: 1778174324388,
 };
@@ -763,7 +763,7 @@ const maintainabilityChild16: TimelineRow = {
   workKind: "file-read",
   status: "completed",
   callId: "toolu_013HiJs8nJhPy9B8FK1qdvtR",
-  path: "/Users/michael/.bb-dev/worktrees/env_stt3jzymfp/bb/docs/CODE_REVIEW.md",
+  path: "/Users/michael/.bb-dev/worktrees/env_stt3jzymfp/bb/docs/development/code-review.md",
   cmd: null,
   completedAt: 1778174337233,
 };
@@ -1333,7 +1333,7 @@ const testQualityChild22: TimelineRow = {
   workKind: "file-read",
   status: "completed",
   callId: "toolu_01T4hVAKKBqVzJ9kHS9pc93G",
-  path: "/Users/michael/.bb-dev/worktrees/env_stt3jzymfp/bb/docs/CODE_REVIEW.md",
+  path: "/Users/michael/.bb-dev/worktrees/env_stt3jzymfp/bb/docs/development/code-review.md",
   cmd: null,
   completedAt: 1778174351117,
 };

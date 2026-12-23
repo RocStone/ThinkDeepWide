@@ -18,6 +18,10 @@
     "category": "cloud-and-remote",
     "screenshots": []
   },
+  "chat-tree": {
+    "category": "thread-content",
+    "screenshots": []
+  },
   "custom-instructions": {
     "category": "memory-and-context",
     "screenshots": []

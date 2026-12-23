@@ -24,6 +24,7 @@ import {
   type PluginCliExecutionResult,
   type ExperimentalPluginProviderEnvContext,
   type ExperimentalPluginProviderEnvHealthContext,
+  type PluginMentionResolveContext,
   type PluginRpcError,
   type PluginRpcValidationIssue,
   type StandardSchemaV1,
@@ -361,6 +362,11 @@ export interface PluginService {
     pluginId: string;
     itemId: string;
   }): Promise<PluginMentionResolveResult>;
+  resolveMentions(args: {
+    pluginId: string;
+    itemIds: readonly string[];
+    context: PluginMentionResolveContext;
+  }): Promise<PluginMentionResolveResult[]>;
   readLogTail(id: string, tail: number): Promise<string[] | undefined>;
   sweepDueSchedules(now: number): Promise<void>;
 }
@@ -1576,6 +1582,28 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
           buildTurnFailedEvent(deps.db, threadId),
         );
       },
+      emitExperimentalThreadTurnAccepted(args) {
+        emitThreadEvent("experimental_thread.turnAccepted", () => ({
+          thread: buildThreadDto(args.thread),
+          acceptedSequence: args.acceptedSequence,
+          acceptedAt: args.acceptedAt,
+          requestSequence: args.requestSequence,
+          clientRequestId: args.clientRequestId,
+          providerTurnId: args.providerTurnId,
+          providerExecutionThreadId: args.providerExecutionThreadId,
+          initiator: args.initiator,
+          senderThreadId: args.senderThreadId,
+        }));
+      },
+      emitExperimentalThreadTurnCompleted(args) {
+        emitThreadEvent("experimental_thread.turnCompleted", () => ({
+          thread: buildThreadDto(args.thread),
+          turnId: args.turnId,
+          completedAt: args.completedAt,
+          completedSequence: args.completedSequence,
+          status: args.status,
+        }));
+      },
     },
 
     hooks: {
@@ -2461,6 +2489,11 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
             pluginId: id,
             id: record.id,
             label: record.label,
+            ...(record.experimentalLabelByLocale === undefined
+              ? {}
+              : {
+                  experimentalLabelByLocale: record.experimentalLabelByLocale,
+                }),
             triggers: record.triggers,
           });
         }
@@ -2519,6 +2552,12 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
                 pluginId: id,
                 providerId: record.id,
                 label: record.label,
+                ...(record.experimentalLabelByLocale === undefined
+                  ? {}
+                  : {
+                      experimentalLabelByLocale:
+                        record.experimentalLabelByLocale,
+                    }),
                 items: outcome.value,
               };
             })(),
@@ -2527,6 +2566,118 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
       }
       return (await Promise.all(tasks)).filter(
         (group): group is PluginMentionSearchGroup => group !== null,
+      );
+    },
+
+    async resolveMentions({ pluginId, itemIds, context }) {
+      if (itemIds.length === 0) return [];
+      const parsed = itemIds.map((itemId) => {
+        const separatorIndex = itemId.indexOf(":");
+        return {
+          itemId,
+          providerId: separatorIndex > 0 ? itemId.slice(0, separatorIndex) : "",
+          providerItemId:
+            separatorIndex > 0 ? itemId.slice(separatorIndex + 1) : "",
+        };
+      });
+      const providerId = parsed[0]!.providerId;
+      if (
+        providerId.length === 0 ||
+        parsed.some(
+          (item) =>
+            item.providerId !== providerId || item.providerItemId.length === 0,
+        )
+      ) {
+        return [
+          {
+            ok: false,
+            error:
+              "grouped plugin mention resolution requires valid items from one provider",
+          },
+        ];
+      }
+      const lookup = wireLookup(pluginId, (plugin) =>
+        plugin.handle.mentionProviders.find(
+          (record) => record.id === providerId,
+        ),
+      );
+      if (lookup.outcome === "unknown-plugin") {
+        return [{ ok: false, error: `unknown plugin "${pluginId}"` }];
+      }
+      if (lookup.outcome === "not-running") {
+        const detail = lookup.detail ? ` — ${lookup.detail}` : "";
+        return [
+          {
+            ok: false,
+            error: `plugin "${pluginId}" is not running (status: ${lookup.status}${detail})`,
+          },
+        ];
+      }
+      if (lookup.outcome === "not-found") {
+        return [
+          {
+            ok: false,
+            error: `plugin "${pluginId}" has no mention provider "${providerId}"`,
+          },
+        ];
+      }
+      const provider = lookup.value;
+      const resolveContext = async (
+        label: string,
+        resolve: () => { context: string } | Promise<{ context: string }>,
+      ): Promise<PluginMentionResolveResult> => {
+        const outcome = await invokeWrapped(pluginId, label, async () => {
+          const resolvePromise = Promise.resolve().then(resolve);
+          resolvePromise.catch(() => {});
+          let timer: NodeJS.Timeout | undefined;
+          let result: unknown;
+          try {
+            result = await Promise.race([
+              resolvePromise,
+              new Promise<never>((_, reject) => {
+                timer = setTimeout(
+                  () =>
+                    reject(
+                      new Error(`timed out after ${mentionResolveTimeoutMs}ms`),
+                    ),
+                  mentionResolveTimeoutMs,
+                );
+                timer.unref?.();
+              }),
+            ]);
+          } finally {
+            if (timer !== undefined) clearTimeout(timer);
+          }
+          if (
+            result === null ||
+            typeof result !== "object" ||
+            typeof (result as { context?: unknown }).context !== "string"
+          ) {
+            throw new Error(
+              `mention provider "${providerId}" resolve() must return { context: string }`,
+            );
+          }
+          return (result as { context: string }).context;
+        });
+        if (outcome.ok) return { ok: true, context: outcome.value };
+        return { ok: false, error: outcome.error };
+      };
+      if (provider.experimentalResolveMany !== undefined) {
+        return [
+          await resolveContext(`mention resolveMany ${providerId}`, () =>
+            provider.experimentalResolveMany!(
+              parsed.map((item) => item.providerItemId),
+              context,
+            ),
+          ),
+        ];
+      }
+      return Promise.all(
+        parsed.map((item) =>
+          resolveContext(`mention resolve ${providerId}`, () =>
+            provider.resolve(item.providerItemId),
+          ),
+        ),
       );
     },
 

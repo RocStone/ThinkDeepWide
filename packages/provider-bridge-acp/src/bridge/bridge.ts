@@ -4,7 +4,11 @@ import {
   reasoningEffortsForLevels,
 } from "@bb/domain";
 import type { AvailableModel, PromptInput, ReasoningLevel } from "@bb/domain";
-import { acpLaunchSpecSchema, type AcpLaunchSpec } from "../launch-spec.js";
+import {
+  acpLaunchSpecSchema,
+  applyHostModifiedGrokCliPathToLaunchSpec,
+  type AcpLaunchSpec,
+} from "../launch-spec.js";
 import {
   BRIDGE_INBOUND_REQUEST_METHODS,
   BRIDGE_JSON_RPC_ERRORS,
@@ -66,6 +70,7 @@ import {
   compactionOutcomeForEndTurn,
   resolveAcpDialect,
   type AcpDialect,
+  type AcpVendorSessionFork,
 } from "../dialect.js";
 import type { AcpMaintenanceDialect } from "./provider-maintenance.js";
 import {
@@ -109,6 +114,7 @@ import {
   type AcpContentBlock,
   type AcpPermissionOption,
 } from "../wire.js";
+import { GrokPromptUsageAccumulator } from "./grok-prompt-usage.js";
 import {
   AcpAgentResponseError,
   createAcpAgentConnection,
@@ -176,6 +182,8 @@ interface AcpThreadSession {
   loading: boolean;
   loadingSessionId: string | undefined;
   pendingLoadUsageUpdate: AcpUsageUpdate | undefined;
+  grokPromptUsage: GrokPromptUsageAccumulator | undefined;
+  grokPromptResultCount: number;
   stopping: boolean;
   turnSettled: Promise<void> | undefined;
   pendingPermissions: Set<PendingAcpPermission>;
@@ -1046,6 +1054,7 @@ function withAcpAuthRequiredRecovery(error: unknown): unknown {
 
 async function resolveAgentLaunchArgs(
   params: AcpSessionParams,
+  dialect: AcpDialect,
 ): Promise<{ args: string[]; warning: string | undefined }> {
   const selection = params.modelSelection;
   const agentArgs = applyPermissionCliArgs(
@@ -1096,8 +1105,13 @@ async function resolveAgentLaunchArgs(
     }
   }
 
+  const selectionOffset = dialect.id === "grok" ? 1 : 0;
   return {
-    args: [...prefixArgs, ...agentArgs],
+    args: [
+      ...agentArgs.slice(0, selectionOffset),
+      ...prefixArgs,
+      ...agentArgs.slice(selectionOffset),
+    ],
     warning,
   };
 }
@@ -1616,7 +1630,116 @@ type AcpSessionStartRequest =
       kind: "fork";
       params: AcpSessionParams;
       sourceProviderThreadId: string;
+      sourceProviderCheckpointId?: string;
     };
+
+interface ForkedAcpSession {
+  sessionId: string;
+  loadedConfigOptions: readonly AcpConfigOption[] | undefined;
+  loadedModels: AcpSessionModels | undefined;
+}
+
+async function forkAcpSession(args: {
+  connection: AcpAgentConnection;
+  agentLabel: string;
+  sourceProviderThreadId: string;
+  cwd: string;
+  mcpServers: unknown;
+}): Promise<ForkedAcpSession> {
+  const forkedSession = await args.connection.request({
+    method: "session/fork",
+    params: {
+      sessionId: args.sourceProviderThreadId,
+      cwd: args.cwd,
+      mcpServers: args.mcpServers,
+    },
+    resultSchema: acpSessionForkResultSchema,
+  });
+  if (
+    forkedSession.sessionId === args.sourceProviderThreadId ||
+    getSessionByProviderThreadId(forkedSession.sessionId) !== undefined
+  ) {
+    throw new Error(
+      `ACP agent "${args.agentLabel}" returned an active session ID for session/fork.`,
+    );
+  }
+  return {
+    sessionId: forkedSession.sessionId,
+    loadedConfigOptions: forkedSession.configOptions,
+    loadedModels: forkedSession.models,
+  };
+}
+
+async function forkVendorAcpSession(args: {
+  connection: AcpAgentConnection;
+  vendorFork: AcpVendorSessionFork;
+  agentLabel: string;
+  sourceProviderThreadId: string;
+  sourceProviderCheckpointId?: string;
+  cwd: string;
+  mcpServers: unknown;
+  supportsLoadSession: boolean;
+  session: AcpThreadSession;
+}): Promise<ForkedAcpSession> {
+  const vendorFork = args.vendorFork;
+  const forked = await args.connection.request({
+    method: vendorFork.jsonRpcMethod,
+    params: vendorFork.buildParams({
+      sourceSessionId: args.sourceProviderThreadId,
+      ...(args.sourceProviderCheckpointId === undefined
+        ? {}
+        : { sourceCheckpointId: args.sourceProviderCheckpointId }),
+      cwd: args.cwd,
+    }),
+    resultSchema: z.unknown(),
+  });
+  const sessionId = vendorFork.parseNewSessionId(forked);
+  if (sessionId === undefined) {
+    throw new Error(
+      `ACP agent "${args.agentLabel}" returned no newSessionId from ${vendorFork.method}.`,
+    );
+  }
+  if (
+    sessionId === args.sourceProviderThreadId ||
+    getSessionByProviderThreadId(sessionId) !== undefined
+  ) {
+    throw new Error(
+      `ACP agent "${args.agentLabel}" returned an active session ID for ${vendorFork.method}.`,
+    );
+  }
+  if (!args.supportsLoadSession) {
+    throw new Error(
+      `ACP agent "${args.agentLabel}" forked via ${vendorFork.method} but does not advertise session/load.`,
+    );
+  }
+  args.session.loading = true;
+  args.session.loadingSessionId = sessionId;
+  args.session.pendingLoadUsageUpdate = undefined;
+  try {
+    const configState = await args.connection.request({
+      method: "session/load",
+      params: {
+        sessionId,
+        cwd: args.cwd,
+        mcpServers: args.mcpServers,
+      },
+      resultSchema: z.union([acpConfigStateResultSchema, z.null()]),
+    });
+    return {
+      sessionId,
+      loadedConfigOptions: configState?.configOptions,
+      loadedModels: configState?.models,
+    };
+  } catch (error) {
+    args.session.loading = false;
+    args.session.loadingSessionId = undefined;
+    args.session.pendingLoadUsageUpdate = undefined;
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `ACP agent "${args.agentLabel}" forked as ${sessionId} via ${vendorFork.method} but session/load failed: ${detail}`,
+    );
+  }
+}
 
 async function startAgentSession(
   request: AcpSessionStartRequest,
@@ -1658,7 +1781,7 @@ async function startAgentSession(
     deferredEmits.push({ method, params: notificationParams, sessionId });
   };
 
-  const launch = await resolveAgentLaunchArgs(params);
+  const launch = await resolveAgentLaunchArgs(params, dialect);
   if (launch.warning) {
     emitStartNotification(ACP_WARNING_METHOD, {
       threadId: bbThreadId,
@@ -1719,6 +1842,9 @@ async function startAgentSession(
     loading: false,
     loadingSessionId: undefined,
     pendingLoadUsageUpdate: undefined,
+    grokPromptUsage:
+      dialect.id === "grok" ? new GrokPromptUsageAccumulator() : undefined,
+    grokPromptResultCount: 0,
     stopping: false,
     turnSettled: undefined,
     pendingPermissions: new Set(),
@@ -1749,9 +1875,14 @@ async function startAgentSession(
       initializeResult.agentCapabilities?.promptCapabilities?.image ?? false;
     const supportsLoadSession =
       initializeResult.agentCapabilities?.loadSession ?? false;
-    const supportsFork =
+    const supportsAcpFork =
       initializeResult.agentCapabilities?.sessionCapabilities?.fork != null;
-    if (request.kind === "fork" && !supportsFork) {
+    const vendorFork = dialect.vendorSessionFork;
+    if (
+      request.kind === "fork" &&
+      !supportsAcpFork &&
+      vendorFork === undefined
+    ) {
       throw new Error(
         `ACP agent "${agentLabel}" does not advertise session/fork support.`,
       );
@@ -1777,26 +1908,39 @@ async function startAgentSession(
     let loadedConfigOptions: readonly AcpConfigOption[] | undefined;
     let loadedModels: AcpSessionModels | undefined;
     if (request.kind === "fork") {
-      const forkedSession = await connection.request({
-        method: "session/fork",
-        params: {
-          sessionId: request.sourceProviderThreadId,
+      let forkedSession: ForkedAcpSession;
+      if (supportsAcpFork && request.sourceProviderCheckpointId === undefined) {
+        forkedSession = await forkAcpSession({
+          connection,
+          agentLabel,
+          sourceProviderThreadId: request.sourceProviderThreadId,
           cwd: params.cwd,
           mcpServers,
-        },
-        resultSchema: acpSessionForkResultSchema,
-      });
-      if (
-        forkedSession.sessionId === request.sourceProviderThreadId ||
-        getSessionByProviderThreadId(forkedSession.sessionId) !== undefined
-      ) {
+        });
+      } else if (vendorFork !== undefined) {
+        forkedSession = await forkVendorAcpSession({
+          connection,
+          vendorFork,
+          agentLabel,
+          sourceProviderThreadId: request.sourceProviderThreadId,
+          cwd: params.cwd,
+          mcpServers,
+          supportsLoadSession,
+          session,
+          ...(request.sourceProviderCheckpointId === undefined
+            ? {}
+            : {
+                sourceProviderCheckpointId: request.sourceProviderCheckpointId,
+              }),
+        });
+      } else {
         throw new Error(
-          `ACP agent "${agentLabel}" returned an active session ID for session/fork.`,
+          `ACP agent "${agentLabel}" does not advertise session/fork support.`,
         );
       }
       sessionId = forkedSession.sessionId;
-      loadedConfigOptions = forkedSession.configOptions;
-      loadedModels = forkedSession.models;
+      loadedConfigOptions = forkedSession.loadedConfigOptions;
+      loadedModels = forkedSession.loadedModels;
     } else if (request.kind === "resume" && supportsLoadSession) {
       session.loading = true;
       session.loadingSessionId = request.resumeProviderThreadId;
@@ -1936,6 +2080,7 @@ async function stopSession(session: AcpThreadSession): Promise<void> {
 function settleInterruptedPrompt(session: AcpThreadSession): void {
   switch (session.activePromptKind) {
     case "turn":
+      session.grokPromptUsage?.markUnknown();
       finishTurn(session, "cancelled");
       return;
     case "compaction":
@@ -2022,6 +2167,14 @@ function finishTurn(
   dropQueuedTurnInputs(session, "ACP turn ended before the steer was sent");
   session.promptRequestPending = false;
   session.cancelRequested = false;
+  if (session.grokPromptResultCount > 0) {
+    const usage = session.grokPromptUsage?.snapshot();
+    if (usage !== undefined) {
+      sendThreadDeltas(session.bbThreadId, [
+        { kind: "usage", ...usage, modelContextWindow: null },
+      ]);
+    }
+  }
   emitForSession(session, ACP_TURN_COMPLETED_METHOD, {
     threadId: session.bbThreadId,
     stopReason,
@@ -2033,6 +2186,11 @@ function runTurn(
   firstInput: AcpPendingTurnInput,
 ): void {
   session.activePromptKind = "turn";
+  session.grokPromptUsage =
+    session.grokPromptUsage === undefined
+      ? undefined
+      : new GrokPromptUsageAccumulator();
+  session.grokPromptResultCount = 0;
   emitForSession(session, ACP_TURN_STARTED_METHOD, {
     threadId: session.bbThreadId,
   });
@@ -2050,7 +2208,8 @@ function runTurn(
       session.cancelRequested = false;
       try {
         session.promptRequestPending = true;
-        const promptResult = session.connection.request({
+        acceptTurnInput(session, pending);
+        const promptPromise = session.connection.request({
           method: "session/prompt",
           params: {
             sessionId: session.providerThreadId,
@@ -2058,13 +2217,17 @@ function runTurn(
           },
           resultSchema: acpPromptResultSchema,
         });
-        acceptTurnInput(session, pending);
         if (session.queuedInputs.length > 0) {
           requestSteerCancel(session);
         }
-        const result = await promptResult;
+        const result = await promptPromise;
         stopReason = result.stopReason;
+        if (session.grokPromptUsage !== undefined) {
+          session.grokPromptUsage.add(result);
+          session.grokPromptResultCount += 1;
+        }
       } catch (error) {
+        session.grokPromptUsage?.markUnknown();
         session.promptRequestPending = false;
         dropTurnInput(pending, "ACP turn failed before the prompt was sent");
         dropQueuedTurnInputs(
@@ -2111,6 +2274,7 @@ function startCompaction(
     finishCompaction(session, outcome);
   };
 
+  acceptTurnInput(session, pending);
   const promptResult = session.connection.request({
     method: "session/prompt",
     params: {
@@ -2119,8 +2283,6 @@ function startCompaction(
     },
     resultSchema: acpPromptResultSchema,
   });
-  acceptTurnInput(session, pending);
-
   session.turnSettled = promptResult
     .then((result) => {
       finish(
@@ -2364,7 +2526,9 @@ function decodeLaunchSpec(
   const launchSpec = acpLaunchSpecSchema.safeParse(
     providerOptions?.["acpLaunchSpec"],
   );
-  return launchSpec.success ? launchSpec.data : null;
+  return launchSpec.success
+    ? applyHostModifiedGrokCliPathToLaunchSpec(launchSpec.data)
+    : null;
 }
 
 const acpProviderOptionsSchema = z
@@ -2437,7 +2601,8 @@ async function handleRequest(
           threadArchive: false,
           threadRename: false,
           threadGoalClear: false,
-          fork: "tip",
+          threadGoalSet: false,
+          fork: "checkpoint",
           approvalEnforcedBy: "runtime",
           grammarVersions: [THREAD_DELTA_GRAMMAR_V3, THREAD_DELTA_GRAMMAR_V3],
           steerMode: "queue",
@@ -2528,7 +2693,13 @@ async function handleRequest(
     case "thread/fork": {
       if (
         request.method === "thread/fork" &&
-        request.params.sourceProviderCheckpointId !== undefined
+        request.params.sourceProviderCheckpointId !== undefined &&
+        resolveAcpDialect({
+          dialectId: decodeDialectId(request.params.options.providerOptions),
+          command:
+            decodeLaunchSpec(request.params.options.providerOptions)?.command ??
+            "",
+        }).vendorSessionFork?.supportsCheckpoints !== true
       ) {
         sendError(
           request.id,
@@ -2578,6 +2749,12 @@ async function handleRequest(
                 kind: "fork",
                 params: sessionParams,
                 sourceProviderThreadId: request.params.sourceProviderThreadId,
+                ...(request.params.sourceProviderCheckpointId === undefined
+                  ? {}
+                  : {
+                      sourceProviderCheckpointId:
+                        request.params.sourceProviderCheckpointId,
+                    }),
               }
             : { kind: "start", params: sessionParams },
       );

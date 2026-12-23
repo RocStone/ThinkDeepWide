@@ -107,6 +107,9 @@ interface FakeRuntimeState {
   archivedProviderId: string | undefined;
   archivedProviderThreadId: string | undefined;
   archivedThreadId: string | undefined;
+  deletedProviderId: string | undefined;
+  deletedProviderThreadId: string | undefined;
+  deletedThreadId: string | undefined;
   ranTurnClientRequestId: ClientTurnRequestId | undefined;
   ranTurnInput: PromptInput[] | undefined;
   ranTurnText: string | undefined;
@@ -120,6 +123,12 @@ interface FakeRuntimeState {
   startedDynamicTools: DynamicTool[] | undefined;
   startedBridgeLaunch: AgentRuntimeBridgeLaunch | undefined;
   startedEnvironmentId: string | undefined;
+  startedFork:
+    | {
+        sourceProviderThreadId: string;
+        sourceProviderCheckpointId?: string;
+      }
+    | undefined;
   startedInput: PromptInput[] | undefined;
   startedInputGroups: PromptInput[][] | undefined;
   startedInstructions: string | undefined;
@@ -250,6 +259,21 @@ export function createFakeWorkspace(pathname: string) {
         commitSubject: options.message,
       };
     },
+    async push() {
+      return {
+        repository: "acme/bb",
+        branch: "main",
+        commitSha: "abcdefabcdefabcdefabcdefabcdefabcdefabcd",
+      };
+    },
+    async squashMergeInto() {
+      return {
+        merged: true,
+        commitSha: "commit-1",
+        commitSubject: "squash",
+        targetBranch: "main",
+      };
+    },
     async reset() {},
     async destroy() {
       state.destroyed = true;
@@ -265,6 +289,9 @@ export function createFakeRuntime() {
     archivedProviderId: undefined,
     archivedProviderThreadId: undefined,
     archivedThreadId: undefined,
+    deletedProviderId: undefined,
+    deletedProviderThreadId: undefined,
+    deletedThreadId: undefined,
     ranTurnClientRequestId: undefined,
     ranTurnInput: undefined,
     ranTurnText: undefined,
@@ -278,6 +305,7 @@ export function createFakeRuntime() {
     startedDynamicTools: undefined,
     startedBridgeLaunch: undefined,
     startedEnvironmentId: undefined,
+    startedFork: undefined,
     startedInput: undefined,
     startedInputGroups: undefined,
     startedInstructions: undefined,
@@ -319,11 +347,17 @@ export function createFakeRuntime() {
   };
   const runtime: AgentRuntime = {
     async ensureProvider() {},
+    providerMcpList: async () => ({ supported: false as const }),
+    providerMcpLogin: async () => ({ supported: false as const }),
+    providerMcpCancel: async () => ({ supported: false as const }),
+    providerMcpWait: async () => ({ supported: false as const }),
+    providerMcpReload: async () => ({ supported: false as const }),
     async startThread(args) {
       state.startedBridgeLaunch = args.bridgeLaunch;
       state.startedEnvironmentId = args.environmentId;
       state.startedThreadId = args.threadId;
       state.startedDynamicTools = args.dynamicTools;
+      state.startedFork = args.fork;
       state.startedInput = args.input;
       state.startedInputGroups = args.inputGroups;
       state.startedInstructions = args.instructions;
@@ -378,6 +412,21 @@ export function createFakeRuntime() {
     async clearThreadGoal() {
       return { cleared: true };
     },
+    async setThreadGoal(args) {
+      return {
+        goal: {
+          threadId: "provider-thread-1",
+          objective: args.objective ?? "existing goal",
+          status: args.status,
+          tokenBudget: null,
+          tokensUsed: 0,
+          timeUsedSeconds: 0,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        confirmed: true,
+      };
+    },
     async renameThread(args) {
       state.renamedTitle = args.title;
     },
@@ -386,6 +435,13 @@ export function createFakeRuntime() {
       state.archivedProviderId = args.providerId;
       state.archivedProviderThreadId = args.providerThreadId;
       state.archivedBridgeLaunch = args.bridgeLaunch;
+      activeTurnsByThreadId.delete(args.threadId);
+      providerSessionsByThreadId.delete(args.threadId);
+    },
+    async deleteThread(args) {
+      state.deletedThreadId = args.threadId;
+      state.deletedProviderId = args.providerId;
+      state.deletedProviderThreadId = args.providerThreadId;
       activeTurnsByThreadId.delete(args.threadId);
       providerSessionsByThreadId.delete(args.threadId);
     },
@@ -487,7 +543,12 @@ export function createHarness(
       provisionedWorkspace = nextWorkspace;
     },
     dispatchOptions(
-      overrides: { dataDir?: string; threadStorageRootPath?: string } = {},
+      overrides: {
+        dataDir?: string;
+        threadStorageRootPath?: string;
+        codexSessionStateHome?: string;
+        codexHome?: string;
+      } = {},
     ): CommandDispatchOptions {
       return {
         dataDir: overrides.dataDir ?? DISPATCH_TEST_DATA_DIR,
@@ -499,6 +560,11 @@ export function createHarness(
         runtimeManager: manager,
         threadStorageRootPath:
           overrides.threadStorageRootPath ?? "/tmp/bb-test-thread-storage",
+        codexSessionStateHome:
+          overrides.codexSessionStateHome ?? "/tmp/bb-test-codex-session-state",
+        ...(overrides.codexHome !== undefined
+          ? { codexHome: overrides.codexHome }
+          : {}),
       };
     },
   };
@@ -516,6 +582,7 @@ export function makeDispatchOptions(
     fetchPluginHostArtifact: fetchDispatchTestArtifact,
     ...unexpectedProviderMaintenance,
     threadStorageRootPath: "/tmp/bb-test-thread-storage",
+    codexSessionStateHome: "/tmp/bb-test-codex-session-state",
     ...overrides,
   };
 }

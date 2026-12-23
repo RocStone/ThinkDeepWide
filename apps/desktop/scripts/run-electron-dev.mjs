@@ -3,25 +3,34 @@ import { once } from "node:events";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { connectSharedRuntime } from "@bb/config/shared-runtime";
 import {
   resolveCurrentDevInstanceConfig,
   toDevProcessEnv,
 } from "@bb/config/runtime";
+import {
+  THINKDEEPWIDE_DEV_APP_NAME,
+  LEGACY_THINKDEEPWIDE_DEV_BUNDLE_ID,
+  resolveNamedElectronBinary,
+} from "./named-electron-app.mjs";
 
 const require = createRequire(import.meta.url);
 const electronBinary = require("electron");
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(scriptDirectory, "..", "..", "..");
+const desktopPackageRoot = resolve(scriptDirectory, "..");
 
-function resolveDesktopUserDataDir(env, dataDir) {
+function resolveDesktopUserDataDir(env, defaultDesktopUserDataDir) {
   const rawUserDataDir = env.BB_DESKTOP_USER_DATA_DIR?.trim();
   if (rawUserDataDir === undefined || rawUserDataDir.length === 0) {
-    return join(dataDir, "desktop");
+    return defaultDesktopUserDataDir;
   }
   return resolve(rawUserDataDir);
 }
 
-const VITE_PROBE_TIMEOUT_MS = 800;
+const VITE_PROBE_TIMEOUT_MS = 2_000;
+const VITE_PROBE_RETRY_MS = 20_000;
+const VITE_PROBE_GAP_MS = 250;
 
 function createElectronAppEnv(env, config) {
   const childEnv = toDevProcessEnv({
@@ -51,13 +60,42 @@ async function isViteDevServerReachable(appUrl) {
   }
 }
 
-const devConfig = resolveCurrentDevInstanceConfig(repoRoot);
+async function waitForViteDevServer(appUrl) {
+  const deadline = Date.now() + VITE_PROBE_RETRY_MS;
+  while (Date.now() < deadline) {
+    if (await isViteDevServerReachable(appUrl)) {
+      return true;
+    }
+    await new Promise((resolvePromise) => {
+      setTimeout(resolvePromise, VITE_PROBE_GAP_MS);
+    });
+  }
+  return false;
+}
+
+let devConfig = resolveCurrentDevInstanceConfig(repoRoot);
+const sharedRuntime = await connectSharedRuntime(devConfig.dataDir);
+if (sharedRuntime !== null) {
+  devConfig = {
+    ...devConfig,
+    serverUrl: `http://127.0.0.1:${sharedRuntime.info.serverPort}`,
+    ports: {
+      ...devConfig.ports,
+      serverPort: sharedRuntime.info.serverPort,
+      hostDaemonPort: sharedRuntime.info.hostDaemonPort,
+    },
+  };
+  sharedRuntime.close();
+}
 const childEnv = createElectronAppEnv(process.env, devConfig);
 const dataDir = devConfig.dataDir;
-const desktopUserDataDir = resolveDesktopUserDataDir(childEnv, dataDir);
+const desktopUserDataDir = resolveDesktopUserDataDir(
+  childEnv,
+  devConfig.desktopUserDataDir,
+);
 
-const appUrl = `http://localhost:${devConfig.ports.appPort}`;
-const viteReachable = await isViteDevServerReachable(appUrl);
+const appUrl = `http://127.0.0.1:${devConfig.ports.appPort}`;
+const viteReachable = await waitForViteDevServer(appUrl);
 if (viteReachable) {
   childEnv.BB_DESKTOP_APP_URL = appUrl;
 }
@@ -84,8 +122,24 @@ const extraElectronArgs = (process.env.BB_DESKTOP_ELECTRON_ARGS ?? "")
   .map((arg) => arg.trim())
   .filter((arg) => arg.length > 0);
 
+const namedElectronBinary =
+  process.platform === "darwin"
+    ? resolveNamedElectronBinary({
+        appName: THINKDEEPWIDE_DEV_APP_NAME,
+        bundleId: LEGACY_THINKDEEPWIDE_DEV_BUNDLE_ID,
+        cacheDir: join(devConfig.instanceRoot, "runtime", "electron-app"),
+        electronBinary,
+        iconIcnsPath: join(
+          desktopPackageRoot,
+          "assets",
+          "thinkdeepwide",
+          "ThinkDeepWide.icns",
+        ),
+      })
+    : electronBinary;
+
 const child = spawn(
-  electronBinary,
+  namedElectronBinary,
   [`--user-data-dir=${desktopUserDataDir}`, ...extraElectronArgs, "."],
   {
     cwd: process.cwd(),

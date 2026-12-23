@@ -7,6 +7,8 @@ import type {
   FileReadResult as RootFileRead,
   GuideRenderResult as RootGuideRender,
   HostGetResult as RootHostGet,
+  McpListArgs as RootMcpListArgs,
+  McpListResult as RootMcpListResult,
   PluginListResult as RootPluginList,
   PluginGetSourceResult as RootPluginGetSource,
   PluginApplyUpdateResult as RootPluginApplyUpdate,
@@ -36,6 +38,8 @@ import type {
   FileReadResult as BrowserFileRead,
   GuideRenderResult as BrowserGuideRender,
   HostGetResult as BrowserHostGet,
+  McpListArgs as BrowserMcpListArgs,
+  McpListResult as BrowserMcpListResult,
   PluginListResult as BrowserPluginList,
   PluginGetSourceResult as BrowserPluginGetSource,
   PluginApplyUpdateResult as BrowserPluginApplyUpdate,
@@ -63,6 +67,8 @@ import type {
   FileReadResult as CoreFileRead,
   GuideRenderResult as CoreGuideRender,
   HostGetResult as CoreHostGet,
+  McpListArgs as CoreMcpListArgs,
+  McpListResult as CoreMcpListResult,
   PluginListResult as CorePluginList,
   PluginGetSourceResult as CorePluginGetSource,
   PluginApplyUpdateResult as CorePluginApplyUpdate,
@@ -90,6 +96,8 @@ import type {
   FileReadResult as NodeFileRead,
   GuideRenderResult as NodeGuideRender,
   HostGetResult as NodeHostGet,
+  McpListArgs as NodeMcpListArgs,
+  McpListResult as NodeMcpListResult,
   PluginListResult as NodePluginList,
   PluginGetSourceResult as NodePluginGetSource,
   PluginApplyUpdateResult as NodePluginApplyUpdate,
@@ -117,6 +125,8 @@ interface RootSurface {
   fileRead: RootFileRead;
   guideRender: RootGuideRender;
   hostGet: RootHostGet;
+  mcpListArgs: RootMcpListArgs;
+  mcpList: RootMcpListResult;
   pluginList: RootPluginList;
   pluginGetSource: RootPluginGetSource;
   pluginApplyUpdate: RootPluginApplyUpdate;
@@ -144,6 +154,8 @@ interface BrowserSurface {
   fileRead: BrowserFileRead;
   guideRender: BrowserGuideRender;
   hostGet: BrowserHostGet;
+  mcpListArgs: BrowserMcpListArgs;
+  mcpList: BrowserMcpListResult;
   pluginList: BrowserPluginList;
   pluginGetSource: BrowserPluginGetSource;
   pluginApplyUpdate: BrowserPluginApplyUpdate;
@@ -171,6 +183,8 @@ interface CoreSurface {
   fileRead: CoreFileRead;
   guideRender: CoreGuideRender;
   hostGet: CoreHostGet;
+  mcpListArgs: CoreMcpListArgs;
+  mcpList: CoreMcpListResult;
   pluginList: CorePluginList;
   pluginGetSource: CorePluginGetSource;
   pluginApplyUpdate: CorePluginApplyUpdate;
@@ -198,6 +212,8 @@ interface NodeSurface {
   fileRead: NodeFileRead;
   guideRender: NodeGuideRender;
   hostGet: NodeHostGet;
+  mcpListArgs: NodeMcpListArgs;
+  mcpList: NodeMcpListResult;
   pluginList: NodePluginList;
   pluginGetSource: NodePluginGetSource;
   pluginApplyUpdate: NodePluginApplyUpdate;
@@ -221,14 +237,17 @@ interface NodeSurface {
 }
 
 type ExpectedBbSdkKey =
+  | "computerUse"
   | "environments"
   | "files"
   | "guide"
   | "hosts"
+  | "mcp"
   | "plugins"
   | "projects"
   | "providers"
   | "skills"
+  | "sshConnections"
   | "status"
   | "subscribe"
   | "system"
@@ -238,6 +257,8 @@ type ExpectedBbSdkKey =
   | "threads";
 
 type ExpectedRealtimeKey = "subscribe";
+
+type ExpectedComputerUseKey = "cancel" | "getStatus" | "listActions" | "pause";
 
 type ExpectedEnvironmentsKey =
   | "archiveThreads"
@@ -277,6 +298,7 @@ type ExpectedHostsKey =
   | "installProviderCli"
   | "list"
   | "pathsExist"
+  | "preflightWorkspacePaths"
   | "pickFolder"
   | "providerCliStatus"
   | "retryUpdate"
@@ -349,6 +371,7 @@ type ExpectedThemeKey = "catalog" | "get" | "set";
 type ExpectedThreadSectionsKey = "create" | "delete" | "list" | "update";
 
 type ExpectedThreadsKey =
+  | "acceptedTurns"
   | "archive"
   | "archiveAll"
   | "cancelPlan"
@@ -360,10 +383,12 @@ type ExpectedThreadsKey =
   | "count"
   | "defaultExecutionOptions"
   | "delete"
+  | "editGoal"
   | "editMessage"
   | "events"
   | "fork"
   | "get"
+  | "getGoal"
   | "interactions"
   | "list"
   | "listRunning"
@@ -373,7 +398,10 @@ type ExpectedThreadsKey =
   | "output"
   | "paneAction"
   | "pin"
+  | "projections"
   | "promptHistory"
+  | "push"
+  | "githubActionsAttentionDetails"
   | "queue"
   | "queuedMessages"
   | "reorderPinned"
@@ -381,13 +409,17 @@ type ExpectedThreadsKey =
   | "retry"
   | "search"
   | "send"
+  | "setGoal"
+  | "setGoalStatus"
   | "spawn"
   | "stop"
   | "storageFiles"
   | "storageLocation"
   | "storagePaths"
+  | "workspaceDirectory"
   | "tabs"
   | "timeline"
+  | "turnProjections"
   | "timelineTurnSummaryDetails"
   | "unarchive"
   | "unpin"
@@ -508,6 +540,9 @@ describe("SDK public type entrypoints", () => {
       keyof RootBbSdk["environments"]
     >().toEqualTypeOf<ExpectedEnvironmentsKey>();
     expectTypeOf<keyof RootBbSdk["files"]>().toEqualTypeOf<ExpectedFilesKey>();
+    expectTypeOf<
+      keyof RootBbSdk["computerUse"]
+    >().toEqualTypeOf<ExpectedComputerUseKey>();
     expectTypeOf<keyof RootBbSdk["guide"]>().toEqualTypeOf<ExpectedGuideKey>();
     expectTypeOf<keyof RootBbSdk["hosts"]>().toEqualTypeOf<ExpectedHostsKey>();
     expectTypeOf<

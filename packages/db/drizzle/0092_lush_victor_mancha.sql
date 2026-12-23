@@ -1,0 +1,1 @@
+ALTER TABLE `thread_deletion_cleanups` ADD `provider_session_id` text;

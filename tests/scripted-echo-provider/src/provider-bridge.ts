@@ -15,6 +15,7 @@ import {
   modelListParamsSchema,
   skillsConfigureParamsSchema,
   threadArchiveParamsSchema,
+  threadDeleteParamsSchema,
   threadDiscardParamsSchema,
   threadForkParamsSchema,
   threadGoalClearParamsSchema,
@@ -44,6 +45,7 @@ const scriptedMethodSchema = z.enum([
   "thread/stop",
   "thread/discard",
   "thread/archive",
+  "thread/delete",
   "thread/unarchive",
   "thread/name/set",
   "thread/goal/clear",
@@ -53,6 +55,9 @@ export const scriptedEchoOptionsSchema = z
   .object({
     startDelayMs: z.number().int().nonnegative().optional(),
     turnStartResponseDelayMs: z.number().int().nonnegative().optional(),
+    threadDeleteResponseDelayMsByProviderThreadId: z
+      .record(z.string(), z.number().int().nonnegative())
+      .optional(),
     answerStartWithoutIdentity: z.boolean().optional(),
     archivedSession: z.boolean().optional(),
     unarchiveFails: z.boolean().optional(),
@@ -529,7 +534,7 @@ function beginTurn(args: {
   const providerTurnId = `turn-${session.turnCount}`;
   session.activeTurn = { providerTurnId, timer: null };
 
-  const deltas: ThreadDelta[] = [];
+  const deltas: ThreadDelta[] = [{ kind: "turn.open", providerTurnId }];
   if (args.clientRequestId !== undefined) {
     deltas.push({
       kind: "input.accepted",
@@ -537,7 +542,6 @@ function beginTurn(args: {
       providerTurnId,
     });
   }
-  deltas.push({ kind: "turn.open", providerTurnId });
   if (session.options.warnOnTurn === true) {
     deltas.push({
       kind: "provider.warning",
@@ -1142,6 +1146,35 @@ const handlers: Record<string, RequestHandler> = {
     }
     archivedSessionIds.add(parsed.data.providerThreadId);
     io.sendResult(id, {});
+  },
+
+  [BRIDGE_REQUEST_METHODS.threadDelete]: (id, params) => {
+    const parsed = threadDeleteParamsSchema.safeParse(params);
+    if (!parsed.success) {
+      invalidParams(
+        id,
+        BRIDGE_REQUEST_METHODS.threadDelete,
+        parsed.error.issues,
+      );
+      return;
+    }
+    const session = sessions.get(parsed.data.threadId);
+    if (session !== undefined) {
+      clearActiveTurn(session);
+    }
+    sessions.delete(parsed.data.threadId);
+    openBackgroundTasks.delete(parsed.data.threadId);
+    archivedSessionIds.delete(parsed.data.providerThreadId);
+    unarchivedSessionIds.delete(parsed.data.providerThreadId);
+    const delayMs =
+      processOptions.threadDeleteResponseDelayMsByProviderThreadId?.[
+        parsed.data.providerThreadId
+      ] ?? 0;
+    if (delayMs === 0) {
+      io.sendResult(id, {});
+      return;
+    }
+    setTimeout(() => io.sendResult(id, {}), delayMs);
   },
 
   [BRIDGE_REQUEST_METHODS.threadUnarchive]: (id, params) => {

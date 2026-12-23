@@ -34,11 +34,13 @@ export function SectionSidebarRow({
   children,
   label,
   to,
+  state,
 }: {
   active: boolean;
   children: ReactNode;
   label: string;
   to: string;
+  state?: unknown;
 }) {
   const closeOnMobile = useCloseMobileSidebar();
   return (
@@ -54,6 +56,7 @@ export function SectionSidebarRow({
     >
       <Link
         to={to}
+        state={state}
         onClick={closeOnMobile}
         aria-current={active ? "page" : undefined}
       >
@@ -143,6 +146,7 @@ export function SectionSidebarLabel({ children }: { children: ReactNode }) {
 export function SectionSidebar({
   backLabel,
   backTo,
+  backState,
   children,
   isResizing,
   mobileHosted = false,
@@ -152,6 +156,7 @@ export function SectionSidebar({
 }: {
   backLabel: string;
   backTo: string;
+  backState?: unknown;
   children: ReactNode;
   isResizing: boolean;
   mobileHosted?: boolean;
@@ -185,7 +190,12 @@ export function SectionSidebar({
       ) : null}
       <div className="shrink-0 px-2 py-2 group-data-[collapsible=icon]:hidden">
         <div className="space-y-1">
-          <SectionSidebarRow active={false} label={backLabel} to={backTo}>
+          <SectionSidebarRow
+            active={false}
+            label={backLabel}
+            to={backTo}
+            state={backState}
+          >
             <SectionSidebarIcon name="ChevronLeft" />
           </SectionSidebarRow>
         </div>

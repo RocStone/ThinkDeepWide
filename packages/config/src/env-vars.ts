@@ -313,6 +313,52 @@ export const BB_BRIDGE_DIR_ENV = defineEnvVar<string | undefined>({
   parse: parseOptionalTrimmedStringEnvValue,
 });
 
+export const BB_CODEX_CLI_PATH_ENV = defineEnvVar<string | undefined>({
+  description:
+    "Complete Codex CLI used for login, version checks, schema generation, and diagnostics",
+  name: "BB_CODEX_CLI_PATH",
+  parse: parseOptionalTrimmedStringEnvValue,
+});
+
+export const BB_CODEX_APP_SERVER_PATH_ENV = defineEnvVar<string | undefined>({
+  description:
+    "Optional standalone Codex App Server used for provider sessions and App Server probes",
+  name: "BB_CODEX_APP_SERVER_PATH",
+  parse: parseOptionalTrimmedStringEnvValue,
+});
+
+export const BB_CODEX_SQLITE_HOME_ENV = defineEnvVar<string | undefined>({
+  description:
+    "Host-local directory for Codex SQLite runtime databases; keep it off network filesystems and separate from the official Codex process",
+  name: "BB_CODEX_SQLITE_HOME",
+  parse: parseOptionalTrimmedStringEnvValue,
+});
+
+export const BB_CODEX_SESSION_STATE_HOME_ENV = defineEnvVar<string | undefined>(
+  {
+    description:
+      "Host-local directory for BBE Codex Sessions, archives, locks, snapshots, and memories; keep it separate from the official Codex home",
+    name: "BB_CODEX_SESSION_STATE_HOME",
+    parse: parseOptionalTrimmedStringEnvValue,
+  },
+);
+
+export const BB_GROK_CLI_PATH_ENV = defineEnvVar<string | undefined>({
+  description:
+    "Modified Grok CLI for the built-in grok provider",
+  name: "BB_GROK_CLI_PATH",
+  parse: parseOptionalTrimmedStringEnvValue,
+});
+
+export const BB_GROK_SESSION_STATE_HOME_ENV = defineEnvVar<
+  string | undefined
+>({
+  description:
+    "Host-local directory for BBE Grok sessions; keep it separate from the official grok home",
+  name: "BB_GROK_SESSION_STATE_HOME",
+  parse: parseOptionalTrimmedStringEnvValue,
+});
+
 export const BB_CONNECT_MACHINE_CREDENTIAL_ENV = defineEnvVar<
   string | undefined
 >({
@@ -368,9 +414,8 @@ export const DEFAULT_BB_APP_URL = "";
 export const DEFAULT_BB_SERVER_BIND_HOST: ServerBindHost = BB_LOOPBACK_HOST;
 export const DEFAULT_BB_EXTERNAL_URL = "";
 export const DEFAULT_OPENAI_API_KEY = "";
-export const DEFAULT_BB_POSTHOG_API_KEY =
-  "phc_tejoYoNLV6vG8QAd5eYXXvcsENFYnP4brpZDGqG7zvpy";
-export const DEFAULT_BB_TELEMETRY = true;
+export const DEFAULT_BB_POSTHOG_API_KEY = "";
+export const DEFAULT_BB_TELEMETRY = false;
 export const DEFAULT_BB_DEV_APP_HOST = "";
 export const DEFAULT_BB_MARKETPLACE_URL =
   "https://getbb.app/marketplace/v2/marketplace.json";

@@ -18,6 +18,8 @@ import {
   removePluginMarketplace,
   usePluginMarketplaces,
 } from "@/hooks/queries/plugin-catalog-queries";
+import { appSettingsMessage } from "@/lib/app-i18n";
+import { useAppLocale } from "@/lib/app-locale";
 
 const SOURCE_PLACEHOLDER = "https://example.com/marketplace.json";
 
@@ -30,6 +32,7 @@ function formatRefreshedAt(marketplace: PluginMarketplace): string {
 }
 
 export function MarketplacesSettingsSection() {
+  const locale = useAppLocale();
   const queryClient = useQueryClient();
   const [source, setSource] = useState("");
   const [removing, setRemoving] = useState<PluginMarketplace | null>(null);
@@ -66,7 +69,7 @@ export function MarketplacesSettingsSection() {
         return;
       }
       appToast.error("Refreshing the marketplace failed", {
-        description: `${failed[0]?.error ?? "Unknown error"}. The last catalog bb validated is still in use.`,
+        description: `${failed[0]?.error ?? "Unknown error"}. The last catalog validated by ThinkDeepWide is still in use.`,
       });
     },
     onError: (error) => {
@@ -98,14 +101,17 @@ export function MarketplacesSettingsSection() {
 
   return (
     <SettingsSection
-      title="Plugin marketplaces"
-      description="bb reads plugin catalogs from these marketplaces. Adding one validates and caches its catalog; it never installs, updates, or runs plugin code."
+      title={appSettingsMessage(locale, "Plugin marketplaces")}
+      description={appSettingsMessage(
+        locale,
+        "ThinkDeepWide reads plugin catalogs from these marketplaces. Adding one validates and caches its catalog; it never installs, updates, or runs plugin code.",
+      )}
     >
       <div className="space-y-1.5">
         <div className="flex items-start gap-2">
           <Input
             value={source}
-            aria-label="Marketplace source"
+            aria-label={appSettingsMessage(locale, "Marketplace source")}
             placeholder={SOURCE_PLACEHOLDER}
             className="h-8 font-mono text-xs"
             onChange={(event) => setSource(event.target.value)}
@@ -121,7 +127,8 @@ export function MarketplacesSettingsSection() {
         </div>
         <p className="text-2xs text-subtle-foreground">
           An https manifest URL, <code>git:&lt;url&gt;[@&lt;ref&gt;]</code>, or{" "}
-          <code>path:&lt;directory&gt;</code> on the bb server&rsquo;s machine.
+          <code>path:&lt;directory&gt;</code> on the ThinkDeepWide
+          server&rsquo;s machine.
         </p>
       </div>
 

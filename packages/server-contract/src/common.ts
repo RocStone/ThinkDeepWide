@@ -5,6 +5,9 @@ export type PathProjectId = { param: { id: string } };
 export type PathThreadAndQueuedMessage = {
   param: { id: string; queuedMessageId: string };
 };
+export type PathThreadAndGitHubActionsAttention = {
+  param: { id: string; sourceSeq: string };
+};
 export type PathThreadAndFilePath = {
   param: { id: string; filePath: string };
 };

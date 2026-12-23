@@ -41,7 +41,7 @@ describe("buildManagedBranchName", () => {
         branchPrefix: DEFAULT_MANAGED_BRANCH_PREFIX,
         threadId: "thr_abc123def456",
       }),
-    ).toBe("bb/thr_abc123def456");
+    ).toBe(`${DEFAULT_MANAGED_BRANCH_PREFIX}thr_abc123def456`);
   });
 
   it("includes a sanitized slug before the full thread ID", () => {
@@ -51,7 +51,9 @@ describe("buildManagedBranchName", () => {
         branchSlug: "Fix login flow!",
         threadId: "thr_abc123def456",
       }),
-    ).toBe("bb/fix-login-flow-thr_abc123def456");
+    ).toBe(
+      `${DEFAULT_MANAGED_BRANCH_PREFIX}fix-login-flow-thr_abc123def456`,
+    );
   });
 
   it("falls back to the full thread ID when the slug is empty after sanitizing", () => {
@@ -61,7 +63,7 @@ describe("buildManagedBranchName", () => {
         branchSlug: "!!!",
         threadId: "thr_abc123def456",
       }),
-    ).toBe("bb/thr_abc123def456");
+    ).toBe(`${DEFAULT_MANAGED_BRANCH_PREFIX}thr_abc123def456`);
   });
 
   it("produces unique names for threads with the same slug", () => {

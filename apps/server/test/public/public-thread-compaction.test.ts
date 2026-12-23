@@ -122,6 +122,14 @@ describe("public thread compaction", () => {
         response.status,
         JSON.stringify(await readJson(response.clone())),
       ).toBe(200);
+      await expect
+        .poll(
+          () =>
+            responder.requests.filter(
+              ({ command }) => command.type === "turn.submit",
+            ).length,
+        )
+        .toBe(1);
       const turnSubmitRequests = responder.requests.filter(
         ({ command }) => command.type === "turn.submit",
       );
@@ -157,6 +165,14 @@ describe("public thread compaction", () => {
         response.status,
         JSON.stringify(await readJson(response.clone())),
       ).toBe(200);
+      await expect
+        .poll(
+          () =>
+            responder.requests.filter(
+              ({ command }) => command.type === "turn.submit",
+            ).length,
+        )
+        .toBe(1);
       const turnSubmitRequests = responder.requests.filter(
         ({ command }) => command.type === "turn.submit",
       );
@@ -189,6 +205,14 @@ describe("public thread compaction", () => {
         { method: "POST" },
       );
       expect(compactResponse.status).toBe(200);
+      await expect
+        .poll(
+          () =>
+            responder.requests.filter(
+              ({ command }) => command.type === "turn.submit",
+            ).length,
+        )
+        .toBe(1);
       const compactRequest = responder.requests.find(
         ({ command }) => command.type === "turn.submit",
       );

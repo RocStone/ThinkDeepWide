@@ -114,6 +114,7 @@ export type {
   FetchImplementation,
 };
 export type * from "./areas/skills.js";
+export type * from "./areas/mcp.js";
 export type {
   BbRealtimeSocket,
   BbRealtimeSocketFactory,

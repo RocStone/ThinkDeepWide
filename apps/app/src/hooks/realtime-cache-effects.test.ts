@@ -21,6 +21,7 @@ import {
   projectPromptHistoryQueryKey,
   projectSourceBranchesQueryKey,
   projectsQueryKey,
+  SIDEBAR_ACTIVE_THREADS_QUERY_KEY,
   sidebarNavigationQueryKey,
   systemConfigQueryKey,
   systemExecutionOptionsQueryKey,
@@ -37,6 +38,7 @@ import {
   threadStorageFilePreviewQueryKey,
   threadTimelineQueryKey,
   threadTimelineQueryKeyPrefix,
+  threadTimelineSnapshotQueryKey,
   threadTimelineTurnSummaryDetailsQueryKey,
 } from "./queries/query-keys";
 import { pluginContributionsQueryKey } from "./queries/query-keys";
@@ -287,6 +289,7 @@ describe("createRealtimeCacheEffects", () => {
     const { effects, queryClient } = createRealtimeEffectsTestContext();
     const configKey = systemConfigQueryKey();
     const timelineKey = threadTimelineQueryKey("thr_1");
+    const snapshotKey = threadTimelineSnapshotQueryKey("thr_1", 9);
     const summaryKey = threadTimelineTurnSummaryDetailsQueryKey({
       threadId: "thr_1",
       turnId: "turn_1",
@@ -295,6 +298,7 @@ describe("createRealtimeCacheEffects", () => {
     });
     queryClient.setQueryData(configKey, {});
     queryClient.setQueryData(timelineKey, {});
+    queryClient.setQueryData(snapshotKey, {});
     queryClient.setQueryData(summaryKey, {});
 
     effects.handleChanged({
@@ -305,6 +309,7 @@ describe("createRealtimeCacheEffects", () => {
 
     expect(queryClient.getQueryState(configKey)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(timelineKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(snapshotKey)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(summaryKey)?.isInvalidated).toBe(true);
     effects.dispose();
   });
@@ -429,6 +434,48 @@ describe("createRealtimeCacheEffects", () => {
       queryClient.getQueryState(secondProjectThreadListKey)?.isInvalidated,
     ).not.toBe(true);
 
+    effects.dispose();
+  });
+
+  it("refetches sidebar active pages after a project title change", async () => {
+    vi.useFakeTimers();
+    const { effects, queryClient } = createRealtimeEffectsTestContext();
+    const queryFn = vi.fn(async (): Promise<unknown[]> => []);
+    const observer = new QueryObserver(queryClient, {
+      queryKey: SIDEBAR_ACTIVE_THREADS_QUERY_KEY,
+      queryFn,
+      staleTime: Infinity,
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    queryFn.mockClear();
+    let resolveRefetch: (() => void) | undefined;
+    queryFn.mockImplementationOnce(
+      () =>
+        new Promise<unknown[]>((resolve) => {
+          resolveRefetch = () => resolve([]);
+        }),
+    );
+
+    effects.handleChanged({
+      type: "changed",
+      entity: "thread",
+      id: "thr_1",
+      metadata: { projectId: "project-1" },
+      changes: ["title-changed"],
+    });
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(
+      queryClient.getQueryState(SIDEBAR_ACTIVE_THREADS_QUERY_KEY)
+        ?.isInvalidated,
+    ).toBe(true);
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    resolveRefetch?.();
+    await vi.advanceTimersByTimeAsync(0);
+
+    unsubscribe();
     effects.dispose();
   });
 
@@ -703,6 +750,34 @@ describe("createRealtimeCacheEffects", () => {
 
     invalidateSpy.mockRestore();
     unsubscribeViewed();
+    effects.dispose();
+  });
+
+  it("refetches an active live snapshot when its hidden Thread appends events", async () => {
+    vi.useFakeTimers();
+    const { effects, queryClient } = createRealtimeEffectsTestContext();
+    const snapshotKey = threadTimelineSnapshotQueryKey("thr_hidden", null);
+    const snapshotQueryFn = vi.fn(async () => ({ rows: [] }));
+    const observer = new QueryObserver(queryClient, {
+      queryKey: snapshotKey,
+      queryFn: snapshotQueryFn,
+      staleTime: Infinity,
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    snapshotQueryFn.mockClear();
+
+    effects.handleChanged({
+      type: "changed",
+      entity: "thread",
+      id: "thr_hidden",
+      metadata: { eventTypes: ["item/completed"], projectId: "project-1" },
+      changes: ["events-appended"],
+    });
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(snapshotQueryFn).toHaveBeenCalledTimes(1);
+    unsubscribe();
     effects.dispose();
   });
 

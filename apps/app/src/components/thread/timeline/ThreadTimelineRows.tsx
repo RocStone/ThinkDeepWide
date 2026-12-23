@@ -44,6 +44,7 @@ import {
 } from "@bb/thread-view";
 import { cn } from "@bb/shared-ui/lib/utils";
 import { useIsCompactViewport } from "@bb/shared-ui/hooks/use-compact-viewport";
+import { usePointerCoarse } from "@bb/shared-ui/hooks/use-pointer-coarse";
 import {
   collectTimelineAutoExpansionRowIds,
   isNonExpandableSummary,
@@ -72,6 +73,13 @@ import {
 } from "./MessageActionBar.js";
 import { TimelineSelectionMenu } from "./TimelineSelectionMenu.js";
 import type { MessageProseSelection } from "./SelectableMessageProse.js";
+import { PendingResponseAnnotationContext } from "./ResponseAnnotationLayer.js";
+import {
+  addResponseAnnotation,
+  responseAnnotationsAtom,
+} from "@/lib/response-annotations";
+import { useAtom, useAtomValue } from "jotai";
+import { treePlaybackFrameAtom } from "@/lib/tree-playback-frame";
 import { ExpandableTimelineRow } from "./ExpandableTimelineRow.js";
 import {
   TimelineStaticRowHeader,
@@ -129,7 +137,11 @@ import {
   subscribePluginSlots,
   type PluginMessageActionSlot,
 } from "@/lib/plugin-slots.js";
-import { runPluginMessageAction } from "@/lib/plugin-message-actions.js";
+import {
+  pluginMessageActionMatchesRole,
+  pluginMessageActionMatchesSurface,
+  runPluginMessageAction,
+} from "@/lib/plugin-message-actions.js";
 import { isPluginSideChatSenderThread } from "@/lib/side-chat-plugin.js";
 import {
   buildMessageDirectiveRegistry,
@@ -143,6 +155,8 @@ import {
 } from "./TimelineWindowedItemsLoader.js";
 
 export interface ThreadTimelineRowsProps {
+  activeThinkingContent?: ReactNode;
+  activeThinkingTurnId?: string | null;
   timelineWindowingEnabled?: boolean;
   initialExpanded?: ReadonlySet<string>;
   canSpawnChild?: boolean;
@@ -155,6 +169,7 @@ export interface ThreadTimelineRowsProps {
   onSelectionAddToChat?: ThreadTimelineAddToChatHandler;
   consumerMessageActions?: readonly ThreadTimelineConsumerMessageAction[];
   includePluginMessageActions?: boolean;
+  experimental_rootThreadId?: string;
   onOpenLink?: ThreadTimelineLinkHandler;
   onOpenLocalFileLink?: ThreadTimelineLocalFileLinkHandler;
   onOpenPluginPanel?: ThreadTimelineOpenPluginPanelHandler;
@@ -204,6 +219,7 @@ interface TimelineRendererStaticContextValue {
   resolveSegmentLinkHref: TimelineTitleLinkResolver | undefined;
   resolveUserAttachmentImageSrc: UserAttachmentImageSrcResolver | undefined;
   threadId: string | undefined;
+  experimental_rootThreadId: string | undefined;
   workspaceRootPath: string | undefined;
 }
 
@@ -214,6 +230,8 @@ interface TimelineTurnStateContextValue {
 }
 
 interface TimelineRowsListProps {
+  activeThinkingContent?: ReactNode;
+  activeThinkingTurnId?: string | null;
   compactActivityIntents: boolean;
   hasOlderTimelineRows?: boolean;
   isLoadingOlderTimelineRows?: boolean;
@@ -223,9 +241,11 @@ interface TimelineRowsListProps {
   scopeActive: boolean;
   showAssistantMessageActions: boolean;
   spacing: TimelineRowsListSpacing;
+  measureSharedMessageColumn?: boolean;
   className?: string;
   unreadDividerAutoScroll: boolean;
   unreadDividerPlacement: ThreadTimelineUnreadDividerPlacement | null;
+  disableRowContainment?: boolean;
 }
 
 interface TimelineUnreadDividerProps {
@@ -234,6 +254,8 @@ interface TimelineUnreadDividerProps {
 
 interface TimelineRowViewProps {
   activeLatestBundleId: string | null;
+  activeThinkingContent?: ReactNode;
+  activeThinkingTurnId?: string | null;
   compactActivityIntents: boolean;
   row: ThreadTimelineViewRow;
   scopeActive: boolean;
@@ -243,6 +265,8 @@ interface TimelineRowViewProps {
 
 interface TimelineExpandableRowViewProps {
   activeLatestBundleId: string | null;
+  activeThinkingContent?: ReactNode;
+  activeThinkingTurnId?: string | null;
   compactActivityIntents: boolean;
   scopeActive: boolean;
   showAssistantMessageActions: boolean;
@@ -259,12 +283,16 @@ interface TimelineStaticRowProps {
 
 interface TimelineExpandableBodyProps {
   activeLatestBundleId: string | null;
+  activeThinkingContent?: ReactNode;
+  activeThinkingTurnId?: string | null;
   compactActivityIntents: boolean;
   row: ThreadTimelineViewRow;
   showAssistantMessageActions: boolean;
 }
 
 interface TurnRowBodyProps {
+  activeThinkingContent?: ReactNode;
+  activeThinkingTurnId?: string | null;
   compactActivityIntents: boolean;
   row: TimelineViewTurnRow;
   showAssistantMessageActions: boolean;
@@ -278,6 +306,8 @@ interface TimelineSystemDetailBlockProps {
 }
 
 interface BuildTimelineRowsListItemsArgs {
+  activeThinkingContent?: ReactNode;
+  activeThinkingTurnId?: string | null;
   rows: readonly ThreadTimelineViewRow[];
   unreadDividerPlacement: ThreadTimelineUnreadDividerPlacement | null;
 }
@@ -345,6 +375,11 @@ type TimelineRowsListItem =
   | {
       kind: "row";
       row: ThreadTimelineViewRow;
+    }
+  | {
+      kind: "active-thinking";
+      id: "thread-active-thinking";
+      content: ReactNode;
     }
   | {
       kind: "unread-divider";
@@ -474,6 +509,8 @@ function areTimelineRowViewPropsEqual(
   next: TimelineRowViewProps,
 ): boolean {
   return (
+    previous.activeThinkingContent === next.activeThinkingContent &&
+    previous.activeThinkingTurnId === next.activeThinkingTurnId &&
     previous.compactActivityIntents === next.compactActivityIntents &&
     previous.scopeActive === next.scopeActive &&
     previous.showAssistantMessageActions === next.showAssistantMessageActions &&
@@ -491,6 +528,8 @@ function areTimelineExpandableRowViewPropsEqual(
 ): boolean {
   return (
     previous.activeLatestBundleId === next.activeLatestBundleId &&
+    previous.activeThinkingContent === next.activeThinkingContent &&
+    previous.activeThinkingTurnId === next.activeThinkingTurnId &&
     previous.compactActivityIntents === next.compactActivityIntents &&
     previous.scopeActive === next.scopeActive &&
     previous.showAssistantMessageActions === next.showAssistantMessageActions &&
@@ -796,14 +835,29 @@ const EMPTY_CONSUMER_MESSAGE_ACTIONS: readonly ThreadTimelineConsumerMessageActi
 function buildRowPluginMessageActions(args: {
   slots: readonly PluginMessageActionSlot[];
   timelineThreadId: string | undefined;
+  experimental_rootThreadId: string | undefined;
   message: ThreadChatMessageReference;
   openThreadPanel: ThreadTimelineOpenPluginPanelHandler | undefined;
 }): readonly ThreadTimelinePluginMessageAction[] | undefined {
-  const { slots, timelineThreadId, message, openThreadPanel } = args;
+  const {
+    slots,
+    timelineThreadId,
+    experimental_rootThreadId,
+    message,
+    openThreadPanel,
+  } = args;
   if (timelineThreadId === undefined || slots.length === 0) {
     return undefined;
   }
-  return slots.map((slot) => ({
+  const visibleSlots = slots.filter(
+    (slot) =>
+      pluginMessageActionMatchesSurface(slot, "message") &&
+      pluginMessageActionMatchesRole(slot, message.role),
+  );
+  if (visibleSlots.length === 0) {
+    return undefined;
+  }
+  return visibleSlots.map((slot) => ({
     key: `${slot.pluginId}/${slot.id}/${slot.generation}`,
     pluginId: slot.pluginId,
     icon: slot.icon ?? null,
@@ -812,6 +866,8 @@ function buildRowPluginMessageActions(args: {
       runPluginMessageAction({
         slot,
         threadId: timelineThreadId,
+        experimental_rootThreadId:
+          experimental_rootThreadId ?? timelineThreadId,
         message,
         openThreadPanel,
       }),
@@ -926,6 +982,7 @@ const ConversationRowContent = memo(function ConversationRowContent({
     resolveSegmentLinkHref,
     resolveUserAttachmentImageSrc,
     threadId,
+    experimental_rootThreadId,
     workspaceRootPath,
   } = useTimelineRendererStaticContext();
   const senderThreadMetadataById = useSenderThreadMetadataContext();
@@ -939,6 +996,7 @@ const ConversationRowContent = memo(function ConversationRowContent({
   const messageReference: ThreadChatMessageReference = {
     id: row.id,
     threadId: row.threadId,
+    turnId: row.turnId,
     role: row.role,
     text: row.text,
     sourceSeqEnd: row.sourceSeqEnd,
@@ -946,6 +1004,7 @@ const ConversationRowContent = memo(function ConversationRowContent({
   const rowSlotActions = buildRowPluginMessageActions({
     slots: pluginMessageActions,
     timelineThreadId: threadId,
+    experimental_rootThreadId,
     message: messageReference,
     openThreadPanel: onOpenPluginPanel,
   });
@@ -1134,6 +1193,8 @@ function TimelineSystemDetailBlock({
 
 function TimelineExpandableBody({
   activeLatestBundleId,
+  activeThinkingContent,
+  activeThinkingTurnId,
   compactActivityIntents,
   row,
   showAssistantMessageActions,
@@ -1179,6 +1240,8 @@ function TimelineExpandableBody({
     case "turn":
       return (
         <TurnRowBody
+          activeThinkingContent={activeThinkingContent}
+          activeThinkingTurnId={activeThinkingTurnId}
           row={row}
           compactActivityIntents={compactActivityIntents}
           showAssistantMessageActions={
@@ -1280,6 +1343,8 @@ function WorkRowBodyWithPluginRenderer({
 }
 
 function TurnRowBody({
+  activeThinkingContent,
+  activeThinkingTurnId,
   compactActivityIntents,
   row,
   showAssistantMessageActions,
@@ -1287,6 +1352,8 @@ function TurnRowBody({
   if (row.children === null) {
     return (
       <LazyTurnRowBody
+        activeThinkingContent={activeThinkingContent}
+        activeThinkingTurnId={activeThinkingTurnId}
         compactActivityIntents={compactActivityIntents}
         row={row}
         showAssistantMessageActions={showAssistantMessageActions}
@@ -1296,6 +1363,8 @@ function TurnRowBody({
 
   return (
     <TimelineRowsList
+      activeThinkingContent={activeThinkingContent}
+      activeThinkingTurnId={activeThinkingTurnId}
       rows={row.children}
       scopeActive={false}
       showAssistantMessageActions={showAssistantMessageActions}
@@ -1309,6 +1378,8 @@ function TurnRowBody({
 }
 
 function LazyTurnRowBody({
+  activeThinkingContent,
+  activeThinkingTurnId,
   compactActivityIntents,
   row,
   showAssistantMessageActions,
@@ -1343,24 +1414,29 @@ function LazyTurnRowBody({
 
   if (!rows && isError) {
     return (
-      <div className="flex items-center gap-2 text-sm text-destructive-text">
-        <span>Failed to load turn details.</span>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={handleRetry}
-          className="h-7 cursor-pointer border-destructive px-2 text-destructive hover:text-destructive"
-        >
-          <Icon name="RotateCcw" />
-          Retry
-        </Button>
+      <div className="flex flex-col gap-2">
+        {activeThinkingContent}
+        <div className="flex items-center gap-2 text-sm text-destructive-text">
+          <span>Failed to load turn details.</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleRetry}
+            className="h-7 cursor-pointer border-destructive px-2 text-destructive hover:text-destructive"
+          >
+            <Icon name="RotateCcw" />
+            Retry
+          </Button>
+        </div>
       </div>
     );
   }
   if (rows) {
     return (
       <TimelineRowsList
+        activeThinkingContent={activeThinkingContent}
+        activeThinkingTurnId={activeThinkingTurnId}
         rows={rows}
         scopeActive={false}
         showAssistantMessageActions={showAssistantMessageActions}
@@ -1373,7 +1449,12 @@ function LazyTurnRowBody({
     );
   }
   return (
-    <div className="text-sm text-muted-foreground">Loading turn details...</div>
+    <div className="flex flex-col gap-2">
+      {activeThinkingContent}
+      <div className="text-sm text-muted-foreground">
+        Loading turn details...
+      </div>
+    </div>
   );
 }
 
@@ -1420,6 +1501,8 @@ export function systemOperationLeadingIcon(
   switch (operationKind) {
     case "parent-change":
       return parentChangeAction === "release" ? "UserRound" : "UserRoundPlus";
+    case "computer-use":
+      return "Laptop";
     case "thread-provisioning":
       return "Terminal";
     case "thread-interrupted":
@@ -1473,6 +1556,8 @@ function useLeadingIconUrlForRow(
 
 function TimelineRowView({
   activeLatestBundleId,
+  activeThinkingContent,
+  activeThinkingTurnId,
   compactActivityIntents,
   row,
   scopeActive,
@@ -1573,6 +1658,8 @@ function TimelineRowView({
   return (
     <MemoizedTimelineExpandableRowView
       activeLatestBundleId={activeLatestBundleId}
+      activeThinkingContent={activeThinkingContent}
+      activeThinkingTurnId={activeThinkingTurnId}
       row={row}
       scopeActive={scopeActive}
       showAssistantMessageActions={showAssistantMessageActions}
@@ -1590,6 +1677,8 @@ const MemoizedTimelineRowView = memo(
 
 function TimelineExpandableRowView({
   activeLatestBundleId,
+  activeThinkingContent,
+  activeThinkingTurnId,
   compactActivityIntents,
   scopeActive,
   showAssistantMessageActions,
@@ -1609,6 +1698,8 @@ function TimelineExpandableRowView({
     () => (
       <TimelineExpandableBody
         activeLatestBundleId={activeLatestBundleId}
+        activeThinkingContent={activeThinkingContent}
+        activeThinkingTurnId={activeThinkingTurnId}
         row={row}
         compactActivityIntents={compactActivityIntents}
         showAssistantMessageActions={showAssistantMessageActions}
@@ -1616,6 +1707,8 @@ function TimelineExpandableRowView({
     ),
     [
       activeLatestBundleId,
+      activeThinkingContent,
+      activeThinkingTurnId,
       compactActivityIntents,
       row,
       showAssistantMessageActions,
@@ -1699,6 +1792,8 @@ function isUnreadDividerCandidateAfterCutoff({
 }
 
 function buildTimelineRowsListItems({
+  activeThinkingContent,
+  activeThinkingTurnId,
   rows,
   unreadDividerPlacement,
 }: BuildTimelineRowsListItemsArgs): TimelineRowsListItem[] {
@@ -1707,12 +1802,48 @@ function buildTimelineRowsListItems({
     rows,
     unreadDividerPlacement,
   });
+  let activeThinkingInserted = false;
+  let activeThinkingNested = false;
 
   for (const [index, row] of rows.entries()) {
     if (index === dividerIndex) {
       items.push({ kind: "unread-divider", id: "thread-unread-divider" });
     }
+    if (
+      !activeThinkingInserted &&
+      activeThinkingContent !== undefined &&
+      activeThinkingTurnId !== null &&
+      activeThinkingTurnId !== undefined &&
+      row.turnId === activeThinkingTurnId
+    ) {
+      if (row.kind === "turn") {
+        activeThinkingNested = true;
+      } else if (
+        row.kind === "work" ||
+        row.kind === "step-summary" ||
+        row.kind === "bundle-summary"
+      ) {
+        items.push({
+          kind: "active-thinking",
+          id: "thread-active-thinking",
+          content: activeThinkingContent,
+        });
+        activeThinkingInserted = true;
+      }
+    }
     items.push({ kind: "row", row });
+  }
+
+  if (
+    activeThinkingContent !== undefined &&
+    !activeThinkingInserted &&
+    !activeThinkingNested
+  ) {
+    items.push({
+      kind: "active-thinking",
+      id: "thread-active-thinking",
+      content: activeThinkingContent,
+    });
   }
 
   return items;
@@ -1720,11 +1851,13 @@ function buildTimelineRowsListItems({
 
 function TimelineRowItemWrapper({
   children,
+  disableContainment = false,
   row,
   spacing,
   windowedState,
 }: {
   children: ReactNode;
+  disableContainment?: boolean;
   row: ThreadTimelineViewRow;
   spacing: TimelineRowsListSpacing;
   windowedState: TimelineWindowedItemRenderState;
@@ -1732,10 +1865,9 @@ function TimelineRowItemWrapper({
   const wrapperRef = useRef<HTMLDivElement>(null);
   const composedRef = useComposedRefs(wrapperRef, windowedState.itemRef);
   const isTopLevel = spacing === "top-level";
-  useArmTopLevelTimelineRowContainment(
-    wrapperRef,
-    isTopLevel && !windowedState.windowingEnabled,
-  );
+  const containmentEnabled =
+    isTopLevel && !windowedState.windowingEnabled && !disableContainment;
+  useArmTopLevelTimelineRowContainment(wrapperRef, containmentEnabled);
   return (
     <div
       ref={composedRef}
@@ -1748,15 +1880,13 @@ function TimelineRowItemWrapper({
           : undefined
       }
       className={
-        isTopLevel && !windowedState.windowingEnabled
+        containmentEnabled
           ? TOP_LEVEL_TIMELINE_ROW_INTRINSIC_SIZE_CLASS_NAME
           : undefined
       }
       style={
         windowedState.itemStyle ??
-        (isTopLevel && !windowedState.windowingEnabled
-          ? timelineRowContainmentStyle(row)
-          : undefined)
+        (containmentEnabled ? timelineRowContainmentStyle(row) : undefined)
       }
     >
       {children}
@@ -1782,7 +1912,10 @@ function estimateTimelineWindowedRowHeight(
 }
 
 function TimelineRowsList({
+  activeThinkingContent,
+  activeThinkingTurnId,
   compactActivityIntents,
+  disableRowContainment = false,
   hasOlderTimelineRows,
   isLoadingOlderTimelineRows,
   navigationTargetRowId,
@@ -1791,6 +1924,7 @@ function TimelineRowsList({
   scopeActive,
   showAssistantMessageActions,
   spacing,
+  measureSharedMessageColumn = false,
   className,
   unreadDividerAutoScroll,
   unreadDividerPlacement,
@@ -1818,13 +1952,23 @@ function TimelineRowsList({
     [rows],
   );
   const items = useMemo(
-    () => buildTimelineRowsListItems({ rows, unreadDividerPlacement }),
-    [rows, unreadDividerPlacement],
+    () =>
+      buildTimelineRowsListItems({
+        activeThinkingContent,
+        activeThinkingTurnId,
+        rows,
+        unreadDividerPlacement,
+      }),
+    [activeThinkingContent, activeThinkingTurnId, rows, unreadDividerPlacement],
   );
   const itemKeys = useMemo(
     () =>
       items.map((item) =>
-        item.kind === "row" ? item.row.id : `divider:${item.id}`,
+        item.kind === "row"
+          ? item.row.id
+          : item.kind === "active-thinking"
+            ? item.id
+            : `divider:${item.id}`,
       ),
     [items],
   );
@@ -1837,6 +1981,9 @@ function TimelineRowsList({
     for (const item of items) {
       if (item.kind === "unread-divider") {
         keys.add(`divider:${item.id}`);
+      }
+      if (item.kind === "active-thinking") {
+        keys.add(item.id);
       }
     }
     for (const rowId of stableSearchExpandedRowIds) {
@@ -1868,7 +2015,9 @@ function TimelineRowsList({
     null;
   const isTopLevelList = spacing === "top-level";
   const { measureRef: messageColumnWidthSourceRef, width: messageColumnWidth } =
-    useMeasuredWidth({ enabled: isTopLevelList });
+    useMeasuredWidth({
+      enabled: isTopLevelList && measureSharedMessageColumn,
+    });
   const messageColumnWidthValue = useMemo(
     () => ({ width: messageColumnWidth }),
     [messageColumnWidth],
@@ -1908,6 +2057,24 @@ function TimelineRowsList({
               if (item === undefined) {
                 return null;
               }
+              if (item.kind === "active-thinking") {
+                return (
+                  <div
+                    key={item.id}
+                    ref={windowedState.itemRef}
+                    data-index={windowedState.itemIndex}
+                    data-timeline-window-key={item.id}
+                    data-timeline-windowed-realized={
+                      windowedState.windowingEnabled
+                        ? String(windowedState.isRealized)
+                        : undefined
+                    }
+                    style={windowedState.itemStyle}
+                  >
+                    {windowedState.isRealized ? item.content : null}
+                  </div>
+                );
+              }
               if (item.kind === "unread-divider") {
                 return (
                   <div
@@ -1932,7 +2099,12 @@ function TimelineRowsList({
               }
               return (
                 <TimelineRowItemWrapper
-                  key={item.row.id}
+                  key={
+                    disableRowContainment && item.row.kind === "conversation"
+                      ? `${item.row.id}:${item.row.text.length}`
+                      : item.row.id
+                  }
+                  disableContainment={disableRowContainment}
                   row={item.row}
                   spacing={spacing}
                   windowedState={windowedState}
@@ -1940,6 +2112,8 @@ function TimelineRowsList({
                   {windowedState.isRealized ? (
                     <MemoizedTimelineRowView
                       activeLatestBundleId={activeLatestBundleId}
+                      activeThinkingContent={activeThinkingContent}
+                      activeThinkingTurnId={activeThinkingTurnId}
                       row={item.row}
                       scopeActive={scopeActive}
                       showAssistantMessageActions={showAssistantMessageActions}
@@ -1967,6 +2141,8 @@ function ThreadTimelineRowsComponent(props: ThreadTimelineRowsProps) {
 
 function ThreadTimelineRowsForTimelineView(props: ThreadTimelineRowsProps) {
   const getViewRows = useTimelineViewRowsCache();
+  const isCompactViewport = useIsCompactViewport();
+  const isPointerCoarse = usePointerCoarse();
   const [windowingMeasurements] = useState(() => new Map<string, number>());
   const rows = useMemo(
     () => getViewRows(props.timelineRows),
@@ -1986,16 +2162,25 @@ function ThreadTimelineRowsForTimelineView(props: ThreadTimelineRowsProps) {
       ),
     [props.onEditMessage, props.onSelectionAddToChat, rows],
   );
+  const treePlaybackFrame = useAtomValue(treePlaybackFrameAtom);
+  const playbackActive = treePlaybackFrame !== null;
   const scopeActive = isRunningThreadRuntimeDisplayStatus(
     props.threadRuntimeDisplayStatus,
   );
   const streamingAssistantMessageId = useMemo(
-    () => (scopeActive ? findStreamingAssistantMessageId(rows) : null),
-    [rows, scopeActive],
+    () =>
+      scopeActive || playbackActive
+        ? findStreamingAssistantMessageId(rows)
+        : null,
+    [playbackActive, rows, scopeActive],
   );
   const computedAutoExpansionRowIds = useMemo(
-    () => collectTimelineAutoExpansionRowIds({ rows, scopeActive }),
-    [rows, scopeActive],
+    () =>
+      collectTimelineAutoExpansionRowIds({
+        rows,
+        scopeActive: scopeActive || playbackActive,
+      }),
+    [playbackActive, rows, scopeActive],
   );
   const liveAutoExpandedRowIds = useStableReadonlySet(
     computedAutoExpansionRowIds.liveExpandedRowIds,
@@ -2047,6 +2232,9 @@ function ThreadTimelineRowsForTimelineView(props: ThreadTimelineRowsProps) {
   }, [projectId]);
   const onSelectionAddToChat = props.onSelectionAddToChat;
   const timelineThreadId = props.threadId;
+  const [, setResponseAnnotations] = useAtom(responseAnnotationsAtom);
+  const experimentalRootThreadId =
+    props.experimental_rootThreadId ?? props.threadId;
   const hasPluginSelectionActions =
     timelineThreadId !== undefined && messageActionSlots.length > 0;
   const hasSelectionActions =
@@ -2067,12 +2255,8 @@ function ThreadTimelineRowsForTimelineView(props: ThreadTimelineRowsProps) {
     () =>
       hasSelectionActions
         ? (rowId, selection, message) => {
-            setActiveSelection((current) => {
-              if (selection !== null) {
-                return { rowId, selection, message };
-              }
-              return current?.rowId === rowId ? null : current;
-            });
+            if (selection === null) return;
+            setActiveSelection({ rowId, selection, message });
           }
         : undefined,
     [hasSelectionActions],
@@ -2096,6 +2280,27 @@ function ThreadTimelineRowsForTimelineView(props: ThreadTimelineRowsProps) {
   );
   const selectionAddToChatHandler =
     onSelectionAddToChat === undefined ? undefined : handleSelectionAddToChat;
+  const handleAnnotateResponse = useCallback(
+    (selection: MessageProseSelection, comment: string) => {
+      const quote = selection.quote;
+      if (
+        quote === undefined ||
+        activeSelection === null ||
+        timelineThreadId === undefined
+      ) {
+        return;
+      }
+      setResponseAnnotations((current) =>
+        addResponseAnnotation(current, {
+          comment: comment.trim(),
+          messageId: activeSelection.rowId,
+          quote,
+          threadId: timelineThreadId,
+        }),
+      );
+    },
+    [activeSelection, setResponseAnnotations, timelineThreadId],
+  );
   const onOpenPluginPanel = props.onOpenPluginPanel;
   const selectionPluginActions = useMemo<
     readonly ThreadTimelinePluginMessageAction[]
@@ -2107,23 +2312,32 @@ function ThreadTimelineRowsForTimelineView(props: ThreadTimelineRowsProps) {
     ) {
       return [];
     }
-    return messageActionSlots.map((slot) => ({
-      key: `${slot.pluginId}/${slot.id}/${slot.generation}`,
-      pluginId: slot.pluginId,
-      icon: slot.icon ?? null,
-      label: slot.title,
-      onSelect: () =>
-        runPluginMessageAction({
-          slot,
-          threadId: timelineThreadId,
-          message: activeSelection.message,
-          selectedText: activeSelection.selection.text,
-          openThreadPanel: onOpenPluginPanel,
-        }),
-    }));
+    return messageActionSlots
+      .filter(
+        (slot) =>
+          pluginMessageActionMatchesSurface(slot, "selection") &&
+          pluginMessageActionMatchesRole(slot, activeSelection.message.role),
+      )
+      .map((slot) => ({
+        key: `${slot.pluginId}/${slot.id}/${slot.generation}`,
+        pluginId: slot.pluginId,
+        icon: slot.icon ?? null,
+        label: slot.title,
+        onSelect: () =>
+          runPluginMessageAction({
+            slot,
+            threadId: timelineThreadId,
+            experimental_rootThreadId:
+              experimentalRootThreadId ?? timelineThreadId,
+            message: activeSelection.message,
+            selectedText: activeSelection.selection.text,
+            openThreadPanel: onOpenPluginPanel,
+          }),
+      }));
   }, [
     activeSelection,
     messageActionSlots,
+    experimentalRootThreadId,
     onOpenPluginPanel,
     timelineThreadId,
   ]);
@@ -2156,6 +2370,7 @@ function ThreadTimelineRowsForTimelineView(props: ThreadTimelineRowsProps) {
       resolveSegmentLinkHref,
       resolveUserAttachmentImageSrc: props.resolveUserAttachmentImageSrc,
       threadId: props.threadId,
+      experimental_rootThreadId: experimentalRootThreadId,
       workspaceRootPath: props.workspaceRootPath,
     }),
     [
@@ -2183,6 +2398,7 @@ function ThreadTimelineRowsForTimelineView(props: ThreadTimelineRowsProps) {
       resolveSegmentLinkHref,
       props.resolveUserAttachmentImageSrc,
       props.threadId,
+      experimentalRootThreadId,
       props.workspaceRootPath,
     ],
   );
@@ -2199,68 +2415,93 @@ function ThreadTimelineRowsForTimelineView(props: ThreadTimelineRowsProps) {
     ],
   );
 
+  const pendingResponseAnnotation =
+    activeSelection?.selection.quote === undefined
+      ? null
+      : {
+          messageId: activeSelection.rowId,
+          quote: activeSelection.selection.quote,
+        };
+
   return (
-    <MessageDirectiveRegistryProvider registry={messageDirectiveRegistry}>
-      <TimelineRendererStaticContext.Provider value={staticContextValue}>
-        <SenderThreadMetadataContext.Provider value={senderThreadMetadataById}>
-          <LatestActionableAssistantMessageIdContext.Provider
-            value={latestActionableAssistantMessageId}
+    <PendingResponseAnnotationContext.Provider
+      value={pendingResponseAnnotation}
+    >
+      <MessageDirectiveRegistryProvider registry={messageDirectiveRegistry}>
+        <TimelineRendererStaticContext.Provider value={staticContextValue}>
+          <SenderThreadMetadataContext.Provider
+            value={senderThreadMetadataById}
           >
-            <LatestActionableUserMessageIdContext.Provider
-              value={latestActionableUserMessageId}
+            <LatestActionableAssistantMessageIdContext.Provider
+              value={latestActionableAssistantMessageId}
             >
-              <StreamingAssistantMessageIdContext.Provider
-                value={streamingAssistantMessageId}
+              <LatestActionableUserMessageIdContext.Provider
+                value={latestActionableUserMessageId}
               >
-                <TimelineTurnStateContext.Provider
-                  value={turnStateContextValue}
+                <StreamingAssistantMessageIdContext.Provider
+                  value={streamingAssistantMessageId}
                 >
-                  <TimelineWindowingMeasurementsContext.Provider
-                    value={windowingMeasurements}
+                  <TimelineTurnStateContext.Provider
+                    value={turnStateContextValue}
                   >
-                    <TimelineWindowingEnabledContext.Provider
-                      value={props.timelineWindowingEnabled ?? false}
+                    <TimelineWindowingMeasurementsContext.Provider
+                      value={windowingMeasurements}
                     >
-                      <AutoHeightContainer snapRevision={heightSnapRevision}>
-                        <TimelineRowsList
-                          hasOlderTimelineRows={props.hasOlderTimelineRows}
-                          isLoadingOlderTimelineRows={
-                            props.isLoadingOlderTimelineRows
-                          }
-                          navigationTargetRowId={
-                            props.timelineNavigationTargetRowId
-                          }
-                          onLoadOlderRows={props.onLoadOlderRows}
-                          rows={rows}
-                          scopeActive={scopeActive}
-                          showAssistantMessageActions={true}
-                          compactActivityIntents={false}
-                          spacing="top-level"
-                          unreadDividerAutoScroll={
-                            props.unreadDividerAutoScroll ?? true
-                          }
-                          unreadDividerPlacement={
-                            props.unreadDividerPlacement ?? null
-                          }
-                        />
-                      </AutoHeightContainer>
-                    </TimelineWindowingEnabledContext.Provider>
-                  </TimelineWindowingMeasurementsContext.Provider>
-                  {hasSelectionActions ? (
-                    <TimelineSelectionMenu
-                      selection={activeSelection?.selection ?? null}
-                      onAddToChat={selectionAddToChatHandler}
-                      pluginActions={selectionPluginActions}
-                      onDismiss={dismissSelection}
-                    />
-                  ) : null}
-                </TimelineTurnStateContext.Provider>
-              </StreamingAssistantMessageIdContext.Provider>
-            </LatestActionableUserMessageIdContext.Provider>
-          </LatestActionableAssistantMessageIdContext.Provider>
-        </SenderThreadMetadataContext.Provider>
-      </TimelineRendererStaticContext.Provider>
-    </MessageDirectiveRegistryProvider>
+                      <TimelineWindowingEnabledContext.Provider
+                        value={props.timelineWindowingEnabled ?? false}
+                      >
+                        <AutoHeightContainer snapRevision={heightSnapRevision}>
+                          <TimelineRowsList
+                            activeThinkingContent={props.activeThinkingContent}
+                            activeThinkingTurnId={props.activeThinkingTurnId}
+                            disableRowContainment={playbackActive}
+                            hasOlderTimelineRows={props.hasOlderTimelineRows}
+                            isLoadingOlderTimelineRows={
+                              props.isLoadingOlderTimelineRows
+                            }
+                            navigationTargetRowId={
+                              props.timelineNavigationTargetRowId
+                            }
+                            onLoadOlderRows={props.onLoadOlderRows}
+                            rows={rows}
+                            scopeActive={scopeActive}
+                            showAssistantMessageActions={true}
+                            compactActivityIntents={false}
+                            measureSharedMessageColumn={
+                              isCompactViewport && isPointerCoarse
+                            }
+                            spacing="top-level"
+                            unreadDividerAutoScroll={
+                              props.unreadDividerAutoScroll ?? true
+                            }
+                            unreadDividerPlacement={
+                              props.unreadDividerPlacement ?? null
+                            }
+                          />
+                        </AutoHeightContainer>
+                      </TimelineWindowingEnabledContext.Provider>
+                    </TimelineWindowingMeasurementsContext.Provider>
+                    {hasSelectionActions ? (
+                      <TimelineSelectionMenu
+                        selection={activeSelection?.selection ?? null}
+                        onAddToChat={selectionAddToChatHandler}
+                        onAnnotate={
+                          timelineThreadId === undefined
+                            ? undefined
+                            : handleAnnotateResponse
+                        }
+                        pluginActions={selectionPluginActions}
+                        onDismiss={dismissSelection}
+                      />
+                    ) : null}
+                  </TimelineTurnStateContext.Provider>
+                </StreamingAssistantMessageIdContext.Provider>
+              </LatestActionableUserMessageIdContext.Provider>
+            </LatestActionableAssistantMessageIdContext.Provider>
+          </SenderThreadMetadataContext.Provider>
+        </TimelineRendererStaticContext.Provider>
+      </MessageDirectiveRegistryProvider>
+    </PendingResponseAnnotationContext.Provider>
   );
 }
 

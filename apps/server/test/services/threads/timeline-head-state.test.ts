@@ -201,6 +201,101 @@ const baseOptions = {
 };
 
 describe("timeline head state under a budgeted window", () => {
+  it("returns the active lifecycle turn when summary-only has no visible rows", () => {
+    const { db, thread } = setup();
+    try {
+      insertEvents(db, noopNotifier, [
+        {
+          threadId: thread.id,
+          sequence: 1,
+          type: "turn/started",
+          scope: turnScope("turn-current"),
+          providerThreadId,
+          itemId: null,
+          itemKind: null,
+          parentToolCallId: null,
+          data: JSON.stringify({}),
+        },
+      ]);
+      const result = buildThreadTimeline(db, thread, {
+        ...baseOptions,
+        eventBudget: 100,
+        maxSeq: 1,
+        summaryOnly: true,
+      });
+      expect(result.rows).toEqual([]);
+      expect(result.activeTurnId).toBe("turn-current");
+    } finally {
+      db.$client.close();
+    }
+  });
+
+  it("keeps head state as of the snapshot even when later events replace it", () => {
+    const { db, thread } = setup();
+    seedThreadWithEarlyHeadState(db, thread, 30, 2);
+    const snapshotOptions = {
+      ...baseOptions,
+      eventBudget: 10,
+      maxSeq: 48,
+      throughSequence: 48,
+    };
+    const before = buildThreadTimeline(db, thread, snapshotOptions);
+    insertEvents(db, noopNotifier, [
+      {
+        threadId: thread.id,
+        sequence: 1000,
+        type: "thread/goal/updated",
+        scope: threadScope(),
+        itemId: null,
+        itemKind: null,
+        parentToolCallId: null,
+        data: JSON.stringify({
+          threadId: thread.id,
+          providerThreadId,
+          objective: "Future objective",
+          status: "active",
+          tokenBudget: null,
+          tokensUsed: 900,
+          timeUsedSeconds: 90,
+        }),
+      },
+      {
+        threadId: thread.id,
+        sequence: 1001,
+        type: "item/completed",
+        scope: turnScope("turn-1"),
+        providerThreadId,
+        itemId: "plan-future",
+        itemKind: "planSteps",
+        parentToolCallId: null,
+        data: JSON.stringify({
+          item: {
+            type: "planSteps",
+            id: "plan-future",
+            steps: [{ step: "Future plan", status: "active" }],
+            status: "completed",
+          },
+        }),
+      },
+    ]);
+    const after = buildThreadTimeline(db, thread, snapshotOptions);
+    expect(after).toEqual(before);
+    expect(after.goal?.objective).toBe("Land the timeline fix");
+    expect(after.pendingTodos?.items.map((item) => item.text)).toContain(
+      "Shipping the thing",
+    );
+    expect(after.rows.every((row) => row.sourceSeqEnd <= 48)).toBe(true);
+    const live = buildThreadTimeline(db, thread, {
+      ...baseOptions,
+      maxSeq: 1001,
+      eventBudget: 10,
+    });
+    expect(live.goal?.objective).toBe("Future objective");
+    expect(live.pendingTodos?.items.map((item) => item.text)).toContain(
+      "Future plan",
+    );
+  });
+
   it("keeps goal, todos, and a running workflow when the budget excludes the turn that set them", () => {
     const { db, thread } = setup();
     seedThreadWithEarlyHeadState(db, thread, 12, 60);

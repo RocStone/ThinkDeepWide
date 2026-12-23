@@ -4,7 +4,7 @@ Keep a Claude Code or Codex thread running when one account hits its limit. The 
 
 - A pool of Claude and Codex accounts, added by importing the login already on the machine, signing in through the browser, or pasting an Anthropic API key.
 - Per-request selection that follows your priority order, then the account with the fewest requests in flight, then the account whose weekly window resets first.
-- Live limit windows per account and model family in the plugin's settings page, and the same numbers from `bb pool status`.
+- Live limit windows per account and model family in the plugin's settings page, and the same numbers from `tdw pool status`.
 - A routing switch per provider and a bypass per thread, so one thread can go straight to its own credentials.
 
 ## How it works
@@ -19,4 +19,4 @@ This plugin is experimental. Routing behavior, stored data, and the CLI can chan
 
 ## For agents
 
-`bb pool account add|list|remove|enable|disable`, `bb pool status`, `bb pool routing <claude|codex> [--off]`, `bb pool config`, `bb pool config set`, `bb pool token rotate`, and `bb pool bypass <thread-id>`. `list` and `status` take `--json`.
+`tdw pool account add|list|remove|enable|disable`, `tdw pool status`, `tdw pool routing <claude|codex> [--off]`, `tdw pool config`, `tdw pool config set`, `tdw pool token rotate`, and `tdw pool bypass <thread-id>`. `list` and `status` take `--json`.

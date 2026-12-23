@@ -1551,6 +1551,14 @@ function mapParentChangeSystemTitle(
 }
 
 function mapSystemTitle(row: TimelineSystemViewRow): TimelineTitle {
+  if (row.systemKind === "github-actions-attention") {
+    return makeTitle({
+      segments: [
+        segment(`GitHub Actions failed: ${row.repository}`, { em: true }),
+      ],
+      decorations: [statusDecoration("error", null, { emphasis: true })],
+    });
+  }
   const hasError = row.systemKind === "error" || row.status === "error";
   if (row.systemKind === "operation" && row.operationKind === "parent-change") {
     return mapParentChangeSystemTitle(row);

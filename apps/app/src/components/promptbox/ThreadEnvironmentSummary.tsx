@@ -9,7 +9,7 @@ import type { EnvironmentWorkspaceTypeLabel } from "@/lib/environment-workspace-
 import type { WorkspaceCheckoutDisplay } from "@/lib/workspace-checkout-display";
 
 const CHECKOUT_CHIP_BASE_CLASS_NAME =
-  "flex min-w-0 flex-1 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground";
+  "flex min-w-0 max-w-[9rem] shrink items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground";
 const CHECKOUT_CHIP_BUTTON_CLASS_NAME = `${CHECKOUT_CHIP_BASE_CLASS_NAME} cursor-pointer transition-colors hover:bg-state-hover hover:text-foreground`;
 
 interface ThreadEnvironmentSummaryProps {
@@ -44,18 +44,23 @@ export const ThreadEnvironmentSummary = memo(function ThreadEnvironmentSummary({
   return (
     <div className="flex min-w-0 max-w-full items-center gap-2 pr-1.5">
       {projectName ? (
-        <OptionDisplay
-          label="Project"
-          value={projectName}
-          compactValue={projectName}
-          leading={<Icon name="Folder" className="size-4 shrink-0" />}
-          className="h-6 min-w-0 max-w-[10rem] shrink"
-          tooltip={`Project: ${projectName}`}
-          muted
-        />
+        <div data-composer-footer-project="">
+          <OptionDisplay
+            label="Project"
+            value={projectName}
+            compactValue={projectName}
+            leading={<Icon name="Folder" className="size-4 shrink-0" />}
+            className="h-6 min-w-0 max-w-[10rem] shrink"
+            tooltip={`Project: ${projectName}`}
+            muted
+          />
+        </div>
       ) : null}
       {environmentLabel ? (
-        <div className="inline-flex h-6 w-fit max-w-full min-w-0 shrink items-center justify-start gap-1.5 px-1 text-xs leading-tight text-muted-foreground">
+        <div
+          data-composer-footer-machine=""
+          className="inline-flex h-6 w-fit max-w-full min-w-0 shrink items-center justify-start gap-1.5 px-1 text-xs leading-tight text-muted-foreground"
+        >
           {environmentIcon && environmentTypeLabel ? (
             <Tooltip>
               <TooltipTrigger asChild>

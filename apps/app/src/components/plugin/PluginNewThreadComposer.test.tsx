@@ -12,7 +12,7 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
+  render as rtlRender,
   screen,
   waitFor,
 } from "@testing-library/react";
@@ -42,6 +42,7 @@ import { PluginNewThreadComposer } from "./PluginNewThreadComposer";
 const mocks = vi.hoisted(() => ({
   promptBoxProps: [] as Array<Record<string, any>>,
   copyAttachments: vi.fn(),
+  sshConnectionsList: vi.fn(),
   uploadAttachment: vi.fn(),
   projectThreads: [] as ThreadListEntry[],
   sidebarNavigationSettled: true,
@@ -58,7 +59,11 @@ vi.mock("@/components/promptbox/NewThreadPromptBox", () => ({
 }));
 
 vi.mock("@/lib/sdk", () => ({
-  sdk: { projects: { attachments: { copy: mocks.copyAttachments } } },
+  BbHttpError: class BbHttpError extends Error {},
+  sdk: {
+    projects: { attachments: { copy: mocks.copyAttachments } },
+    sshConnections: { list: mocks.sshConnectionsList },
+  },
 }));
 
 const PROJECT = makeProjectWithThreadsResponse({
@@ -133,6 +138,7 @@ vi.mock("@/hooks/queries/host-queries", () => ({
 }));
 
 vi.mock("@/hooks/queries/system-queries", () => ({
+  systemConfigQueryOptions: () => ({ queryKey: ["systemConfig"] }),
   useSystemProviders: () => ({ data: undefined }),
   useSystemProviderStates: () => ({ data: undefined, isPending: false }),
   useKnownProviderModelCatalogScope: () => undefined,
@@ -154,8 +160,8 @@ vi.mock("@/hooks/queries/system-queries", () => ({
           composerActions: [],
         },
         {
-          id: "claude-code",
-          displayName: "Claude Code",
+          id: "grok",
+          displayName: "Grok",
           logoUrl: null,
           capabilities: {
             supportsServiceTier: false,
@@ -305,6 +311,24 @@ function latestPromptBoxProps(): Record<string, any> {
   return props as Record<string, any>;
 }
 
+function withQueryClient(ui: ReactNode) {
+  return (
+    <QueryClientProvider
+      client={
+        new QueryClient({
+          defaultOptions: { queries: { retry: false } },
+        })
+      }
+    >
+      {ui}
+    </QueryClientProvider>
+  );
+}
+
+function render(ui: ReactNode) {
+  return rtlRender(withQueryClient(ui));
+}
+
 function RootReuseProbe() {
   const [reuseEnvironment, setReuseEnvironment] =
     useRootComposeReuseEnvironment();
@@ -359,7 +383,7 @@ function renderComposer(
 
 const STORED_REQUEST: NewThreadRequest = {
   projectId: "proj_1",
-  providerId: "claude-code",
+  providerId: "grok",
   model: "gpt-5.6-sol",
   reasoningLevel: "high",
   permissionMode: "full",
@@ -391,6 +415,7 @@ describe("PluginNewThreadComposer seeding", () => {
     mocks.promptBoxProps.length = 0;
     mocks.promptHistoryQueryOptions.length = 0;
     mocks.copyAttachments.mockReset();
+    mocks.sshConnectionsList.mockReset().mockResolvedValue({ connections: [] });
     mocks.uploadAttachment.mockReset();
     mocks.projectThreads = [];
     mocks.sidebarNavigationSettled = true;
@@ -449,18 +474,18 @@ describe("PluginNewThreadComposer seeding", () => {
       expect(latestPromptBoxProps().disabled).toBe(false);
     });
     await act(async () => {
-      latestPromptBoxProps().execution.provider.onChange("claude-code");
+      latestPromptBoxProps().execution.provider.onChange("grok");
     });
     await waitFor(() => {
       expect(latestPromptBoxProps().execution.provider.selectedId).toBe(
-        "claude-code",
+        "grok",
       );
       expect(latestPromptBoxProps().disabled).toBe(false);
     });
     await submit();
 
     expect(submitted).toHaveLength(1);
-    expect(submitted[0]?.providerId).toBe("claude-code");
+    expect(submitted[0]?.providerId).toBe("grok");
     expect(submitted[0]?.executionInputSources.providerId).toBe("explicit");
   });
 
@@ -516,7 +541,11 @@ describe("PluginNewThreadComposer seeding", () => {
         ],
       },
     ];
-    rerender(composerElement(seed, onSubmit, "replay-unknown-project"));
+    rerender(
+      withQueryClient(
+        composerElement(seed, onSubmit, "replay-unknown-project"),
+      ),
+    );
 
     await waitFor(() => {
       expect(latestPromptBoxProps().project.isLoading).toBe(false);
@@ -605,12 +634,14 @@ describe("PluginNewThreadComposer seeding", () => {
       },
     };
     view.rerender(
-      composerElement(
-        otherRecord,
-        (request) => {
-          submitted.push(request);
-        },
-        "re-seed",
+      withQueryClient(
+        composerElement(
+          otherRecord,
+          (request) => {
+            submitted.push(request);
+          },
+          "re-seed",
+        ),
       ),
     );
 
@@ -642,7 +673,9 @@ describe("PluginNewThreadComposer seeding", () => {
       projectId: "proj_2",
     };
     view.rerender(
-      composerElement(otherProjectRecord, onSubmit, "project-switch"),
+      withQueryClient(
+        composerElement(otherProjectRecord, onSubmit, "project-switch"),
+      ),
     );
     await waitFor(() => {
       expect(latestPromptBoxProps().disabled).toBe(false);
@@ -890,7 +923,7 @@ describe("PluginNewThreadComposer seeding", () => {
         environmentWorkspaceDisplayKind: "managed-worktree",
       }),
     ];
-    rerender(element());
+    rerender(withQueryClient(element()));
 
     await waitFor(() => {
       expect(latestPromptBoxProps().modeConfig.environment.value).toBe(

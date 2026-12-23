@@ -37,6 +37,7 @@ export interface PaneSecondaryPanelViewModel {
   composerHost: PluginComposerHost | null;
   contentKey: string;
   isMainCollapsed: boolean;
+  suppressMainCollapseTransition: boolean;
   isOpen: boolean;
   panel: ReactNode;
   onToggle: () => void;

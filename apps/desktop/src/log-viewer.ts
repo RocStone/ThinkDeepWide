@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, readdir, stat } from "node:fs/promises";
 import { watch, type FSWatcher } from "node:fs";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import { escapeHtmlText } from "@bb/domain";
 import {
   LOG_VIEWER_VISIBLE_LINE_LIMIT,
@@ -15,6 +15,37 @@ export const LOG_VIEWER_IPC_BATCH_LINE_LIMIT = 250;
 const LOG_VIEWER_INITIAL_TAIL_LINES = 400;
 const LOG_VIEWER_ROTATION_POLL_INTERVAL_MS = 2_000;
 const LOG_VIEWER_COMPONENTS: LogViewerComponent[] = ["server", "host-daemon"];
+
+export function createLogTailCommand(
+  filePath: string,
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): { command: string; args: string[] } {
+  if (platform !== "win32") {
+    return {
+      command: "tail",
+      args: ["-n", String(LOG_VIEWER_INITIAL_TAIL_LINES), "-F", filePath],
+    };
+  }
+  const literalPath = filePath.replaceAll("'", "''");
+  const script = `$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Get-Content -LiteralPath '${literalPath}' -Encoding UTF8 -Tail ${LOG_VIEWER_INITIAL_TAIL_LINES} -Wait`;
+  return {
+    command: win32.join(
+      env.SystemRoot ?? env.SYSTEMROOT ?? "C:\\Windows",
+      "System32",
+      "WindowsPowerShell",
+      "v1.0",
+      "powershell.exe",
+    ),
+    args: [
+      "-NoLogo",
+      "-NoProfile",
+      "-NonInteractive",
+      "-EncodedCommand",
+      Buffer.from(script, "utf16le").toString("base64"),
+    ],
+  };
+}
 
 interface CreateLogViewerViewUrlArgs {
   logDir: string;
@@ -561,13 +592,11 @@ export function createLogTailer(args: CreateLogTailerArgs): LogTailer {
     stopTailProcess({ state: restartArgs.state });
     restartArgs.state.currentFilePath = restartArgs.filePath;
 
-    const childProcess = spawn(
-      "tail",
-      ["-n", String(LOG_VIEWER_INITIAL_TAIL_LINES), "-F", restartArgs.filePath],
-      {
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
+    const tailCommand = createLogTailCommand(restartArgs.filePath);
+    const childProcess = spawn(tailCommand.command, tailCommand.args, {
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
     const tailProcess: TailProcess = {
       childProcess,
       filePath: restartArgs.filePath,

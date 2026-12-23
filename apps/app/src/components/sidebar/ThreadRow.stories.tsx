@@ -569,9 +569,9 @@ export function Overview() {
             crossProjectId={null}
             thread={makeThread({
               title:
-                "Review this branch using @docs/CODE_REVIEW.md and @apps/app/src/components/sidebar/ThreadRow.tsx before merging",
+                "Review this branch using @docs/development/code-review.md and @apps/app/src/components/sidebar/ThreadRow.tsx before merging",
               titleFallback:
-                "Review this branch using @docs/CODE_REVIEW.md and @apps/app/src/components/sidebar/ThreadRow.tsx before merging",
+                "Review this branch using @docs/development/code-review.md and @apps/app/src/components/sidebar/ThreadRow.tsx before merging",
             })}
             isActive={false}
             options={defaultOption}

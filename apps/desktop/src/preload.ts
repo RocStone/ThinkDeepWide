@@ -31,6 +31,7 @@ import {
 } from "@bb/desktop-contract";
 import {
   BB_DESKTOP_CHECK_FOR_UPDATES_CHANNEL,
+  BB_DESKTOP_CLEAR_UPDATE_CACHE_CHANNEL,
   BB_DESKTOP_GET_INFO_CHANNEL,
   BB_DESKTOP_INFO_CHANGED_CHANNEL,
   BB_DESKTOP_INSTALL_UPDATE_CHANNEL,
@@ -163,6 +164,10 @@ async function invokeInstallUpdate(): Promise<void> {
   }
 }
 
+async function invokeClearUpdateCache(): Promise<void> {
+  await ipcRenderer.invoke(BB_DESKTOP_CLEAR_UPDATE_CACHE_CHANNEL);
+}
+
 const browserStateListeners = new Set<BbDesktopBrowserStateHandler>();
 const browserOpenTabListeners = new Set<BbDesktopBrowserOpenTabHandler>();
 const browserScopedOpenTabListeners =
@@ -283,6 +288,9 @@ const bbBrowserApi: BbDesktopBrowserApi = {
 
 const bbDesktopApi: BbDesktopApi = {
   browser: bbBrowserApi,
+  get cachedUpdateBytes() {
+    return currentInfo.cachedUpdateBytes;
+  },
   get lastCheckedAt() {
     return currentInfo.lastCheckedAt;
   },
@@ -305,6 +313,9 @@ const bbDesktopApi: BbDesktopApi = {
   version: currentInfo.version,
   checkForUpdates() {
     return invokeDesktopInfo(BB_DESKTOP_CHECK_FOR_UPDATES_CHANNEL);
+  },
+  clearUpdateCache() {
+    return invokeClearUpdateCache();
   },
   getInfo() {
     return invokeDesktopInfo(BB_DESKTOP_GET_INFO_CHANNEL);

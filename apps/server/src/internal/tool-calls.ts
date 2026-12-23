@@ -7,6 +7,10 @@ import type { ToolCallResponse } from "@bb/domain";
 import type { Hono } from "hono";
 import type { AppDeps } from "../types.js";
 import { ApiError } from "../errors.js";
+import {
+  COMPUTER_USE_SCROLL_TOOL_NAME,
+  handleComputerUseScrollToolCall,
+} from "../services/computer-use/computer-use-tool.js";
 import { requireThreadEnvironment } from "../services/lib/entity-lookup.js";
 import {
   findPluginAgentTool,
@@ -78,6 +82,20 @@ export function registerInternalToolCallRoutes(app: Hono, deps: AppDeps): void {
         );
       }
 
+      if (payload.tool === COMPUTER_USE_SCROLL_TOOL_NAME) {
+        return streamToolCallResponse(
+          handleComputerUseScrollToolCall(deps, {
+            environment,
+            input: payload.arguments,
+            providerThreadId: payload.providerThreadId,
+            providerToolCallId: payload.callId,
+            providerTurnId: payload.turnId,
+            signal: context.req.raw.signal,
+            thread,
+          }),
+        );
+      }
+
       const pluginTool = findPluginAgentTool(payload.tool);
       if (pluginTool) {
         return streamToolCallResponse(
@@ -86,6 +104,8 @@ export function registerInternalToolCallRoutes(app: Hono, deps: AppDeps): void {
             ctx: {
               threadId: thread.id,
               projectId: thread.projectId,
+              experimental_turnId: payload.turnId,
+              experimental_toolCallId: payload.callId,
               signal: context.req.raw.signal,
             },
           }),

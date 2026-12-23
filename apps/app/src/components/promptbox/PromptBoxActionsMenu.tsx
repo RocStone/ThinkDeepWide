@@ -29,6 +29,8 @@ export interface PromptBoxAction {
   command?: ProviderPromptActionCommand;
   label?: string;
   disabled?: boolean;
+  /** Runs a product action directly instead of inserting text into the composer. */
+  onSelect?: () => void;
 }
 
 interface PromptBoxActionsMenuProps {
@@ -131,7 +133,7 @@ export function PromptBoxActionsMenu({
     null,
   );
   const visibleActions = orderedPromptActions(actions).filter(
-    (action) => action.text.length > 0,
+    (action) => action.text.length > 0 || action.onSelect !== undefined,
   );
   const clearSelectedActionAfterClose = useCallback(() => {
     const clear = () => {

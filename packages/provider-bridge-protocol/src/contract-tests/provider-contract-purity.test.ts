@@ -103,7 +103,7 @@ describe("guardrail G2: the provider contract names no provider", () => {
 
     expect(
       unexpected,
-      "new provider-named keys on the provider-agnostic contract — move the knob into providerOptions or declare it generically; see docs/provider-plugin-api.md",
+      "new provider-named keys on the provider-agnostic contract — move the knob into providerOptions or declare it generically; see docs/reference/provider-plugin-api.md",
     ).toEqual([]);
     expect(
       unused,

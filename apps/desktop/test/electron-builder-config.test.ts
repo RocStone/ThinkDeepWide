@@ -42,10 +42,11 @@ const macConfigSchema = z
     entitlements: z.string().min(1),
     entitlementsInherit: z.string().min(1),
     gatekeeperAssess: z.literal(false),
-    hardenedRuntime: z.literal(true),
+    hardenedRuntime: z.boolean(),
     icon: z.string().min(1),
     identity: z.string().nullable().optional(),
     notarize: z.boolean(),
+    signIgnore: z.array(z.string()).optional(),
     target: z.tuple([
       z
         .object({
@@ -66,7 +67,7 @@ const macConfigSchema = z
 const linuxConfigSchema = z
   .object({
     category: z.literal("Development"),
-    executableName: z.enum(["bb", "bb-nightly"]),
+    executableName: z.enum(["thinkdeepwide", "thinkdeepwide-nightly"]),
     icon: z.string().min(1),
     target: z.tuple([
       z
@@ -112,8 +113,11 @@ const electronBuilderConfigSchema = z
       z
         .object({
           channel: z.enum(["latest", "nightly"]),
-          provider: z.literal("generic"),
-          url: z.string().min(1),
+          provider: z.literal("github"),
+          owner: z.literal("RocStone"),
+          repo: z.literal("ThinkDeepWide"),
+          private: z.literal(false),
+          releaseType: z.enum(["release", "prerelease"]),
         })
         .passthrough(),
     ]),
@@ -169,6 +173,7 @@ type CreateScriptEnvironment = (
 ) => NodeJS.ProcessEnv;
 type RunConfigScript = (
   overrides: EnvironmentOverrides,
+  target?: "--mac" | "--win",
 ) => Promise<ScriptRunResult>;
 type ReadResolvedConfig = (
   overrides: EnvironmentOverrides,
@@ -176,7 +181,13 @@ type ReadResolvedConfig = (
 type RunNativePrepScript = (appOutDir: string) => Promise<ScriptRunResult>;
 
 const createScriptEnvironment: CreateScriptEnvironment = (overrides) => {
-  const env = { ...process.env };
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    ROC_MACOS_SIGNING_CONFIG: resolve(
+      desktopPackageRoot,
+      "test/fixtures/macos-signing.json",
+    ),
+  };
 
   for (const key of signingEnvironmentKeys) {
     delete env[key];
@@ -193,10 +204,13 @@ const createScriptEnvironment: CreateScriptEnvironment = (overrides) => {
   return env;
 };
 
-const runConfigScript: RunConfigScript = async (overrides) => {
+const runConfigScript: RunConfigScript = async (
+  overrides,
+  target = "--mac",
+) => {
   const child = spawn(
     process.execPath,
-    ["scripts/run-electron-builder.mjs", "--print-config"],
+    ["scripts/run-electron-builder.mjs", "--print-config", target],
     {
       cwd: desktopPackageRoot,
       env: createScriptEnvironment(overrides),
@@ -262,6 +276,121 @@ const readResolvedConfig: ReadResolvedConfig = async (overrides) => {
 };
 
 describe("electron-builder signing config", () => {
+  it("excludes private source maps after electron-builder normalizes file sets", async () => {
+    const builderRequire = createRequire(require.resolve("electron-builder"));
+    const libraryRequire = createRequire(
+      builderRequire.resolve("app-builder-lib"),
+    );
+    const { doMergeConfigs }: { doMergeConfigs(value: unknown[]): unknown } =
+      libraryRequire("./util/config/config.js");
+    const {
+      getFileMatchers,
+      getNodeModuleFileMatcher,
+    }: {
+      getFileMatchers(
+        config: unknown,
+        name: string,
+        destination: string,
+        options: object,
+      ): Array<{
+        createFilter(): (
+          path: string,
+          stat: { isDirectory(): boolean },
+        ) => boolean;
+      }>;
+      getNodeModuleFileMatcher(
+        from: string,
+        to: string,
+        expand: (value: string) => string,
+        options: object,
+        packager: object,
+      ): {
+        createFilter(): (
+          path: string,
+          stat: { isDirectory(): boolean },
+        ) => boolean;
+      };
+    } = libraryRequire("./fileMatcher.js");
+    const config = doMergeConfigs([
+      JSON.parse(
+        await readFile(
+          resolve(desktopPackageRoot, "electron-builder.config.json"),
+          "utf8",
+        ),
+      ),
+    ]);
+    const output = resolve(desktopPackageRoot, "release");
+    const expand = (value: string) => value;
+    const options = {
+      macroExpander: expand,
+      customBuildOptions: {},
+      globalOutDir: output,
+      defaultSrc: desktopPackageRoot,
+    };
+    const filter = getFileMatchers(
+      config,
+      "files",
+      output,
+      options,
+    )[0]!.createFilter();
+    const dependencyFilter = getNodeModuleFileMatcher(
+      desktopPackageRoot,
+      output,
+      expand,
+      {},
+      { config, debugLogger: { isEnabled: false } },
+    ).createFilter();
+    const file = { isDirectory: () => false };
+    for (const relative of [
+      "dist/main.js",
+      "node_modules/bb-app/server/dist/server.js",
+    ]) {
+      const path = resolve(desktopPackageRoot, relative);
+      expect(filter(path, file)).toBe(true);
+      expect(filter(path + ".map", file)).toBe(false);
+    }
+    const dependency = resolve(
+      desktopPackageRoot,
+      "node_modules/bb-app/server/dist/server.js",
+    );
+    expect(dependencyFilter(dependency, file)).toBe(true);
+    expect(dependencyFilter(dependency + ".map", file)).toBe(false);
+    for (const relative of [
+      "node_modules/@bb/connect-client/src/index.ts",
+      "node_modules/bb-app/src/launcher.ts",
+      "node_modules/bb-app/scripts/build.mjs",
+      "node_modules/bb-app/vitest.config.ts",
+      "node_modules/bb-app/.turbo/turbo-test.log",
+    ]) {
+      expect(filter(resolve(desktopPackageRoot, relative), file)).toBe(false);
+      expect(
+        dependencyFilter(resolve(desktopPackageRoot, relative), file),
+      ).toBe(false);
+    }
+  });
+  it("skips individual signatures only for compressed UI and Chromium data resources", async () => {
+    const { config } = await readResolvedConfig({});
+    const ignored = (path: string) =>
+      config.mac.signIgnore?.some((pattern) => new RegExp(pattern).test(path));
+    expect(
+      ignored(
+        "/app/Resources/app.asar.unpacked/node_modules/bb-app/app/dist/assets/main.js.br",
+      ),
+    ).toBe(true);
+    expect(
+      ignored(
+        "/app/Frameworks/Electron Framework.framework/Versions/A/Resources/en.lproj/locale.pak",
+      ),
+    ).toBe(true);
+    for (const path of [
+      "/app/Contents/MacOS/ThinkDeepWide",
+      "/app/Contents/Resources/engines/codex-app-server",
+      "/app/Contents/Resources/engines/grok",
+      "/app/Contents/Resources/node_modules/better-sqlite3/build/Release/better_sqlite3.node",
+      "/app/Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework",
+    ])
+      expect(ignored(path)).toBe(false);
+  });
   it("keeps package metadata compatible with electron universal's CJS entry asar", async () => {
     const packageJsonText = await readFile(
       resolve(desktopPackageRoot, "package.json"),
@@ -502,7 +631,7 @@ describe("electron-builder signing config", () => {
 
     expect(config.linux).toMatchObject({
       category: "Development",
-      executableName: "bb",
+      executableName: "thinkdeepwide",
       target: [{ arch: ["x64"], target: "AppImage" }],
     });
     expect(config.toolsets.appimage).toBe("1.0.3");
@@ -532,7 +661,7 @@ describe("electron-builder signing config", () => {
     }
   });
 
-  it("keeps the updater provider pointed at desktop-latest release assets", async () => {
+  it("keeps the build and runtime on the public product GitHub release source", async () => {
     const configText = await readFile(
       resolve(desktopPackageRoot, "electron-builder.config.json"),
       "utf8",
@@ -540,9 +669,21 @@ describe("electron-builder signing config", () => {
     const config = electronBuilderConfigSchema.parse(JSON.parse(configText));
 
     expect(config.publish[0]).toMatchObject(DESKTOP_AUTO_UPDATE_FEED_CONFIG);
-    expect(DESKTOP_AUTO_UPDATE_FEED_CONFIG.url).toBe(
-      "https://github.com/get-bb/bb/releases/download/desktop-latest/",
-    );
+    expect(DESKTOP_AUTO_UPDATE_FEED_CONFIG).toMatchObject({
+      provider: "github",
+      owner: "RocStone",
+      repo: "ThinkDeepWide",
+      private: false,
+    });
+  });
+
+  it("keeps the packaged application identity aligned with the runtime", async () => {
+    const { config } = await readResolvedConfig({});
+    const release = createDesktopReleaseInfo("latest");
+    expect(config.appId).toBe("com.thinkdeepwide.app");
+    expect(config.productName).toBe("ThinkDeepWide");
+    expect(config.productName).toBe(release.applicationName);
+    expect(config.linux.executableName).toBe("thinkdeepwide");
   });
 
   it("creates a separate nightly app identity and update feed", async () => {
@@ -551,22 +692,28 @@ describe("electron-builder signing config", () => {
     });
     const nightlyRelease = createDesktopReleaseInfo("nightly");
 
-    expect(config.appId).toBe("dev.bb.desktop.nightly");
-    expect(config.productName).toBe("bb Nightly");
-    expect(config.artifactName).toBe("bb-nightly-${version}-${arch}.${ext}");
-    expect(config.linux.icon).toBe("assets/icon-nightly.png");
-    expect(config.linux.executableName).toBe("bb-nightly");
-    expect(config.mac.icon).toBe("assets/icon-nightly.icns");
+    expect(config.appId).toBe("com.thinkdeepwide.app.nightly");
+    expect(config.productName).toBe("ThinkDeepWide Nightly");
+    expect(config.productName).toBe(nightlyRelease.applicationName);
+    expect(config.artifactName).toBe(
+      "thinkdeepwide-nightly-${version}-${arch}.${ext}",
+    );
+    expect(config.linux.icon).toBe("assets/thinkdeepwide/icon-1024.png");
+    expect(config.linux.executableName).toBe("thinkdeepwide-nightly");
+    expect(config.mac.icon).toBe("assets/thinkdeepwide/ThinkDeepWide.icns");
     await expect(
       access(resolve(desktopPackageRoot, config.mac.icon)),
     ).resolves.toBeUndefined();
     await expect(
-      access(resolve(desktopPackageRoot, "assets/icon-nightly.png")),
+      access(resolve(desktopPackageRoot, "assets/thinkdeepwide/icon-1024.png")),
     ).resolves.toBeUndefined();
     expect(config.publish[0]).toEqual({
       channel: "nightly",
-      provider: "generic",
-      url: nightlyRelease.updateReleaseBaseUrl,
+      provider: "github",
+      owner: "RocStone",
+      repo: "ThinkDeepWide",
+      private: false,
+      releaseType: "prerelease",
     });
   });
 
@@ -581,21 +728,29 @@ describe("electron-builder signing config", () => {
     );
   });
 
-  it("signs local builds via keychain auto-discovery when signing secrets are absent", async () => {
+  it("pins the local signing certificate and verifies the signed bundle", async () => {
     const { config } = await readResolvedConfig({});
 
-    expect(config.mac).not.toHaveProperty("identity");
+    expect(config.mac.identity).toBe(
+      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    );
+    expect(config.forceCodeSigning).toBe(true);
+    expect(config.afterSign).toBe("scripts/verify-macos-signing.cjs");
     expect(config.mac.notarize).toBe(false);
     expect(config.dmg.sign).toBe(false);
   });
 
-  it("keeps builds unsigned when keychain auto-discovery is explicitly disabled", async () => {
+  it("allows unsigned local macOS builds and rejects alternate pinned certificates", async () => {
     const { config } = await readResolvedConfig({
       CSC_IDENTITY_AUTO_DISCOVERY: "false",
     });
-
+    expect(config.forceCodeSigning).toBe(false);
     expect(config.mac.identity).toBeNull();
-    expect(config.mac.notarize).toBe(false);
+    expect(config.mac.hardenedRuntime).toBe(false);
+
+    const result = await runConfigScript({ CSC_NAME: "Another certificate" });
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toMatch(/identity is pinned/u);
   });
 
   it("rejects partial signing secret sets", async () => {
@@ -615,6 +770,20 @@ describe("electron-builder signing config", () => {
     expect(partialAppleCredentials.stderr).toContain(
       "Missing: APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID.",
     );
+  });
+
+  it("does not require Apple notarization credentials for a Windows target", async () => {
+    const result = await runConfigScript(
+      {
+        CSC_LINK: "windows-test-certificate",
+        CSC_KEY_PASSWORD: "test-password",
+      },
+      "--win",
+    );
+    expect(result.exitCode).toBe(0);
+    const config = JSON.parse(result.stdout);
+    expect(config.win.target).toEqual([{ target: "nsis", arch: ["x64"] }]);
+    expect(config.mac.notarize).toBe(false);
   });
 
   it("enables app signing and notarization when signing and Apple credentials are complete", async () => {

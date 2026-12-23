@@ -1,6 +1,7 @@
 import type {
   ExperimentalAiInferenceCompleteInput,
   ExperimentalAiInferenceCompleteOutput,
+  ExperimentalAiInferenceUsage,
   ExperimentalAiServiceErrorCode,
   ExperimentalAiVoiceTranscribeInput,
   ExperimentalAiVoiceTranscribeOutput,
@@ -59,6 +60,11 @@ interface ReadResponseTextFromSseArgs {
   maxEventChars: number;
 }
 
+interface CodexInferenceStreamResult {
+  text: string;
+  usage?: ExperimentalAiInferenceUsage;
+}
+
 interface ResponsesFetchArgs {
   auth: CodexAuthCredentials;
   command: InferenceCompleteCommand;
@@ -102,6 +108,7 @@ interface CodexHttpErrorArgs {
   deadline: CodexRequestDeadline;
   operation: CodexRequestOperation;
   response: Response;
+  rawErrorText?: string;
 }
 
 interface CodexResponseFormat {
@@ -115,7 +122,7 @@ interface CodexResponsesRequest {
   model: string;
   instructions: string;
   reasoning: {
-    effort: InferenceCompleteCommand["reasoningEffort"];
+    effort: "none" | "low";
   };
   store: boolean;
   stream: boolean;
@@ -156,8 +163,49 @@ function optionalString(value: JsonValue | undefined): string | null {
   return typeof value === "string" ? value : null;
 }
 
+function optionalNonNegativeInteger(
+  value: JsonValue | undefined,
+): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0
+    ? value
+    : null;
+}
+
 function optionalJsonArray(value: JsonValue | undefined): JsonValue[] | null {
   return Array.isArray(value) ? value : null;
+}
+
+function parseCodexUsage(
+  value: JsonValue | undefined,
+): ExperimentalAiInferenceUsage | undefined {
+  if (value === undefined) return undefined;
+  const object = jsonObject(value);
+  if (!object) return undefined;
+  const details = object.input_tokens_details
+    ? jsonObject(object.input_tokens_details)
+    : null;
+  return {
+    inputTokens: optionalNonNegativeInteger(object.input_tokens),
+    cachedInputTokens: optionalNonNegativeInteger(
+      details === null ? object.cached_tokens : details.cached_tokens,
+    ),
+    outputTokens: optionalNonNegativeInteger(object.output_tokens),
+    totalTokens: optionalNonNegativeInteger(object.total_tokens),
+  };
+}
+
+function extractUsageFromSseEvent(
+  event: JsonObject,
+): ExperimentalAiInferenceUsage | undefined {
+  const type = optionalString(event.type);
+  if (type !== "response.completed" && type !== "response.done") {
+    return undefined;
+  }
+  const response = event.response ? jsonObject(event.response) : null;
+  return (
+    parseCodexUsage(response === null ? undefined : response.usage) ??
+    parseCodexUsage(event.usage)
+  );
 }
 
 function createChatGptHeaders(auth: CodexChatGptAuthCredentials): Headers {
@@ -418,6 +466,39 @@ function extractProviderErrorMessage(rawText: string): string | null {
   }
 }
 
+const CODEX_REASONING_EFFORT_REJECTION_PATTERN =
+  /\b(?:unsupported|not\s+supported|does\s+not\s+support|doesn't\s+support|is\s+not\s+a\s+supported\s+value|isn't\s+supported|invalid|unrecognized|unknown|not\s+available|not\s+valid)\b/iu;
+const CODEX_REASONING_EFFORT_LOW_REJECTION_PATTERN =
+  /\blow\b[^.!?]{0,100}\b(?:unsupported|not\s+supported|does\s+not\s+support|doesn't\s+support|invalid|unrecognized|unknown|not\s+available|not\s+valid)\b|\b(?:unsupported|invalid|unrecognized|unknown)\b\s+(?:value|effort|level)?\s*["'`]?low\b/iu;
+
+function isNoneReasoningEffortFallbackError(
+  status: number,
+  rawErrorText: string,
+): boolean {
+  if (status !== 400 && status !== 422) {
+    return false;
+  }
+
+  const normalized = rawErrorText.replace(/\s+/g, " ").trim();
+  if (!normalized) {
+    return false;
+  }
+
+  const hasReasoningEffort =
+    /\breasoning(?:[._\s-]+effort)\b/iu.test(normalized) ||
+    (/\breasoning\b/iu.test(normalized) && /\beffort\b/iu.test(normalized));
+  if (!hasReasoningEffort || !/\bnone\b/iu.test(normalized)) {
+    return false;
+  }
+
+  const noneUnsupported =
+    CODEX_REASONING_EFFORT_REJECTION_PATTERN.test(normalized);
+  return (
+    noneUnsupported &&
+    !CODEX_REASONING_EFFORT_LOW_REJECTION_PATTERN.test(normalized)
+  );
+}
+
 function isHtmlResponse(response: Response): boolean {
   return (
     response.headers
@@ -435,6 +516,7 @@ const CODEX_API_KEY_ROUTE_HINT: Record<CodexRequestOperation, string> = {
 async function createCodexHttpError({
   deadline,
   operation,
+  rawErrorText,
   response,
 }: CodexHttpErrorArgs): Promise<AiServiceFailure> {
   const prefix = `Codex ${operation} request failed with HTTP ${response.status}`;
@@ -442,12 +524,16 @@ async function createCodexHttpError({
     return new AiServiceFailure(
       "service_unavailable",
       "codex_service_unavailable",
-      `${prefix}: chatgpt.com answered with a Cloudflare challenge that bb cannot solve. Retry, or set ${CODEX_API_KEY_ROUTE_HINT[operation]} to an openai/ model with OPENAI_API_KEY.`,
+      `${prefix}: chatgpt.com answered with a Cloudflare challenge that ThinkDeepWide cannot solve. Retry, or set ${CODEX_API_KEY_ROUTE_HINT[operation]} to an openai/ model with OPENAI_API_KEY.`,
     );
   }
   const providerMessage = isHtmlResponse(response)
     ? null
-    : extractProviderErrorMessage(await readErrorText(response, deadline));
+    : extractProviderErrorMessage(
+        rawErrorText === undefined
+          ? await readErrorText(response, deadline)
+          : rawErrorText,
+      );
   const details = providerMessage ? `: ${providerMessage}` : "";
   return new AiServiceFailure(
     ...codexRequestErrorCode(response.status),
@@ -560,7 +646,7 @@ function parseSseEventValue(eventData: string): JsonValue {
 async function readResponseTextFromSse(
   response: Response,
   args: ReadResponseTextFromSseArgs,
-): Promise<string> {
+): Promise<CodexInferenceStreamResult> {
   if (!response.body) {
     throw new AiServiceFailure(
       "invalid_response",
@@ -574,6 +660,7 @@ async function readResponseTextFromSse(
   let buffer = "";
   let deltaText = "";
   let finalText: string | null = null;
+  let usage: ExperimentalAiInferenceUsage | undefined;
   let totalBytes = 0;
 
   try {
@@ -630,6 +717,10 @@ async function readResponseTextFromSse(
                 deltaText += result.text;
               }
             }
+            const eventUsage = extractUsageFromSseEvent(event);
+            if (eventUsage !== undefined) {
+              usage = eventUsage;
+            }
           }
         }
         index = buffer.indexOf("\n\n");
@@ -649,7 +740,7 @@ async function readResponseTextFromSse(
       "Codex response did not include structured output text.",
     );
   }
-  return text;
+  return usage === undefined ? { text } : { text, usage };
 }
 
 function parseStructuredResult(rawText: string): JsonObject {
@@ -702,12 +793,13 @@ function withStrictObjectSchemas(value: JsonValue): JsonValue {
 
 function buildCodexResponsesRequest(
   command: InferenceCompleteCommand,
+  effort: "none" | "low" = command.reasoningEffort,
 ): CodexResponsesRequest {
   return {
     model: command.model,
     instructions:
       "Follow the user prompt and respond with structured JSON that matches the requested schema.",
-    reasoning: { effort: command.reasoningEffort },
+    reasoning: { effort },
     store: false,
     stream: true,
     input: [
@@ -812,17 +904,37 @@ export async function completeCodexInference(
   const deadline = createCodexRequestDeadline(command.timeoutMs);
   const auth = await readCodexAuthCredentials();
   const request = buildCodexResponsesRequest(command);
-  const response = await fetchResponses({ auth, command, deadline, request });
+  let response = await fetchResponses({ auth, command, deadline, request });
+  let rawErrorText: string | undefined;
+
+  if (!response.ok) {
+    if (
+      command.reasoningEffort === "none" &&
+      (response.status === 400 || response.status === 422)
+    ) {
+      rawErrorText = await readErrorText(response, deadline);
+      if (isNoneReasoningEffortFallbackError(response.status, rawErrorText)) {
+        response = await fetchResponses({
+          auth,
+          command,
+          deadline,
+          request: buildCodexResponsesRequest(command, "low"),
+        });
+        rawErrorText = undefined;
+      }
+    }
+  }
 
   if (!response.ok) {
     throw await createCodexHttpError({
       deadline,
       operation: "inference",
+      rawErrorText,
       response,
     });
   }
 
-  const rawText = await readResponseTextFromSse(response, {
+  const stream = await readResponseTextFromSse(response, {
     deadline,
     maxBytes: CODEX_SSE_RESPONSE_MAX_BYTES,
     maxEventChars: CODEX_SSE_EVENT_MAX_CHARS,
@@ -830,7 +942,8 @@ export async function completeCodexInference(
   return {
     ok: true,
     model: command.model,
-    value: parseStructuredResult(rawText),
+    value: parseStructuredResult(stream.text),
+    ...(stream.usage === undefined ? {} : { usage: stream.usage }),
   };
 }
 

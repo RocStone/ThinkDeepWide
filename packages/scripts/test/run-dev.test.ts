@@ -13,7 +13,10 @@ import {
   resolveDevLaunchMode,
   toDevLaunchProcessEnv,
 } from "../src/commands/run-dev.js";
-import { migrateLegacyDevData } from "../src/lib/legacy-dev-data-migration.js";
+import {
+  migrateDevDataRoot,
+  migrateLegacyDevData,
+} from "../src/lib/legacy-dev-data-migration.js";
 import {
   expectedDevDataDir,
   expectedDevInstanceId,
@@ -51,6 +54,13 @@ afterEach(async () => {
 });
 
 describe("run-dev", () => {
+  it("starts only Vite when another entrypoint owns the shared backend", () => {
+    const command = createDevTurboCommand(true);
+    expect(command.args).toContain("--filter=@bb/app");
+    expect(command.args).not.toContain("--filter=@bb/server");
+    expect(command.args).not.toContain("--filter=@bb/host-daemon");
+    expect(createDevTurboCommand().args).toContain("--filter=@bb/server");
+  });
   it("derives stable data and ports from a managed checkout", () => {
     const homeDir = "/Users/tester";
     const repoRoot = "/Users/tester/.bb-dev/projects/env_q7e5i54kxt/bb";
@@ -59,7 +69,8 @@ describe("run-dev", () => {
     expect(config.instanceId).toBe(
       expectedDevInstanceId({ homeDir, repoRoot }),
     );
-    expect(config.dataDir).toBe(expectedDevDataDir({ homeDir, repoRoot }));
+    expect(config.dataDir).toBe(`${homeDir}/.thinkdeepwide`);
+    expect(config.instanceRoot).toBe(expectedDevDataDir({ homeDir, repoRoot }));
     expect(config.ports).toEqual(expectedDevPorts(repoRoot));
     expect(config.serverUrl).toBe(expectedDevServerUrl(repoRoot));
     expect(new Set(Object.values(config.ports))).toHaveLength(5);
@@ -112,6 +123,54 @@ describe("run-dev", () => {
     );
   });
 
+  it("uses the official data dir for source sessions by default", () => {
+    const homeDir = "/Users/tester";
+    const repoRoot = "/Users/tester/src/bb";
+    const config = resolveDevInstanceConfig({ homeDir, repoRoot });
+    const instanceRoot = expectedDevDataDir({ homeDir, repoRoot });
+
+    expect(config.dataDir).toBe("/Users/tester/.thinkdeepwide");
+    expect(config.instanceRoot).toBe(instanceRoot);
+    expect(config.desktopUserDataDir).toBe(`${instanceRoot}/desktop`);
+    expect(toDevProcessEnv({ baseEnv: {}, config }).BB_DATA_DIR).toBe(
+      "/Users/tester/.thinkdeepwide",
+    );
+  });
+
+  it("keeps Electron chrome on the checkout instance when sharing official data", () => {
+    const homeDir = "/Users/tester";
+    const repoRoot = "/Users/tester/src/bb";
+    const instanceRoot = expectedDevDataDir({ homeDir, repoRoot });
+    const config = resolveDevInstanceConfig({
+      env: { BB_DEV_USE_ISOLATED_DATA: "1" },
+      homeDir,
+      repoRoot,
+    });
+
+    expect(config.dataDir).toBe(instanceRoot);
+    expect(config.desktopUserDataDir).toBe(`${instanceRoot}/desktop`);
+  });
+
+  it("lets BB_DEV_DATA_DIR replace the shared official data dir", () => {
+    const config = resolveDevInstanceConfig({
+      env: { BB_DEV_DATA_DIR: "/tmp/other-bb-data" },
+      homeDir: "/Users/tester",
+      repoRoot: "/Users/tester/src/bb",
+    });
+
+    expect(config.dataDir).toBe("/tmp/other-bb-data");
+  });
+
+  it("expands a home-relative BB_DEV_DATA_DIR override", () => {
+    const config = resolveDevInstanceConfig({
+      env: { BB_DEV_DATA_DIR: "~/.thinkdeepwide-alt" },
+      homeDir: "/Users/tester",
+      repoRoot: "/Users/tester/src/bb",
+    });
+
+    expect(config.dataDir).toBe("/Users/tester/.thinkdeepwide-alt");
+  });
+
   it("overrides instance selectors while preserving unrelated environment", () => {
     const config = resolveDevInstanceConfig({
       homeDir: "/Users/tester",
@@ -149,7 +208,7 @@ describe("run-dev", () => {
 
     const inheritedSkillsRootPaths = [
       "/Users/tester/.bb-dev/code-bb-abc123/skills",
-      "/Users/tester/.bb/skills",
+      "/Users/tester/.thinkdeepwide/skills",
     ];
     expect(resolveInheritedDevSkillsRootPaths({ homeDir, repoRoot })).toEqual(
       inheritedSkillsRootPaths,
@@ -161,17 +220,17 @@ describe("run-dev", () => {
 
   it("dedupes inherited bb skills for prod-managed worktree dev apps", () => {
     const homeDir = "/Users/tester";
-    const repoRoot = "/Users/tester/.bb/worktrees/env_feature/bb";
+    const repoRoot = "/Users/tester/.thinkdeepwide/worktrees/env_feature/bb";
     const config = resolveDevInstanceConfig({
       homeDir,
       repoRoot,
     });
 
     expect(resolveInheritedDevSkillsRootPaths({ homeDir, repoRoot })).toEqual([
-      "/Users/tester/.bb/skills",
+      "/Users/tester/.thinkdeepwide/skills",
     ]);
     expect(toDevProcessEnv({ baseEnv: {}, config })).toMatchObject({
-      BB_INHERITED_SKILLS_ROOTS: "/Users/tester/.bb/skills",
+      BB_INHERITED_SKILLS_ROOTS: "/Users/tester/.thinkdeepwide/skills",
     });
   });
 
@@ -184,10 +243,10 @@ describe("run-dev", () => {
     });
 
     expect(resolveInheritedDevSkillsRootPaths({ homeDir, repoRoot })).toEqual([
-      "/Users/tester/.bb/skills",
+      "/Users/tester/.thinkdeepwide/skills",
     ]);
     expect(toDevProcessEnv({ baseEnv: {}, config })).toMatchObject({
-      BB_INHERITED_SKILLS_ROOTS: "/Users/tester/.bb/skills",
+      BB_INHERITED_SKILLS_ROOTS: "/Users/tester/.thinkdeepwide/skills",
     });
   });
 
@@ -200,7 +259,8 @@ describe("run-dev", () => {
       BB_ENVIRONMENT_ID: "env_parent",
       BB_PROJECT_ID: "proj_parent",
       BB_THREAD_ID: "thr_parent",
-      BB_THREAD_STORAGE: "/Users/tester/.bb/thread-storage/thr_parent",
+      BB_THREAD_STORAGE:
+        "/Users/tester/.thinkdeepwide/thread-storage/thr_parent",
     };
 
     const env = toDevProcessEnv({ baseEnv, config });
@@ -284,11 +344,11 @@ describe("run-dev", () => {
 
   it("migrates legacy flat dev data into the checkout instance", async () => {
     const homeDir = await makeTempDir("bb-dev-home-");
-    const legacyDataDir = path.join(homeDir, ".bb-dev");
     const config = resolveDevInstanceConfig({
       homeDir,
       repoRoot: path.join(homeDir, "src", "bb"),
     });
+    const legacyDataDir = path.dirname(config.instanceRoot);
     await fs.mkdir(path.join(legacyDataDir, "logs"), { recursive: true });
     await fs.mkdir(path.join(legacyDataDir, "attachments", "proj_test"), {
       recursive: true,
@@ -335,14 +395,19 @@ describe("run-dev", () => {
       ],
     });
     await expect(
-      fs.readFile(path.join(config.dataDir, "bb.db"), "utf8"),
+      fs.readFile(path.join(config.instanceRoot, "bb.db"), "utf8"),
     ).resolves.toBe("db");
     await expect(
-      fs.readFile(path.join(config.dataDir, "auth-secret"), "utf8"),
+      fs.readFile(path.join(config.instanceRoot, "auth-secret"), "utf8"),
     ).resolves.toBe("secret");
     await expect(
       fs.readFile(
-        path.join(config.dataDir, "attachments", "proj_test", "screenshot.png"),
+        path.join(
+          config.instanceRoot,
+          "attachments",
+          "proj_test",
+          "screenshot.png",
+        ),
         "utf8",
       ),
     ).resolves.toBe("image");
@@ -357,22 +422,26 @@ describe("run-dev", () => {
     ).resolves.toBeUndefined();
     expect(output.write).toHaveBeenCalledWith(
       expect.stringContaining(
-        `Migrated legacy dev data into ${config.dataDir}`,
+        `Migrated legacy dev data into ${config.instanceRoot}`,
       ),
     );
   });
 
   it("skips migration when the target instance already has data", async () => {
     const homeDir = await makeTempDir("bb-dev-home-");
-    const legacyDataDir = path.join(homeDir, ".bb-dev");
     const config = resolveDevInstanceConfig({
       homeDir,
       repoRoot: path.join(homeDir, "src", "bb"),
     });
+    const legacyDataDir = path.dirname(config.instanceRoot);
     await fs.mkdir(legacyDataDir, { recursive: true });
-    await fs.mkdir(config.dataDir, { recursive: true });
+    await fs.mkdir(config.instanceRoot, { recursive: true });
     await fs.writeFile(path.join(legacyDataDir, "bb.db"), "legacy", "utf8");
-    await fs.writeFile(path.join(config.dataDir, "bb.db"), "target", "utf8");
+    await fs.writeFile(
+      path.join(config.instanceRoot, "bb.db"),
+      "target",
+      "utf8",
+    );
 
     await expect(migrateLegacyDevData({ config })).resolves.toEqual({
       migratedEntries: [],
@@ -382,7 +451,7 @@ describe("run-dev", () => {
       fs.readFile(path.join(legacyDataDir, "bb.db"), "utf8"),
     ).resolves.toBe("legacy");
     await expect(
-      fs.readFile(path.join(config.dataDir, "bb.db"), "utf8"),
+      fs.readFile(path.join(config.instanceRoot, "bb.db"), "utf8"),
     ).resolves.toBe("target");
   });
 
@@ -397,16 +466,16 @@ describe("run-dev", () => {
       migratedEntries: [],
       skippedReason: "legacy-data-not-found",
     });
-    expect(await pathExists(config.dataDir)).toBe(false);
+    expect(await pathExists(config.instanceRoot)).toBe(false);
   });
 
   it("skips migration when legacy dev data has no migratable entries", async () => {
     const homeDir = await makeTempDir("bb-dev-home-");
-    const legacyDataDir = path.join(homeDir, ".bb-dev");
     const config = resolveDevInstanceConfig({
       homeDir,
       repoRoot: path.join(homeDir, "src", "bb"),
     });
+    const legacyDataDir = path.dirname(config.instanceRoot);
     await fs.mkdir(legacyDataDir, { recursive: true });
     await fs.writeFile(path.join(legacyDataDir, "daemon.lock"), "lock", "utf8");
 
@@ -414,16 +483,16 @@ describe("run-dev", () => {
       migratedEntries: [],
       skippedReason: "legacy-data-empty",
     });
-    expect(await pathExists(config.dataDir)).toBe(false);
+    expect(await pathExists(config.instanceRoot)).toBe(false);
   });
 
   it("rolls back already moved entries when migration rename fails", async () => {
     const homeDir = await makeTempDir("bb-dev-home-");
-    const legacyDataDir = path.join(homeDir, ".bb-dev");
     const config = resolveDevInstanceConfig({
       homeDir,
       repoRoot: path.join(homeDir, "src", "bb"),
     });
+    const legacyDataDir = path.dirname(config.instanceRoot);
     await fs.mkdir(legacyDataDir, { recursive: true });
     await fs.writeFile(
       path.join(legacyDataDir, "auth-secret"),
@@ -460,16 +529,16 @@ describe("run-dev", () => {
     await expect(
       fs.readFile(path.join(legacyDataDir, "bb.db"), "utf8"),
     ).resolves.toBe("db");
-    expect(await pathExists(config.dataDir)).toBe(false);
+    expect(await pathExists(config.instanceRoot)).toBe(false);
   });
 
   it("does not migrate legacy data while a legacy dev supervisor is running", async () => {
     const homeDir = await makeTempDir("bb-dev-home-");
-    const legacyDataDir = path.join(homeDir, ".bb-dev");
     const config = resolveDevInstanceConfig({
       homeDir,
       repoRoot: path.join(homeDir, "src", "bb"),
     });
+    const legacyDataDir = path.dirname(config.instanceRoot);
     await fs.mkdir(path.join(legacyDataDir, "dev-supervisors"), {
       recursive: true,
     });
@@ -487,6 +556,256 @@ describe("run-dev", () => {
     await expect(
       fs.readFile(path.join(legacyDataDir, "bb.db"), "utf8"),
     ).resolves.toBe("db");
-    expect(await pathExists(config.dataDir)).toBe(false);
+    expect(await pathExists(config.instanceRoot)).toBe(false);
+  });
+
+  it("renames ~/.bb-dev to ~/.thinkdeepwide-dev when the new root is absent", async () => {
+    const homeDir = await makeTempDir("bb-dev-root-");
+    const config = resolveDevInstanceConfig({
+      homeDir,
+      repoRoot: path.join(homeDir, "src", "bb"),
+    });
+    const legacyRoot = path.join(homeDir, ".bb-dev");
+    await fs.mkdir(path.join(legacyRoot, config.instanceId), {
+      recursive: true,
+    });
+    await fs.writeFile(
+      path.join(legacyRoot, config.instanceId, "bb.db"),
+      "db",
+      "utf8",
+    );
+    await fs.mkdir(path.join(legacyRoot, "launchers"), { recursive: true });
+    const output = { write: vi.fn() };
+
+    await expect(
+      migrateDevDataRoot({
+        homeDir,
+        instanceId: config.instanceId,
+        output,
+      }),
+    ).resolves.toEqual({
+      renamedRoot: true,
+      movedInstance: false,
+    });
+
+    expect(await pathExists(legacyRoot)).toBe(false);
+    await expect(
+      fs.readFile(path.join(config.instanceRoot, "bb.db"), "utf8"),
+    ).resolves.toBe("db");
+    expect(
+      await pathExists(path.join(homeDir, ".thinkdeepwide-dev", "launchers")),
+    ).toBe(true);
+    expect(output.write).toHaveBeenCalledWith(
+      expect.stringContaining("Moved .bb-dev to .thinkdeepwide-dev"),
+    );
+  });
+
+  it("preserves another running checkout when the new root is absent", async () => {
+    const homeDir = await makeTempDir("tdw-dev-other-running-");
+    const config = resolveDevInstanceConfig({
+      homeDir,
+      repoRoot: path.join(homeDir, "src", "bb"),
+    });
+    const legacyRoot = path.join(homeDir, ".chattree-dev");
+    const otherInstance = path.join(legacyRoot, "other-checkout");
+    await fs.mkdir(path.join(legacyRoot, config.instanceId), {
+      recursive: true,
+    });
+    await fs.writeFile(
+      path.join(legacyRoot, config.instanceId, "bb.db"),
+      "current",
+    );
+    await fs.mkdir(path.join(otherInstance, "dev-supervisors"), {
+      recursive: true,
+    });
+    await fs.writeFile(
+      path.join(otherInstance, "dev-supervisors", "server.pid"),
+      `${process.pid}\n`,
+    );
+    await fs.writeFile(path.join(otherInstance, "bb.db"), "other");
+
+    await expect(
+      migrateDevDataRoot({ homeDir, instanceId: config.instanceId }),
+    ).resolves.toEqual({ renamedRoot: false, movedInstance: true });
+    await expect(
+      fs.readFile(path.join(config.instanceRoot, "bb.db"), "utf8"),
+    ).resolves.toBe("current");
+    await expect(
+      fs.readFile(path.join(otherInstance, "bb.db"), "utf8"),
+    ).resolves.toBe("other");
+    expect(
+      await pathExists(
+        path.join(homeDir, ".thinkdeepwide-dev", "other-checkout"),
+      ),
+    ).toBe(false);
+  });
+
+  it("finds the existing checkout behind a newer legacy root containing only launchers", async () => {
+    const homeDir = await makeTempDir("tdw-dev-multiple-legacy-");
+    const config = resolveDevInstanceConfig({
+      homeDir,
+      repoRoot: path.join(homeDir, "src", "bb"),
+    });
+    await fs.mkdir(path.join(homeDir, ".chattree-dev", "launchers"), {
+      recursive: true,
+    });
+    await fs.mkdir(path.join(homeDir, ".bb-dev", config.instanceId), {
+      recursive: true,
+    });
+    await fs.writeFile(
+      path.join(homeDir, ".bb-dev", config.instanceId, "bb.db"),
+      "current",
+    );
+
+    await migrateDevDataRoot({ homeDir, instanceId: config.instanceId });
+    await expect(
+      fs.readFile(path.join(config.instanceRoot, "bb.db"), "utf8"),
+    ).resolves.toBe("current");
+    expect(
+      await pathExists(path.join(homeDir, ".chattree-dev", "launchers")),
+    ).toBe(true);
+  });
+
+  it("moves only the checkout instance when ~/.thinkdeepwide-dev already exists", async () => {
+    const homeDir = await makeTempDir("bb-dev-instance-");
+    const config = resolveDevInstanceConfig({
+      homeDir,
+      repoRoot: path.join(homeDir, "src", "bb"),
+    });
+    const legacyRoot = path.join(homeDir, ".bb-dev");
+    await fs.mkdir(path.join(legacyRoot, config.instanceId), {
+      recursive: true,
+    });
+    await fs.writeFile(
+      path.join(legacyRoot, config.instanceId, "bb.db"),
+      "db",
+      "utf8",
+    );
+    await fs.mkdir(path.join(homeDir, ".thinkdeepwide-dev", "launchers"), {
+      recursive: true,
+    });
+    const output = { write: vi.fn() };
+
+    await expect(
+      migrateDevDataRoot({
+        homeDir,
+        instanceId: config.instanceId,
+        output,
+      }),
+    ).resolves.toEqual({
+      renamedRoot: false,
+      movedInstance: true,
+    });
+
+    await expect(
+      fs.readFile(path.join(config.instanceRoot, "bb.db"), "utf8"),
+    ).resolves.toBe("db");
+    expect(await pathExists(path.join(legacyRoot, config.instanceId))).toBe(
+      false,
+    );
+    expect(
+      await pathExists(path.join(homeDir, ".thinkdeepwide-dev", "launchers")),
+    ).toBe(true);
+  });
+
+  it("does not rename ~/.bb-dev while a legacy supervisor is running", async () => {
+    const homeDir = await makeTempDir("bb-dev-running-");
+    const config = resolveDevInstanceConfig({
+      homeDir,
+      repoRoot: path.join(homeDir, "src", "bb"),
+    });
+    const legacyRoot = path.join(homeDir, ".bb-dev");
+    await fs.mkdir(path.join(legacyRoot, "dev-supervisors"), {
+      recursive: true,
+    });
+    await fs.mkdir(path.join(legacyRoot, config.instanceId), {
+      recursive: true,
+    });
+    await fs.writeFile(
+      path.join(legacyRoot, config.instanceId, "bb.db"),
+      "db",
+      "utf8",
+    );
+    await fs.writeFile(
+      path.join(legacyRoot, "dev-supervisors", "server.pid"),
+      `${process.pid}\n`,
+      "utf8",
+    );
+
+    await expect(
+      migrateDevDataRoot({
+        homeDir,
+        instanceId: config.instanceId,
+      }),
+    ).resolves.toEqual({
+      renamedRoot: false,
+      movedInstance: false,
+      skippedReason: "legacy-dev-process-running",
+    });
+    expect(await pathExists(path.join(homeDir, ".thinkdeepwide-dev"))).toBe(
+      false,
+    );
+    await expect(
+      fs.readFile(path.join(legacyRoot, config.instanceId, "bb.db"), "utf8"),
+    ).resolves.toBe("db");
+  });
+
+  it("skips root migration when ~/.bb-dev is absent", async () => {
+    const homeDir = await makeTempDir("bb-dev-absent-");
+    const config = resolveDevInstanceConfig({
+      homeDir,
+      repoRoot: path.join(homeDir, "src", "bb"),
+    });
+
+    await expect(
+      migrateDevDataRoot({
+        homeDir,
+        instanceId: config.instanceId,
+      }),
+    ).resolves.toEqual({
+      renamedRoot: false,
+      movedInstance: false,
+      skippedReason: "legacy-root-not-found",
+    });
+  });
+
+  it("does not overwrite an existing checkout instance under ~/.thinkdeepwide-dev", async () => {
+    const homeDir = await makeTempDir("bb-dev-exists-");
+    const config = resolveDevInstanceConfig({
+      homeDir,
+      repoRoot: path.join(homeDir, "src", "bb"),
+    });
+    const legacyRoot = path.join(homeDir, ".bb-dev");
+    await fs.mkdir(path.join(legacyRoot, config.instanceId), {
+      recursive: true,
+    });
+    await fs.writeFile(
+      path.join(legacyRoot, config.instanceId, "bb.db"),
+      "legacy",
+      "utf8",
+    );
+    await fs.mkdir(config.instanceRoot, { recursive: true });
+    await fs.writeFile(
+      path.join(config.instanceRoot, "bb.db"),
+      "target",
+      "utf8",
+    );
+
+    await expect(
+      migrateDevDataRoot({
+        homeDir,
+        instanceId: config.instanceId,
+      }),
+    ).resolves.toEqual({
+      renamedRoot: false,
+      movedInstance: false,
+      skippedReason: "target-root-exists",
+    });
+    await expect(
+      fs.readFile(path.join(legacyRoot, config.instanceId, "bb.db"), "utf8"),
+    ).resolves.toBe("legacy");
+    await expect(
+      fs.readFile(path.join(config.instanceRoot, "bb.db"), "utf8"),
+    ).resolves.toBe("target");
   });
 });

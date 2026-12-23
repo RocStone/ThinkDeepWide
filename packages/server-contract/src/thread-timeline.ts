@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   backgroundTaskStatusSchema,
   backgroundTaskUsageSchema,
+  computerUseActionStatusSchema,
+  computerUseTimelineMetadataSchema,
   extensionKindSchema,
   jsonValueSchema,
   pendingInteractionUserAnswerSchema,
@@ -145,6 +147,7 @@ export const timelineSystemOperationKindValues = [
   "compaction",
   "context-clear",
   "parent-change",
+  "computer-use",
   "thread-provisioning",
   "thread-interrupted",
   "provider-unhandled",
@@ -201,6 +204,24 @@ export type TimelineNonOperationSystemRow = z.infer<
   typeof timelineNonOperationSystemRowSchema
 >;
 
+export const timelineGitHubActionsAttentionSystemRowSchema =
+  timelineSystemRowBaseSchema.extend({
+    systemKind: z.literal("github-actions-attention"),
+    status: z.literal("error"),
+    title: z.null(),
+    detail: z.null(),
+    repository: z.string().regex(/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/u),
+    branch: z.string().min(1),
+    commitSha: z.string().regex(/^[a-f0-9]{40}$/u),
+    runId: z.string().regex(/^[1-9][0-9]*$/u),
+    attempt: z.number().int().positive(),
+    conclusion: z.literal("failure"),
+    runUrl: z.url(),
+  });
+export type TimelineGitHubActionsAttentionSystemRow = z.infer<
+  typeof timelineGitHubActionsAttentionSystemRowSchema
+>;
+
 export const timelineGenericOperationSystemRowSchema =
   timelineSystemRowBaseSchema.extend({
     systemKind: z.literal("operation"),
@@ -220,16 +241,31 @@ export type TimelineParentChangeSystemRow = z.infer<
   typeof timelineParentChangeSystemRowSchema
 >;
 
+export const timelineComputerUseSystemRowSchema =
+  timelineSystemRowBaseSchema.extend({
+    systemKind: z.literal("operation"),
+    operationKind: z.literal("computer-use"),
+    status: timelineRowStatusSchema,
+    completedAt: z.number().nullable(),
+    actionStatus: computerUseActionStatusSchema,
+    computerUse: computerUseTimelineMetadataSchema,
+  });
+export type TimelineComputerUseSystemRow = z.infer<
+  typeof timelineComputerUseSystemRowSchema
+>;
+
 export const timelineOperationSystemRowSchema = z.discriminatedUnion(
   "operationKind",
   [
     timelineGenericOperationSystemRowSchema,
     timelineParentChangeSystemRowSchema,
+    timelineComputerUseSystemRowSchema,
   ],
 );
 
 export const timelineSystemRowSchema = z.union([
   timelineNonOperationSystemRowSchema,
+  timelineGitHubActionsAttentionSystemRowSchema,
   timelineOperationSystemRowSchema,
 ]);
 export type TimelineSystemRow = z.infer<typeof timelineSystemRowSchema>;

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { PendingInteraction, PendingInteractionPayload } from "@bb/domain";
+import type {
+  ComputerUsePendingInteraction,
+  PendingInteraction,
+  PendingInteractionPayload,
+} from "@bb/domain";
 import { formatPendingInteractionSummary } from "../src/pending-interaction-presentation.js";
 
 function createInteraction(
@@ -26,6 +30,43 @@ function createInteraction(
     default:
       return { ...base, payload };
   }
+}
+
+function createComputerUseInteraction(): ComputerUsePendingInteraction {
+  const actionId = "cua_123";
+  const runId = "cur_123";
+  return {
+    id: "pint_computer_use",
+    threadId: "thr_123",
+    turnId: "turn_123",
+    origin: { kind: "computer_use", actionId, runId },
+    status: "pending",
+    payload: {
+      kind: "approval",
+      subject: {
+        kind: "computer_use",
+        actionId,
+        runId,
+        proposal: {
+          kind: "scroll",
+          target: {
+            appId: "com.apple.Safari",
+            appDisplayName: "Safari",
+          },
+          elementIndex: "7",
+          expectedElementText: "Research results",
+          direction: "down",
+          pages: 0.25,
+        },
+      },
+      reason: null,
+      availableDecisions: ["allow_once", "deny"],
+    },
+    resolution: null,
+    statusReason: null,
+    createdAt: 1,
+    resolvedAt: null,
+  };
 }
 
 describe("pending interaction presentation", () => {
@@ -89,5 +130,16 @@ describe("pending interaction presentation", () => {
         surface: "cli",
       }),
     ).toBe("WebFetch");
+  });
+
+  it("summarizes the exact Computer Use application and direction", () => {
+    const interaction = createComputerUseInteraction();
+
+    expect(
+      formatPendingInteractionSummary({ interaction, surface: "app" }),
+    ).toBe("Scroll Safari down");
+    expect(
+      formatPendingInteractionSummary({ interaction, surface: "cli" }),
+    ).toBe("Scroll Safari down");
   });
 });

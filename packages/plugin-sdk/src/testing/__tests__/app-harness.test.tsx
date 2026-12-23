@@ -439,7 +439,22 @@ const app = await loadPluginApp(
     builder.slots.messageAction({
       id: "summarize",
       title: "Summarize",
+      experimental_titleByLocale: {
+        en: "Summarize",
+        "zh-Hans": "总结",
+      },
       icon: "Zap",
+      experimental_surfaces: ["message"],
+      experimental_replacesNativeFork: true,
+      experimental_availability: {
+        method: "canSummarize",
+        input: ({ message }) => ({ messageId: message.id }),
+        unavailableLabel: "This message cannot be summarized.",
+        experimental_unavailableLabelByLocale: {
+          en: "This message cannot be summarized.",
+          "zh-Hans": "无法总结此消息。",
+        },
+      },
       run(context) {
         messageActionRuns.push(context);
       },
@@ -1201,7 +1216,22 @@ describe("loadPluginApp", () => {
     expect(app.messageActions[0]).toMatchObject({
       id: "summarize",
       title: "Summarize",
+      experimental_titleByLocale: {
+        en: "Summarize",
+        "zh-Hans": "总结",
+      },
       icon: "Zap",
+      experimental_surfaces: ["message"],
+      experimental_replacesNativeFork: true,
+      experimental_availability: {
+        method: "canSummarize",
+        input: expect.any(Function),
+        unavailableLabel: "This message cannot be summarized.",
+        experimental_unavailableLabelByLocale: {
+          en: "This message cannot be summarized.",
+          "zh-Hans": "无法总结此消息。",
+        },
+      },
     });
     await expect(
       loadPluginApp(
@@ -1231,6 +1261,51 @@ describe("loadPluginApp", () => {
         }),
       ),
     ).rejects.toThrow('slots.messageAction: duplicate id "dup"');
+    await expect(
+      loadPluginApp(
+        definePluginApp((builder) => {
+          builder.slots.messageAction({
+            id: "bad-replacement",
+            title: "Bad replacement",
+            experimental_replacesNativeFork: false as never,
+            run: () => {},
+          });
+        }),
+      ),
+    ).rejects.toThrow("experimental_replacesNativeFork");
+    await expect(
+      loadPluginApp(
+        definePluginApp((builder) => {
+          builder.slots.messageAction({
+            id: "bad-surface",
+            title: "Bad surface",
+            experimental_surfaces: ["popover" as never],
+            run: () => {},
+          });
+        }),
+      ),
+    ).rejects.toThrow("experimental_surfaces");
+    await expect(
+      loadPluginApp(
+        definePluginApp((builder) => {
+          builder.slots.messageAction({
+            id: "bad-availability-locales",
+            title: "Bad availability locales",
+            experimental_availability: {
+              method: "canSummarize",
+              input: () => ({}),
+              unavailableLabel: "Unavailable.",
+              experimental_unavailableLabelByLocale: {
+                "zh-Hans": "",
+              },
+            },
+            run: () => {},
+          });
+        }),
+      ),
+    ).rejects.toThrow(
+      "experimental_availability.experimental_unavailableLabelByLocale.zh-Hans",
+    );
   });
 
   it("validates experimental_providerIcon registrations like the host", async () => {
@@ -1277,11 +1352,13 @@ describe("loadPluginApp", () => {
       options.actionId === "panel";
     app.messageActions[0]!.run({
       threadId: "thr_main",
+      experimental_rootThreadId: "thr_main",
       message: {
         id: "msg_1",
         threadId: "thr_main",
         role: "assistant",
         text: "An answer.",
+        turnId: "turn_1",
         sourceSeqEnd: 12,
       },
       selectedText: "answer",
@@ -1323,6 +1400,7 @@ describe("loadPluginApp", () => {
         threadId: "thr_42",
         role: "assistant",
         text: "test message text",
+        turnId: null,
         sourceSeqEnd: 1,
       },
     ]);

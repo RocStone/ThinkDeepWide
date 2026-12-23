@@ -1225,6 +1225,12 @@ export function PromptBoxInternal({
   const [expandedImageIndex, setExpandedImageIndex] = useState<number | null>(
     null,
   );
+  const [frozenHeight, setFrozenHeight] = useState<number | null>(null);
+  const composerResizeDragRef = useRef<{
+    pointerId: number;
+    startY: number;
+    startHeight: number;
+  } | null>(null);
   const [activeHistoryIndex, setActiveHistoryIndex] = useState<number | null>(
     null,
   );
@@ -1371,6 +1377,8 @@ export function PromptBoxInternal({
       kind: "new-thread",
       projectId: null,
     },
+    experimentalSelectedConversationNodeId:
+      pluginComposerHost?.experimentalSelectedConversationNodeId,
     layout: composerLayout,
     text: value,
     attachmentCount: attachments.length,
@@ -2587,12 +2595,62 @@ export function PromptBoxInternal({
     const shouldBlurAfterSubmit = blurAfterPointerSubmitRef.current;
     blurAfterPointerSubmitRef.current = false;
     if (!canSubmit) return;
+    setFrozenHeight(null);
     onSubmit();
     if (shouldBlurAfterSubmit) {
       blurPromptEditor(editorRef.current);
     }
   }, [canSubmit, onSubmit]);
 
+  const clampComposerHeight = useCallback(
+    (height: number): number => {
+      const viewportCap =
+        (typeof window === "undefined" ? 800 : window.innerHeight) *
+          (editorLayout === "root-compose" ? 0.7 : 0.5) -
+        48;
+      return Math.round(Math.min(viewportCap, Math.max(minHeight, height)));
+    },
+    [editorLayout, minHeight],
+  );
+  const handleComposerResizePointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0 || showCompactLayout) return;
+      event.preventDefault();
+      const startHeight =
+        frozenHeight ??
+        editorScrollContainerRef.current?.getBoundingClientRect().height ??
+        minHeight;
+      composerResizeDragRef.current = {
+        pointerId: event.pointerId,
+        startY: event.clientY,
+        startHeight,
+      };
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      setFrozenHeight(clampComposerHeight(startHeight));
+    },
+    [clampComposerHeight, frozenHeight, minHeight, showCompactLayout],
+  );
+  const handleComposerResizePointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const drag = composerResizeDragRef.current;
+      if (drag === null || event.pointerId !== drag.pointerId) return;
+      setFrozenHeight(
+        clampComposerHeight(drag.startHeight + (drag.startY - event.clientY)),
+      );
+    },
+    [clampComposerHeight],
+  );
+  const handleComposerResizePointerUp = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const drag = composerResizeDragRef.current;
+      if (drag === null || event.pointerId !== drag.pointerId) return;
+      composerResizeDragRef.current = null;
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    },
+    [],
+  );
   const handleSubmitClick = useCallback(
     (event: ReactMouseEvent<HTMLButtonElement>) => {
       blurAfterPointerSubmitRef.current =
@@ -3020,6 +3078,19 @@ export function PromptBoxInternal({
             </div>
           ) : null}
           <div data-promptbox-input-region="" className="relative">
+            {showCompactLayout ? null : (
+              <div
+                role="separator"
+                aria-label="Resize composer"
+                aria-orientation="horizontal"
+                data-promptbox-resize=""
+                className="absolute inset-x-0 top-0 z-30 h-2 cursor-ns-resize touch-none"
+                onPointerDown={handleComposerResizePointerDown}
+                onPointerMove={handleComposerResizePointerMove}
+                onPointerUp={handleComposerResizePointerUp}
+                onPointerCancel={handleComposerResizePointerUp}
+              />
+            )}
             {!showCompactLayout ? (
               <>
                 <div data-promptbox-expanded-only="">
@@ -3065,6 +3136,7 @@ export function PromptBoxInternal({
               inputLocked={composerInputLocked}
               isCompactLayout={showCompactLayout}
               minHeight={minHeight}
+              frozenHeight={showCompactLayout ? null : frozenHeight}
               layout={editorLayout}
               resolveMentionLink={mentionResolveLink}
             />

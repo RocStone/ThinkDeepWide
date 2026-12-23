@@ -12,6 +12,7 @@ import type {
 } from "@bb/desktop-contract";
 import {
   BB_DESKTOP_CHECK_FOR_UPDATES_CHANNEL,
+  BB_DESKTOP_CLEAR_UPDATE_CACHE_CHANNEL,
   BB_DESKTOP_GET_INFO_CHANNEL,
   BB_DESKTOP_INFO_CHANGED_CHANNEL,
   BB_DESKTOP_INSTALL_UPDATE_CHANNEL,
@@ -245,6 +246,7 @@ describe("desktop preload browser API", () => {
       isFullScreen: false,
     });
     await api.installUpdate();
+    await api.clearUpdateCache?.();
 
     expect(electronMock.sendCalls).toEqual([
       { channel: BB_DESKTOP_BROWSER_ATTACH_CHANNEL, payload: attachRequest },
@@ -307,6 +309,9 @@ describe("desktop preload browser API", () => {
     );
     expect(electronMock.invokeCalls).toContain(
       BB_DESKTOP_INSTALL_UPDATE_CHANNEL,
+    );
+    expect(electronMock.invokeCalls).toContain(
+      BB_DESKTOP_CLEAR_UPDATE_CACHE_CHANNEL,
     );
   }, 10_000);
 

@@ -1633,6 +1633,55 @@ describe("PromptBoxInternal size controls", () => {
     },
   );
 
+  it("freezes composer height after a manual resize and restores autosize on submit", () => {
+    const onSubmit = vi.fn();
+    render(
+      <PromptBoxInternal
+        {...createPromptBoxProps({
+          onSubmit,
+          value: "keep this draft",
+        })}
+      />,
+    );
+    const editorScroll = document.querySelector<HTMLElement>(
+      "[data-promptbox-editor-scroll]",
+    );
+    expect(editorScroll).not.toBeNull();
+    vi.spyOn(editorScroll!, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      width: 320,
+      height: 68,
+      top: 0,
+      right: 320,
+      bottom: 68,
+      left: 0,
+      toJSON() {
+        return {};
+      },
+    });
+    const handle = screen.getByRole("separator", { name: "Resize composer" });
+    expect(editorScroll?.dataset.promptboxHeightFrozen).toBeUndefined();
+
+    fireEvent.pointerDown(handle, {
+      button: 0,
+      clientY: 400,
+      pointerId: 1,
+    });
+    fireEvent.pointerMove(handle, { clientY: 280, pointerId: 1 });
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+
+    expect(editorScroll?.dataset.promptboxHeightFrozen).toBe("");
+    expect(editorScroll?.style.height).toBe("188px");
+    expect(editorScroll?.style.maxHeight).toBe("188px");
+
+    fireEvent.click(screen.getByRole("button", { name: "Submit (Enter)" }));
+
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(editorScroll?.dataset.promptboxHeightFrozen).toBeUndefined();
+    expect(editorScroll?.style.height).toBe("");
+  });
+
   it("offers only the collapse action and releases editor focus", async () => {
     const onCollapse = vi.fn();
     render(

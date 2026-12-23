@@ -57,4 +57,4 @@ the kept subset is complete. Keep it pruned to avoid re-vendoring dead types.
 
 - `schema/*.ts`: generated from Codex app-server, pruned to the reachable subset (see above).
 - `index.ts` / barrels: intentionally **not** committed; the adapter imports concrete `schema/**` files directly.
-- `plugins/provider-codex/src/event-translation.ts`: translates Codex app-server events into bb thread events.
+- `plugins/provider-codex/src/event-translation.ts`: translates Codex app-server events into tdw thread events.

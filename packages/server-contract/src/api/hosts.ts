@@ -86,6 +86,47 @@ export type HostPathsExistRequest = PathsExistRequest;
 
 export type HostPathsExistResponse = PathsExistResponse;
 
+export const hostWorkspacePathPreflightRequestSchema = z
+  .object({
+    paths: z.array(z.string().min(1)).min(1).max(100),
+  })
+  .strict();
+export type HostWorkspacePathPreflightRequest = z.infer<
+  typeof hostWorkspacePathPreflightRequestSchema
+>;
+
+export const hostWorkspacePathPreflightEntrySchema = z.discriminatedUnion(
+  "ok",
+  [
+    z
+      .object({
+        inputPath: z.string().min(1),
+        ok: z.literal(true),
+        path: z.string().min(1),
+      })
+      .strict(),
+    z
+      .object({
+        inputPath: z.string().min(1),
+        ok: z.literal(false),
+        reason: z.string().min(1),
+      })
+      .strict(),
+  ],
+);
+export type HostWorkspacePathPreflightEntry = z.infer<
+  typeof hostWorkspacePathPreflightEntrySchema
+>;
+
+export const hostWorkspacePathPreflightResponseSchema = z
+  .object({
+    entries: z.array(hostWorkspacePathPreflightEntrySchema),
+  })
+  .strict();
+export type HostWorkspacePathPreflightResponse = z.infer<
+  typeof hostWorkspacePathPreflightResponseSchema
+>;
+
 export const hostPickFolderRequestSchema = z
   .object({
     clientHostId: z.string().min(1),

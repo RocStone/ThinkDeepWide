@@ -15,6 +15,7 @@ import type {
 } from "@bb/domain";
 import { isStandaloneBuiltinClearCommand } from "@bb/domain";
 import type { SendMessageRequest } from "@bb/server-contract";
+import type { HostDaemonCommand } from "@bb/host-daemon-contract";
 import { renderTemplate } from "@bb/templates";
 import type {
   AppDeps,
@@ -137,6 +138,7 @@ interface SendThreadMessageQueueRequest {
 }
 
 interface AppendAndQueueSendThreadMessageArgs {
+  command: Extract<HostDaemonCommand, { type: "thread.start" | "turn.submit" }>;
   /** Retry provenance; absent for an original dispatch. */
   retryOf?: TurnRequestRetryMarker;
   beforeAppendInTransaction?: SendThreadMessageTransactionPreflight;
@@ -154,6 +156,7 @@ interface AppendAndQueueSendThreadMessageArgs {
 }
 
 interface AppendAndQueueSendThreadMessageResult {
+  command: Extract<HostDaemonCommand, { type: "thread.start" | "turn.submit" }>;
   activeThread: Thread | null;
   request: AppendedClientTurnRequestWithNotification;
 }
@@ -337,6 +340,7 @@ function captureUserMessageSentTelemetry(
 }
 
 function appendAndQueueSendThreadMessageInTransaction({
+  command,
   retryOf,
   beforeAppendInTransaction,
   db,
@@ -396,6 +400,7 @@ function appendAndQueueSendThreadMessageInTransaction({
   return {
     activeThread,
     request,
+    command,
   };
 }
 
@@ -452,7 +457,12 @@ async function sendThreadMessageWithoutContextClear(
             senderThreadId,
           })
         : payload.input;
-  const pluginMentionContext = await resolvePluginMentionContextInputs(input);
+  const requestId = createClientTurnRequestId();
+  const pluginMentionContext = await resolvePluginMentionContextInputs(input, {
+    operationId: requestId,
+    projectId: thread.projectId,
+    threadId: thread.id,
+  });
   if (pluginMentionContext.length > 0) {
     input = [...input, ...pluginMentionContext];
     if (inputGroups !== undefined && inputGroups.length > 0) {
@@ -562,8 +572,6 @@ async function sendThreadMessageWithoutContextClear(
     };
   }
 
-  const requestId = createClientTurnRequestId();
-
   if (mode === "start") {
     const commandArgs = {
       thread,
@@ -600,6 +608,7 @@ async function sendThreadMessageWithoutContextClear(
         }
       : await prepareReadyThreadTurnCommand(deps, commandArgs);
     const queuedRequest = appendAndQueueSendThreadMessageInTransaction({
+      command: command.command,
       ...(args.retryOf !== undefined ? { retryOf: args.retryOf } : {}),
       beforeAppendInTransaction: ({ tx }) => {
         beforeAppendInTransaction({ tx });
@@ -641,7 +650,7 @@ async function sendThreadMessageWithoutContextClear(
       queuedRequest.request.notificationMetadata,
     );
     startLiveHostCommand(deps, {
-      command: command.command,
+      command: queuedRequest.command,
       hostId: readyEnvironment.hostId,
       timeoutMs: LIVE_DAEMON_COMMAND_TIMEOUT_MS,
       ...(args.historyReplacement?.onCommandSettled !== undefined
@@ -693,6 +702,7 @@ async function sendThreadMessageWithoutContextClear(
     requestId,
   });
   const queuedRequest = appendAndQueueSendThreadMessageInTransaction({
+    command,
     ...(args.retryOf !== undefined ? { retryOf: args.retryOf } : {}),
     beforeAppendInTransaction,
     db: deps.db,
@@ -715,7 +725,7 @@ async function sendThreadMessageWithoutContextClear(
     queuedRequest.request.notificationMetadata,
   );
   startLiveHostCommand(deps, {
-    command,
+    command: queuedRequest.command,
     hostId: readyEnvironment.hostId,
     timeoutMs: LIVE_DAEMON_COMMAND_TIMEOUT_MS,
     onError: ({ error }) => {

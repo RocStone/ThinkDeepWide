@@ -64,13 +64,32 @@ describe("getProviderIconInfo", () => {
   });
 
   it("vendors no brand marks: a provider known only by id has no icon", () => {
-    for (const providerId of ["codex", "claude-code", "pi", "acp-opencode"]) {
+    for (const providerId of ["claude-code", "pi", "acp-opencode"]) {
       expect(getProviderIconInfo(providerId), providerId).toBeUndefined();
       expect(
         getProviderIconInfo(providerId, { logoUrl: null }),
         providerId,
       ).toBeUndefined();
     }
+  });
+
+  it("keeps the Codex mark visible when the provider response has no logo", () => {
+    const iconInfo = getProviderIconInfo("codex", {
+      logoUrl: null,
+      displayName: "Codex",
+    });
+    expect(iconInfo).toBeDefined();
+    if (iconInfo === undefined) return;
+
+    const view = render(
+      createElement(iconInfo.icon, { className: "size-4 shrink-0" }),
+    );
+    const svg = view.container.querySelector("svg");
+    expect(svg).not.toBeNull();
+    expect(svg?.getAttribute("fill")).toBe("currentColor");
+    expect(svg?.querySelector("path")).not.toBeNull();
+    expect(svg?.className.baseVal).toContain("size-4");
+    view.unmount();
   });
 
   it("draws a declared host glyph for a provider without a logo, and keeps it below a logo", () => {

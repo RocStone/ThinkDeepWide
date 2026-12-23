@@ -21,6 +21,7 @@ type PluginAgentContributions = Pick<
   | "findAgentTool"
   | "invokeAgentTool"
   | "resolveMention"
+  | "resolveMentions"
 > &
   Partial<
     Pick<
@@ -108,6 +109,23 @@ export async function resolvePluginMention(args: {
     };
   }
   return active.resolveMention(args);
+}
+
+export async function resolvePluginMentions(args: {
+  pluginId: string;
+  itemIds: readonly string[];
+  context: { operationId: string; projectId: string; threadId: string | null };
+}): Promise<PluginMentionResolveResult[]> {
+  const active = contributions;
+  if (!active) {
+    return [
+      {
+        ok: false,
+        error: "plugin mention resolution is unavailable on this server",
+      },
+    ];
+  }
+  return active.resolveMentions(args);
 }
 
 export async function invokePluginAgentTool(

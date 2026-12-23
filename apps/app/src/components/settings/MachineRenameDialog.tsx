@@ -11,6 +11,8 @@ import {
 } from "@bb/shared-ui/dialog";
 import { Input } from "@bb/shared-ui/input";
 import { useRenameDialogAutoFocus } from "@/components/dialogs/useRenameDialogAutoFocus.js";
+import { appSettingsMessage } from "@/lib/app-i18n";
+import { useAppLocale } from "@/lib/app-locale";
 
 const HOST_NAME_MAX_LENGTH = 100;
 
@@ -61,6 +63,7 @@ function MachineRenameDialogContent({
   onRename: (host: Host, name: string) => void;
   inputRef: ReturnType<typeof useRenameDialogAutoFocus>["inputRef"];
 }) {
+  const locale = useAppLocale();
   const [nextName, setNextName] = useState(target.name);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -74,16 +77,20 @@ function MachineRenameDialogContent({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Rename machine</DialogTitle>
+        <DialogTitle>
+          {appSettingsMessage(locale, "Rename machine")}
+        </DialogTitle>
         <DialogDescription>
-          Choose a new name for {target.name}.
+          {appSettingsMessage(locale, "Choose a new name for {name}.", {
+            name: target.name,
+          })}
         </DialogDescription>
       </DialogHeader>
       <form className="space-y-4" onSubmit={handleSubmit}>
         <div className="space-y-2">
           <Input
             ref={inputRef}
-            aria-label="Machine name"
+            aria-label={appSettingsMessage(locale, "Machine name")}
             value={nextName}
             maxLength={HOST_NAME_MAX_LENGTH}
             autoCorrect="off"
@@ -100,7 +107,7 @@ function MachineRenameDialogContent({
             type="submit"
             disabled={pending || nextName.trim().length === 0}
           >
-            Rename machine
+            {appSettingsMessage(locale, "Rename machine")}
           </Button>
         </DialogFooter>
       </form>

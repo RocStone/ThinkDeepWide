@@ -285,7 +285,7 @@ describe("resolveAcpNativeRoots", () => {
     );
 
     const answer = await resolveAcpNativeRoots({
-      agentId: "acp-grok",
+      agentId: "grok",
       cwd: null,
       homeDir,
       env: {},
@@ -312,7 +312,7 @@ describe("known agent declarations", () => {
       "acp-cursor",
       "acp-opencode",
       "acp-omp",
-      "acp-grok",
+      "grok",
       "acp-hermes-agent",
     ]);
     expect(
@@ -326,7 +326,7 @@ describe("known agent declarations", () => {
 
   it("passes root options through to the declaration unchanged", () => {
     const cursor = KNOWN_ACP_AGENTS.find((agent) => agent.id === "acp-cursor");
-    const grok = KNOWN_ACP_AGENTS.find((agent) => agent.id === "acp-grok");
+    const grok = KNOWN_ACP_AGENTS.find((agent) => agent.id === "grok");
     if (cursor === undefined || grok === undefined)
       throw new Error("missing agent");
 

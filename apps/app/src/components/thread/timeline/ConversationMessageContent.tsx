@@ -66,6 +66,7 @@ import {
   SelectableMessageProse,
   type MessageProseSelection,
 } from "./SelectableMessageProse.js";
+import { ResponseAnnotationLayer } from "./ResponseAnnotationLayer.js";
 import type { ThreadTimelinePluginMessageAction } from "./types.js";
 import type { PromptDraftAttachment } from "@bb/client-core";
 import { buildThreadHostFileContentUrl } from "@/lib/file-content-urls";
@@ -401,7 +402,7 @@ function UserConversationMessage({
         resolveSegmentLinkHref={resolveSegmentLinkHref}
         onTitleAction={onTitleAction}
         sourceKind="system"
-        sourceName="BB"
+        sourceName="ThinkDeepWide"
         sourceProjectId={null}
         sourceThreadId={null}
         sourceIsPluginSideChat={false}
@@ -613,6 +614,9 @@ function AssistantConversationMessage({
             messageDirectives={messageDirectives}
             threadMentions={ASSISTANT_THREAD_MENTIONS}
           />
+        )}
+        {streaming ? null : (
+          <ResponseAnnotationLayer messageId={id} threadId={threadId} />
         )}
       </SelectableMessageProse>
       <ConversationAttachments

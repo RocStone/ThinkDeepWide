@@ -39,7 +39,7 @@ import {
   ProviderLogo,
   SkillProvenanceTooltip,
 } from "@/components/tools/SkillsCollection";
-import { BbLogo } from "@/components/ui/bb-logo";
+import { ThinkDeepWideLogo } from "@/components/ui/thinkdeepwide-logo";
 import { ProvenancePill } from "@/components/tools/ProvenancePill";
 import { SkillDetailView } from "@/components/tools/SkillDetailView";
 import {
@@ -168,7 +168,7 @@ const SKILL_PATH = "/Users/you/.bb/skills/writing-voice/SKILL.md";
 
 function SkillLeading({ provider }: { provider: SkillProvider | null }) {
   if (provider === null) {
-    return <BbLogo />;
+    return <ThinkDeepWideLogo />;
   }
   return <ProviderLogo providerId={provider} className="size-4" />;
 }
@@ -1066,7 +1066,7 @@ const pluginLocalItems = [
   { label: "Edit", icon: "Edit" as const, onSelect: noop },
   { label: "Open source", icon: "ExternalLink" as const, onSelect: noop },
   {
-    label: "Remove from bb",
+    label: "Remove from ThinkDeepWide",
     icon: "Trash2" as const,
     tone: "destructive" as const,
     onSelect: noop,

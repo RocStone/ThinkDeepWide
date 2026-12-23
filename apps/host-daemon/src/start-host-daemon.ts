@@ -30,6 +30,9 @@ import {
   startMachineAuthProxy,
   type MachineAuthProxy,
 } from "./machine-auth-proxy.js";
+import { resolveCodexAppServerLaunch } from "./codex-launch.js";
+import { resolveBbeCodexStoragePaths } from "./codex-storage-paths.js";
+import { resolveBbeGrokStoragePaths } from "./grok-storage-paths.js";
 
 interface StartHostDaemonOptions {
   enrollKey?: string;
@@ -41,6 +44,12 @@ interface StartHostDaemonOptions {
   machineCredential?: string;
   connectMachineId?: string;
   autoUpdate?: boolean;
+  codexAppServerPath?: string;
+  codexCliPath?: string;
+  codexSessionStateHome?: string;
+  codexSqliteHome?: string;
+  grokCliPath?: string;
+  grokSessionStateHome?: string;
 }
 
 export async function startHostDaemon(
@@ -143,6 +152,20 @@ export async function startHostDaemon(
         ? resolveBbExecutablePathInDirectory(options.bbExecutableDirectory)
         : await resolveLocalBbExecutablePath();
     const bbExecutableDirectory = dirname(bbExecutablePath);
+    const codexStoragePaths = resolveBbeCodexStoragePaths({
+      dataDir,
+      codexSessionStateHome: options.codexSessionStateHome,
+      codexSqliteHome: options.codexSqliteHome,
+    });
+    const grokStoragePaths = resolveBbeGrokStoragePaths({
+      dataDir,
+      grokSessionStateHome: options.grokSessionStateHome,
+    });
+    const codexAppServerLaunch = resolveCodexAppServerLaunch({
+      codexAppServerPath: options.codexAppServerPath,
+      codexCliPath: options.codexCliPath,
+      codexSqliteHome: codexStoragePaths.sqliteHome,
+    });
     const logger = createLogger({
       component: "host-daemon",
       base: { serverUrl },
@@ -178,6 +201,12 @@ export async function startHostDaemon(
         hostDaemonPort: localApiConfig.port,
         inheritedPath: (await resolveUserShellPath()) ?? process.env.PATH,
         serverUrl: machineAuthProxy?.serverUrl ?? serverUrl,
+        codexSessionStateHome: codexStoragePaths.sessionStateHome,
+        codexSqliteHome: codexStoragePaths.sqliteHome,
+        grokSessionStateHome: grokStoragePaths.sessionStateHome,
+        grokCliPath: options.grokCliPath,
+        codexAppServerCommand: codexAppServerLaunch.command,
+        codexAppServerArgs: codexAppServerLaunch.args,
       });
     const runtimeShellEnv = await resolveRuntimeShellEnv();
     const runtimeShellEnvResolvedAtMs = Date.now();
@@ -185,6 +214,10 @@ export async function startHostDaemon(
       dataDir,
       serverUrl,
       hostKey,
+      codexCliPath: options.codexCliPath,
+      codexAppServerPath: options.codexAppServerPath,
+      codexSessionStateHome: codexStoragePaths.sessionStateHome,
+      codexSqliteHome: codexStoragePaths.sqliteHome,
       machineCredential: options.machineCredential,
       connectMachineId: options.connectMachineId,
       autoUpdate: options.autoUpdate,

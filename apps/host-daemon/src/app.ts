@@ -118,6 +118,10 @@ interface CreateHostDaemonAppOptions {
   releaseLock: () => Promise<void>;
   localApiConfig: HostDaemonLocalApiConfig | null;
   createRuntime?: RuntimeManagerOptions["createRuntime"];
+  codexCliPath?: AgentRuntimeOptions["codexCliPath"];
+  codexAppServerPath?: AgentRuntimeOptions["codexAppServerPath"];
+  codexSessionStateHome: string;
+  codexSqliteHome?: AgentRuntimeOptions["codexSqliteHome"];
   runtimeShellEnv?: AgentRuntimeOptions["shellEnv"];
   runtimeShellEnvResolvedAtMs?: number;
   resolveRuntimeShellEnv?: () => Promise<
@@ -484,6 +488,9 @@ export async function createHostDaemonApp(
   });
   runtimeManager = new RuntimeManager({
     bridgeBundleDir: options.bridgeBundleDir,
+    codexCliPath: options.codexCliPath,
+    codexAppServerPath: options.codexAppServerPath,
+    codexSqliteHome: options.codexSqliteHome,
     createRuntime: options.createRuntime,
     dataDir: options.dataDir,
     dataDirSkillsRootPath,
@@ -705,6 +712,8 @@ export async function createHostDaemonApp(
     sendMessage: (message) => sendTerminalMessage(message),
   });
   const pluginHostManager = new PluginHostManager({
+    codexAppServerPath: options.codexAppServerPath,
+    codexCliPath: options.codexCliPath,
     dataDir: options.dataDir,
     hostWatcher: options.hostWatcher,
     logger: options.logger,
@@ -729,6 +738,8 @@ export async function createHostDaemonApp(
   });
 
   const router = new CommandRouter({
+    hostId: options.hostId,
+    sessionId: () => connection.sessionId,
     dataDir: options.dataDir,
     fetchProjectAttachment: (args) =>
       runSessionRequest({
@@ -791,6 +802,7 @@ export async function createHostDaemonApp(
     ensureConnectTunnelIdentity: () => connectTunnel.ensureTunnelIdentity(),
     pluginHostManager,
     threadStorageRootPath,
+    codexSessionStateHome: options.codexSessionStateHome,
     logger: options.logger,
     eventSink: {
       emit: (event) => eventSink.emit(event),

@@ -22,6 +22,8 @@ import {
   useAudioInputDevicePreference,
   type PreferredAudioInputDeviceId,
 } from "@/lib/audio-input-device-preference";
+import { appSettingsMessage } from "@/lib/app-i18n";
+import { useAppLocale } from "@/lib/app-locale";
 
 interface VoiceInputSettingsSectionContentProps {
   devices: readonly AudioInputDeviceOption[];
@@ -44,20 +46,22 @@ function selectedMicrophoneLabel({
   devices,
   isSupported,
   preferredDeviceId,
+  locale,
 }: {
   devices: readonly AudioInputDeviceOption[];
   isSupported: boolean;
   preferredDeviceId: PreferredAudioInputDeviceId;
+  locale: ReturnType<typeof useAppLocale>;
 }): string {
   if (!isSupported) {
-    return "Unsupported";
+    return appSettingsMessage(locale, "Unsupported");
   }
   if (preferredDeviceId === null) {
-    return SYSTEM_DEFAULT_MICROPHONE_LABEL;
+    return appSettingsMessage(locale, SYSTEM_DEFAULT_MICROPHONE_LABEL);
   }
   return (
     devices.find((device) => device.deviceId === preferredDeviceId)?.label ??
-    "Unavailable microphone"
+    appSettingsMessage(locale, "Unavailable microphone")
   );
 }
 
@@ -67,18 +71,23 @@ function microphoneSettingDescription({
   isLoading,
   isSupported,
   preferredDeviceId,
+  locale,
 }: {
   devices: readonly AudioInputDeviceOption[];
   errorMessage: string | null;
   isLoading: boolean;
   isSupported: boolean;
   preferredDeviceId: PreferredAudioInputDeviceId;
+  locale: ReturnType<typeof useAppLocale>;
 }): string {
   if (!isSupported) {
-    return "This browser does not expose microphone devices.";
+    return appSettingsMessage(
+      locale,
+      "This browser does not expose microphone devices.",
+    );
   }
   if (isLoading) {
-    return "Loading microphones.";
+    return appSettingsMessage(locale, "Loading microphones.");
   }
   if (errorMessage !== null) {
     return errorMessage;
@@ -87,12 +96,12 @@ function microphoneSettingDescription({
     preferredDeviceId !== null &&
     devices.every((device) => device.deviceId !== preferredDeviceId)
   ) {
-    return "Selected microphone is unavailable.";
+    return appSettingsMessage(locale, "Selected microphone is unavailable.");
   }
   if (devices.length === 0) {
-    return "No microphones found.";
+    return appSettingsMessage(locale, "No microphones found.");
   }
-  return "Used for prompt voice input.";
+  return appSettingsMessage(locale, "Used for prompt voice input.");
 }
 
 export function VoiceInputSettingsSectionContent({
@@ -104,15 +113,17 @@ export function VoiceInputSettingsSectionContent({
   onRefresh,
   preferredDeviceId,
 }: VoiceInputSettingsSectionContentProps) {
+  const locale = useAppLocale();
   const triggerLabel = selectedMicrophoneLabel({
     devices,
     isSupported,
     preferredDeviceId,
+    locale,
   });
 
   return (
     <SettingsSection
-      title="Voice Input"
+      title={appSettingsMessage(locale, "Voice Input")}
       actionPlacement="inline"
       action={
         <Tooltip delayDuration={300} disableHoverableContent>
@@ -123,9 +134,10 @@ export function VoiceInputSettingsSectionContent({
               className="size-7 text-muted-foreground hover:text-foreground"
               disabled={!isSupported || isLoading}
               onClick={() => onRefresh(true)}
-              aria-label={
-                isLoading ? "Loading microphones" : "Load microphones"
-              }
+              aria-label={appSettingsMessage(
+                locale,
+                isLoading ? "Loading microphones" : "Load microphones",
+              )}
             >
               <Icon
                 name="RotateCcw"
@@ -133,18 +145,22 @@ export function VoiceInputSettingsSectionContent({
               />
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="bottom">Load microphones</TooltipContent>
+          <TooltipContent side="bottom">
+            {appSettingsMessage(locale, "Load microphones")}
+          </TooltipContent>
         </Tooltip>
       }
     >
       <SettingsWithControl
-        label={MICROPHONE_SETTING_LABEL}
+        itemId="general.microphone"
+        label={appSettingsMessage(locale, MICROPHONE_SETTING_LABEL)}
         description={microphoneSettingDescription({
           devices,
           errorMessage,
           isLoading,
           isSupported,
           preferredDeviceId,
+          locale,
         })}
       >
         <DropdownMenu
@@ -159,7 +175,7 @@ export function VoiceInputSettingsSectionContent({
               variant="outline"
               size="sm"
               className={SETTINGS_DROPDOWN_TRIGGER_CLASS}
-              aria-label={MICROPHONE_SETTING_LABEL}
+              aria-label={appSettingsMessage(locale, MICROPHONE_SETTING_LABEL)}
               disabled={!isSupported}
             >
               <span className="flex min-w-0 items-center gap-2">
@@ -175,10 +191,10 @@ export function VoiceInputSettingsSectionContent({
           <DropdownMenuContent
             align="end"
             className={SETTINGS_DROPDOWN_CONTENT_CLASS}
-            mobileTitle="Microphone"
+            mobileTitle={appSettingsMessage(locale, MICROPHONE_SETTING_LABEL)}
           >
             <DropdownMenuItem onSelect={() => onDeviceChange(null)}>
-              {SYSTEM_DEFAULT_MICROPHONE_LABEL}
+              {appSettingsMessage(locale, SYSTEM_DEFAULT_MICROPHONE_LABEL)}
               <Icon
                 name="Check"
                 className={cn(

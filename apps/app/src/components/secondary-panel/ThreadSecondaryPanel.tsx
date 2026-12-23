@@ -211,6 +211,14 @@ export interface ThreadSecondaryPanelProps {
   isConversationCollapsed: boolean;
   onToggleConversationCollapse: () => void;
   renderAsDrawer: boolean;
+  /** A fixed plugin view that follows the currently selected Thread. */
+  pluginThreadPanel?: {
+    content: ReactNode;
+    icon: ReactNode;
+    isActive: boolean;
+    onSelect: () => void;
+    title: string;
+  };
 }
 
 export function ThreadSecondaryPanel({
@@ -245,6 +253,7 @@ export function ThreadSecondaryPanel({
   isConversationCollapsed,
   onToggleConversationCollapse,
   renderAsDrawer,
+  pluginThreadPanel,
 }: ThreadSecondaryPanelProps) {
   const resolvedGitDiffTabStatus =
     gitDiffTabStatus ?? (canUseGitUi ? "eligible" : "ineligible");
@@ -604,6 +613,7 @@ export function ThreadSecondaryPanel({
               }
               ariaKeyshortcuts={shortcut?.ariaKeyshortcuts}
               isActive={
+                pluginThreadPanel?.isActive !== true &&
                 activeSurfaceFixedTab?.tab.id === fixedTab.tab.id &&
                 !hasActiveSurfaceTab
               }
@@ -615,11 +625,30 @@ export function ThreadSecondaryPanel({
                   ? (event) => onBeginTabDrag(fixedTab.tab.id, event)
                   : undefined
               }
+              testId={
+                fixedTab.tab.kind === "thread-info"
+                  ? "thread-info-tab"
+                  : fixedTab.tab.kind === "workspace-files"
+                    ? "workspace-files-tab"
+                    : undefined
+              }
               title={fixedTab.title}
               usesDesktopChrome={usesDesktopChrome}
             />
           );
         })}
+        {pluginThreadPanel ? (
+          <PinnedIconTab
+            key="plugin-thread-secondary-panel"
+            ariaLabel={`Show ${pluginThreadPanel.title} panel`}
+            isActive={pluginThreadPanel.isActive && !hasActiveSurfaceTab}
+            label={pluginThreadPanel.title}
+            leadingVisual={pluginThreadPanel.icon}
+            onClick={pluginThreadPanel.onSelect}
+            title={pluginThreadPanel.title}
+            usesDesktopChrome={usesDesktopChrome}
+          />
+        ) : null}
         {visibleSurfaceTabs.length > 0 ? (
           <SecondaryPanelTabStrip
             activeTabId={activeSurfaceTabId}
@@ -700,7 +729,10 @@ export function ThreadSecondaryPanel({
     const isSurfaceDiffActive =
       activeSurfaceFixedTab?.tab.kind === "git-diff" &&
       resolvedGitDiffTabStatus === "eligible";
-    const showsSurfaceDiffToolbar = isSurfaceDiffActive && !hasActiveSurfaceTab;
+    const showsSurfaceDiffToolbar =
+      isSurfaceDiffActive &&
+      !hasActiveSurfaceTab &&
+      pluginThreadPanel?.isActive !== true;
     const isSurfaceTerminalActive =
       activeSurfaceModel?.kind === "terminal" && hasActiveSurfaceTab;
 
@@ -801,7 +833,12 @@ export function ThreadSecondaryPanel({
         </div>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar">
           {browserSurface}
-          {isBrowserSurfaceActive ? null : hasActiveSurfaceTab ? (
+          {isBrowserSurfaceActive ? null : pluginThreadPanel?.isActive &&
+            !hasActiveSurfaceTab ? (
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              {pluginThreadPanel.content}
+            </div>
+          ) : hasActiveSurfaceTab ? (
             <div
               className={
                 isSurfaceTerminalActive || surfaceContentFillsRegion
@@ -1084,6 +1121,7 @@ interface PinnedIconTabProps {
   leadingVisual: ReactNode;
   onClick: () => void;
   onPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void;
+  testId?: string;
   title: string;
   usesDesktopChrome: boolean;
 }
@@ -1096,6 +1134,7 @@ function PinnedIconTab({
   leadingVisual,
   onClick,
   onPointerDown,
+  testId,
   title,
   usesDesktopChrome,
 }: PinnedIconTabProps) {
@@ -1103,7 +1142,7 @@ function PinnedIconTab({
     <Tooltip>
       <TooltipTrigger asChild>
         <div
-          data-testid={label === "Info" ? "thread-info-tab" : undefined}
+          data-testid={testId}
           className={cn(
             "shrink-0",
             usesDesktopChrome && MACOS_WINDOW_NO_DRAG_CLASS,

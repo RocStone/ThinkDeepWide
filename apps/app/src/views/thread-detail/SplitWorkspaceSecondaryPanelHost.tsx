@@ -245,8 +245,11 @@ export function SplitWorkspaceSecondaryPanelHost({
             minSize={MAIN_PANEL_MIN_SIZE_PERCENT}
             order={1}
             className={cn(
-              "min-w-0 overflow-clip transition-[flex-grow,flex-basis]",
-              PANEL_COLLAPSE_TRANSITION_CLASS,
+              "min-w-0 overflow-clip",
+              !model?.suppressMainCollapseTransition && [
+                "transition-[flex-grow,flex-basis]",
+                PANEL_COLLAPSE_TRANSITION_CLASS,
+              ],
             )}
           >
             {}

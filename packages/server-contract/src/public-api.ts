@@ -1,3 +1,17 @@
+import {
+  systemMcpTargetSchema,
+  systemMcpListQuerySchema,
+  systemMcpLoginRequestSchema,
+  systemMcpCancelRequestSchema,
+  type SystemMcpTarget,
+  type SystemMcpListQuery,
+  type SystemMcpLoginRequest,
+  type SystemMcpCancelRequest,
+  type ProviderMcpListResult,
+  type ProviderMcpLoginResult,
+  type ProviderMcpOperationResult,
+  type ProviderMcpReloadResult,
+} from "./api/mcp.js";
 import type { Hono } from "hono";
 import type {
   AppTheme,
@@ -39,6 +53,7 @@ import type {
   PathProjectId,
   PathPreviewAndFilePath,
   PathThreadAndFilePath,
+  PathThreadAndGitHubActionsAttention,
   PathThreadAndQueuedMessage,
   PathTerminal,
 } from "./common.js";
@@ -101,10 +116,16 @@ import type {
   HostPickFolderResponse,
   HostPathsExistRequest,
   HostPathsExistResponse,
+  HostWorkspacePathPreflightRequest,
+  HostWorkspacePathPreflightResponse,
   HostProviderCliInstallEvent,
   HostProviderCliInstallRequest,
   HostProviderCliStatusResponse,
   HostRetryUpdateResponse,
+  SshConnection,
+  SshConnectionListResponse,
+  CreateSshConnectionRequest,
+  UpdateSshConnectionRequest,
   ProjectAttachmentContentQuery,
   ProjectAttachmentUploadForm,
   ProjectBranchesQuery,
@@ -168,6 +189,8 @@ import type {
   TerminalOutputResponse,
   TerminalResizeRequest,
   ThreadArchiveAllResponse,
+  ThreadPushResponse,
+  ThreadGitHubActionsAttentionDetailsResponse,
   ThreadChildSummaryResponse,
   ThreadEventWaitQuery,
   ThreadEventsQuery,
@@ -175,11 +198,26 @@ import type {
   ThreadSectionResponse,
   ThreadFilesRawQuery,
   ThreadGetQuery,
+  ThreadGoalEditRequest,
+  ThreadGoalGetResponse,
+  ThreadGoalMutationResponse,
+  ThreadGoalSetRequest,
+  ThreadGoalStatusSetRequest,
   ThreadHostFileContentQuery,
   ThreadCountQuery,
   ThreadCountResponse,
+  ThreadComputerUseAuditQuery,
+  ThreadComputerUseAuditResponse,
+  ThreadComputerUseControlResponse,
+  ThreadComputerUseStatusResponse,
   ThreadListQuery,
   ThreadListResponse,
+  ThreadProjectionsRequest,
+  ThreadProjectionsResponse,
+  ThreadTurnProjectionsRequest,
+  ThreadTurnProjectionsResponse,
+  AcceptedTurnProjectionQuery,
+  AcceptedTurnProjectionResponse,
   ThreadConversationOutlineResponse,
   ThreadOpenRequest,
   ThreadOpenResponse,
@@ -198,6 +236,8 @@ import type {
   ThreadStorageLocationResponse,
   ThreadStoragePathListResponse,
   ThreadStoragePathsQuery,
+  ThreadWorkspaceDirectoryQuery,
+  ThreadWorkspaceDirectoryResponse,
   ThreadTimelineQuery,
   ThreadTimelineResponse,
   ThreadWithIncludesResponse,
@@ -231,6 +271,7 @@ import {
   restartTerminalRequestSchema,
   createProjectRequestSchema,
   createHostJoinCodeRequestSchema,
+  createSshConnectionRequestSchema,
   createProjectSourceRequestSchema,
   createQueuedMessageRequestSchema,
   queuedMessageListQuerySchema,
@@ -256,6 +297,7 @@ import {
   hostRemovePathRequestSchema,
   hostPickFolderRequestSchema,
   hostPathsExistRequestSchema,
+  hostWorkspacePathPreflightRequestSchema,
   hostProviderCliInstallRequestSchema,
   projectAttachmentContentQuerySchema,
   projectBranchesQuerySchema,
@@ -286,19 +328,27 @@ import {
   systemProvidersQuerySchema,
   systemUsageLimitsQuerySchema,
   systemVersionQuerySchema,
+  acceptedTurnProjectionQuerySchema,
   threadEventWaitQuerySchema,
   threadEventsQuerySchema,
   threadFilesRawQuerySchema,
   threadGetQuerySchema,
+  threadGoalEditRequestSchema,
+  threadGoalSetRequestSchema,
+  threadGoalStatusSetRequestSchema,
   threadHostFileContentQuerySchema,
+  threadComputerUseAuditQuerySchema,
   threadCountQuerySchema,
   threadListQuerySchema,
+  threadProjectionsRequestSchema,
+  threadTurnProjectionsRequestSchema,
   threadOpenRequestSchema,
   threadPaneActionRequestSchema,
   threadSearchQuerySchema,
   threadStorageContentQuerySchema,
   threadStorageFilesQuerySchema,
   threadStoragePathsQuerySchema,
+  threadWorkspaceDirectoryQuerySchema,
   terminalInputRequestSchema,
   terminalListQuerySchema,
   terminalOutputQuerySchema,
@@ -310,6 +360,7 @@ import {
   updateEnvironmentRequestSchema,
   updateHostRequestSchema,
   updateHostPermissionCeilingRequestSchema,
+  updateSshConnectionRequestSchema,
   updateThreadSectionRequestSchema,
   updateTerminalRequestSchema,
   updateProjectRequestSchema,
@@ -674,6 +725,14 @@ export const publicApiRoutes = {
       ),
       response: jsonResponse<HostPathsExistResponse>(),
     }),
+    workspacePathPreflight: defineRoute({
+      path: "/hosts/:id/workspace-paths/preflight",
+      method: "post",
+      request: jsonRequest<PathId, HostWorkspacePathPreflightRequest>(
+        hostWorkspacePathPreflightRequestSchema,
+      ),
+      response: jsonResponse<HostWorkspacePathPreflightResponse>(),
+    }),
     pickFolder: defineRoute({
       path: "/hosts/:id/pick-folder",
       method: "post",
@@ -695,6 +754,43 @@ export const publicApiRoutes = {
         hostProviderCliInstallRequestSchema,
       ),
       response: textResponse<HostProviderCliInstallEvent>(),
+    }),
+  },
+
+  sshConnections: {
+    list: defineRoute({
+      path: "/ssh-connections",
+      method: "get",
+      request: noRequest(),
+      response: jsonResponse<SshConnectionListResponse>(),
+    }),
+    create: defineRoute({
+      path: "/ssh-connections",
+      method: "post",
+      request: jsonRequest<EmptyInput, CreateSshConnectionRequest>(
+        createSshConnectionRequestSchema,
+      ),
+      response: jsonResponse<SshConnection>({ status: 201 }),
+    }),
+    update: defineRoute({
+      path: "/ssh-connections/:id",
+      method: "patch",
+      request: jsonRequest<PathId, UpdateSshConnectionRequest>(
+        updateSshConnectionRequestSchema,
+      ),
+      response: jsonResponse<SshConnection>(),
+    }),
+    restart: defineRoute({
+      path: "/ssh-connections/:id/restart",
+      method: "post",
+      request: noRequest<PathId>(),
+      response: jsonResponse<SshConnection>(),
+    }),
+    delete: defineRoute({
+      path: "/ssh-connections/:id",
+      method: "delete",
+      request: noRequest<PathId>(),
+      response: jsonResponse<{ ok: true }>(),
     }),
   },
 
@@ -917,6 +1013,22 @@ export const publicApiRoutes = {
       ),
       response: jsonResponse<ThreadListResponse>(),
     }),
+    projections: defineRoute({
+      path: "/threads/projections",
+      method: "post",
+      request: jsonRequest<EmptyInput, ThreadProjectionsRequest>(
+        threadProjectionsRequestSchema,
+      ),
+      response: jsonResponse<ThreadProjectionsResponse>(),
+    }),
+    turnProjections: defineRoute({
+      path: "/threads/turn-projections",
+      method: "post",
+      request: jsonRequest<EmptyInput, ThreadTurnProjectionsRequest>(
+        threadTurnProjectionsRequestSchema,
+      ),
+      response: jsonResponse<ThreadTurnProjectionsResponse>(),
+    }),
     /**
      * Grouped `SELECT count(*)` over threads. Exists because a plugin gate
      * that limits concurrency must count without loading: `threads.list`
@@ -997,6 +1109,32 @@ export const publicApiRoutes = {
         deleteThreadRequestSchema,
       ),
       response: jsonResponse<{ ok: true }>(),
+    }),
+    computerUse: defineRoute({
+      path: "/threads/:id/computer-use",
+      method: "get",
+      request: noRequest<PathId>(),
+      response: jsonResponse<ThreadComputerUseStatusResponse>(),
+    }),
+    computerUseAudit: defineRoute({
+      path: "/threads/:id/computer-use/actions",
+      method: "get",
+      request: optionalQueryRequest<PathId, ThreadComputerUseAuditQuery>(
+        threadComputerUseAuditQuerySchema,
+      ),
+      response: jsonResponse<ThreadComputerUseAuditResponse>(),
+    }),
+    pauseComputerUse: defineRoute({
+      path: "/threads/:id/computer-use/pause",
+      method: "post",
+      request: noRequest<PathId>(),
+      response: jsonResponse<ThreadComputerUseControlResponse>(),
+    }),
+    cancelComputerUse: defineRoute({
+      path: "/threads/:id/computer-use/cancel",
+      method: "post",
+      request: noRequest<PathId>(),
+      response: jsonResponse<ThreadComputerUseControlResponse>(),
     }),
     childSummary: defineRoute({
       path: "/threads/:id/child-summary",
@@ -1128,6 +1266,36 @@ export const publicApiRoutes = {
       request: noRequest<PathId>(),
       response: jsonResponse<{ ok: true }>(),
     }),
+    goal: defineRoute({
+      path: "/threads/:id/goal",
+      method: "get",
+      request: noRequest<PathId>(),
+      response: jsonResponse<ThreadGoalGetResponse>(),
+    }),
+    setGoal: defineRoute({
+      path: "/threads/:id/goal",
+      method: "post",
+      request: jsonRequest<PathId, ThreadGoalSetRequest>(
+        threadGoalSetRequestSchema,
+      ),
+      response: jsonResponse<ThreadGoalMutationResponse>(),
+    }),
+    editGoal: defineRoute({
+      path: "/threads/:id/goal",
+      method: "patch",
+      request: jsonRequest<PathId, ThreadGoalEditRequest>(
+        threadGoalEditRequestSchema,
+      ),
+      response: jsonResponse<ThreadGoalMutationResponse>(),
+    }),
+    setGoalStatus: defineRoute({
+      path: "/threads/:id/goal/status",
+      method: "patch",
+      request: jsonRequest<PathId, ThreadGoalStatusSetRequest>(
+        threadGoalStatusSetRequestSchema,
+      ),
+      response: jsonResponse<ThreadGoalMutationResponse>(),
+    }),
     open: defineRoute({
       path: "/threads/:id/open",
       method: "post",
@@ -1227,6 +1395,18 @@ export const publicApiRoutes = {
       request: noRequest<PathId>(),
       response: jsonResponse<ThreadArchiveAllResponse>(),
     }),
+    push: defineRoute({
+      path: "/threads/:id/push",
+      method: "post",
+      request: noRequest<PathId>(),
+      response: jsonResponse<ThreadPushResponse>(),
+    }),
+    githubActionsAttentionDetails: defineRoute({
+      path: "/threads/:id/github-actions-attention/:sourceSeq/details",
+      method: "post",
+      request: noRequest<PathThreadAndGitHubActionsAttention>(),
+      response: jsonResponse<ThreadGitHubActionsAttentionDetailsResponse>(),
+    }),
     unarchive: defineRoute({
       path: "/threads/:id/unarchive",
       method: "post",
@@ -1258,6 +1438,14 @@ export const publicApiRoutes = {
       method: "get",
       request: noRequest<PathId>(),
       response: jsonResponse<ThreadConversationOutlineResponse>(),
+    }),
+    acceptedTurns: defineRoute({
+      path: "/threads/:id/accepted-turns",
+      method: "get",
+      request: optionalQueryRequest<PathId, AcceptedTurnProjectionQuery>(
+        acceptedTurnProjectionQuerySchema,
+      ),
+      response: jsonResponse<AcceptedTurnProjectionResponse>(),
     }),
     timelineTurnSummaryDetails: defineRoute({
       path: "/threads/:id/timeline/turn-summary-details",
@@ -1323,6 +1511,14 @@ export const publicApiRoutes = {
       ),
       response: jsonResponse<ThreadStoragePathListResponse>(),
     }),
+    workspaceDirectory: defineRoute({
+      path: "/threads/:id/workspace/directory",
+      method: "get",
+      request: optionalQueryRequest<PathId, ThreadWorkspaceDirectoryQuery>(
+        threadWorkspaceDirectoryQuerySchema,
+      ),
+      response: jsonResponse<ThreadWorkspaceDirectoryResponse>(),
+    }),
     storageContent: defineRoute({
       path: "/threads/:id/thread-storage/content",
       method: "get",
@@ -1359,7 +1555,7 @@ export const publicApiRoutes = {
     /**
      * Every live queued row, optionally narrowed to one thread or one
      * wait holder. Cross-thread because "what is queued right now" is a
-     * whole-workspace question (`bb thread queue list` with no thread, a
+     * whole-workspace question (`tdw thread queue list` with no thread, a
      * limiter plugin's own bookkeeping, a router recovering its rows after a
      * restart) that no single thread's list can answer.
      */
@@ -1471,6 +1667,36 @@ export const publicApiRoutes = {
         systemProvidersQuerySchema,
       ),
       response: jsonResponse<SystemProviderStatesResponse>(),
+    }),
+    mcpList: defineRoute({
+      path: "/system/mcp-servers",
+      method: "get",
+      request: queryRequest<EmptyInput, SystemMcpListQuery>(
+        systemMcpListQuerySchema,
+      ),
+      response: jsonResponse<ProviderMcpListResult>(),
+    }),
+    mcpLogin: defineRoute({
+      path: "/system/mcp-servers/oauth",
+      method: "post",
+      request: jsonRequest<EmptyInput, SystemMcpLoginRequest>(
+        systemMcpLoginRequestSchema,
+      ),
+      response: jsonResponse<ProviderMcpLoginResult>(),
+    }),
+    mcpCancel: defineRoute({
+      path: "/system/mcp-servers/oauth/cancel",
+      method: "post",
+      request: jsonRequest<EmptyInput, SystemMcpCancelRequest>(
+        systemMcpCancelRequestSchema,
+      ),
+      response: jsonResponse<ProviderMcpOperationResult>(),
+    }),
+    mcpReload: defineRoute({
+      path: "/system/mcp-servers/reload",
+      method: "post",
+      request: jsonRequest<EmptyInput, SystemMcpTarget>(systemMcpTargetSchema),
+      response: jsonResponse<ProviderMcpReloadResult>(),
     }),
     usageLimits: defineRoute({
       path: "/system/usage-limits",

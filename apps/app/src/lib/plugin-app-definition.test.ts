@@ -133,6 +133,67 @@ describe("collectPluginAppRegistrations — experimental_threadHeaderAction", ()
   });
 });
 
+describe("collectPluginAppRegistrations — experimental_threadSecondaryPanel", () => {
+  it("collects a fixed Thread panel with an explicit default-open policy", () => {
+    const definition = definePluginApp((app) => {
+      app.slots.experimental_threadSecondaryPanel({
+        id: "tree",
+        title: "Conversation tree",
+        icon: "GitBranch",
+        defaultOpen: true,
+        experimental_autoOpenSignal: "first-user-turn-accepted",
+        component: Component,
+      });
+    });
+
+    expect(
+      collectPluginAppRegistrations(definition).threadSecondaryPanels,
+    ).toEqual([
+      {
+        id: "tree",
+        title: "Conversation tree",
+        icon: "GitBranch",
+        defaultOpen: true,
+        experimental_autoOpenSignal: "first-user-turn-accepted",
+        component: Component,
+      },
+    ]);
+  });
+
+  it("keeps validated localized host chrome titles", () => {
+    const definition = definePluginApp((app) => {
+      app.slots.experimental_threadSecondaryPanel({
+        id: "tree",
+        title: "Conversation tree",
+        experimental_titleByLocale: {
+          en: "Conversation tree",
+          "zh-Hans": "对话树",
+        },
+        defaultOpen: true,
+        component: Component,
+      });
+    });
+
+    expect(
+      collectPluginAppRegistrations(definition).threadSecondaryPanels?.[0]
+        ?.experimental_titleByLocale,
+    ).toEqual({ en: "Conversation tree", "zh-Hans": "对话树" });
+  });
+
+  it("rejects an implicit default-open policy", () => {
+    const definition = definePluginApp((app) => {
+      app.slots.experimental_threadSecondaryPanel({
+        id: "tree",
+        title: "Conversation tree",
+        component: Component,
+      } as never);
+    });
+    expect(() => collectPluginAppRegistrations(definition)).toThrow(
+      /defaultOpen/,
+    );
+  });
+});
+
 describe("collectPluginAppRegistrations — experimental_threadList", () => {
   it("collects a thread list with its optional fields", () => {
     const definition = definePluginApp((app) => {
@@ -493,7 +554,22 @@ describe("collectPluginAppRegistrations", () => {
       app.slots.messageAction({
         id: "summarize",
         title: "Summarize",
+        experimental_titleByLocale: {
+          en: "Summarize",
+          "zh-Hans": "总结",
+        },
         icon: "Zap",
+        experimental_surfaces: ["message"],
+        experimental_replacesNativeFork: true,
+        experimental_availability: {
+          method: "canSummarize",
+          input: ({ message }) => ({ messageId: message.id }),
+          unavailableLabel: "This message cannot be summarized.",
+          experimental_unavailableLabelByLocale: {
+            en: "This message cannot be summarized.",
+            "zh-Hans": "无法总结此消息。",
+          },
+        },
         run,
       });
       app.composer.customize({
@@ -569,7 +645,27 @@ describe("collectPluginAppRegistrations", () => {
       { id: "inline-vis", component: Component },
     ]);
     expect(registrations.messageActions).toEqual([
-      { id: "summarize", title: "Summarize", icon: "Zap", run },
+      {
+        id: "summarize",
+        title: "Summarize",
+        experimental_titleByLocale: {
+          en: "Summarize",
+          "zh-Hans": "总结",
+        },
+        icon: "Zap",
+        experimental_surfaces: ["message"],
+        experimental_replacesNativeFork: true,
+        experimental_availability: {
+          method: "canSummarize",
+          input: expect.any(Function),
+          unavailableLabel: "This message cannot be summarized.",
+          experimental_unavailableLabelByLocale: {
+            en: "This message cannot be summarized.",
+            "zh-Hans": "无法总结此消息。",
+          },
+        },
+        run,
+      },
     ]);
     expect(registrations.composerCustomizations).toEqual([
       {
@@ -606,6 +702,38 @@ describe("collectPluginAppRegistrations", () => {
       expect.stringContaining('"id" must match'),
       expect.stringContaining('duplicate id "valid-first"'),
       expect.stringContaining('invalid scope kind "modal"'),
+    ]);
+  });
+
+  it("keeps the explicit experimental composer banner placement", () => {
+    const definition = definePluginApp((app) => {
+      app.composer.customize({
+        id: "selected-node-usage",
+        banners: [
+          {
+            id: "usage",
+            chrome: "bare",
+            experimental_placement: "below-composer",
+            component: Component,
+          },
+        ],
+      });
+    });
+
+    expect(
+      collectPluginAppRegistrations(definition).composerCustomizations,
+    ).toEqual([
+      {
+        id: "selected-node-usage",
+        banners: [
+          {
+            id: "usage",
+            chrome: "bare",
+            experimental_placement: "below-composer",
+            component: Component,
+          },
+        ],
+      },
     ]);
   });
 
@@ -809,6 +937,69 @@ describe("collectPluginAppRegistrations", () => {
           });
         }),
       /duplicate id "a"/,
+    ],
+    [
+      "message action replacement flag must be true",
+      () =>
+        definePluginApp((app) => {
+          app.slots.messageAction({
+            id: "bad-replacement",
+            title: "Bad replacement",
+            experimental_replacesNativeFork: false as never,
+            run: () => {},
+          });
+        }),
+      /experimental_replacesNativeFork/,
+    ],
+    [
+      "message action surface must be supported",
+      () =>
+        definePluginApp((app) => {
+          app.slots.messageAction({
+            id: "bad-surface",
+            title: "Bad surface",
+            experimental_surfaces: ["popover" as never],
+            run: () => {},
+          });
+        }),
+      /experimental_surfaces/,
+    ],
+    [
+      "message action availability requires a lookup and explanation",
+      () =>
+        definePluginApp((app) => {
+          app.slots.messageAction({
+            id: "bad-availability",
+            title: "Bad availability",
+            experimental_availability: {
+              method: "",
+              input: undefined as never,
+              unavailableLabel: "",
+            },
+            run: () => {},
+          });
+        }),
+      /experimental_availability/,
+    ],
+    [
+      "message action availability rejects malformed localized explanations",
+      () =>
+        definePluginApp((app) => {
+          app.slots.messageAction({
+            id: "bad-availability-locales",
+            title: "Bad availability locales",
+            experimental_availability: {
+              method: "canSummarize",
+              input: () => ({}),
+              unavailableLabel: "Unavailable.",
+              experimental_unavailableLabelByLocale: {
+                "zh-Hans": "",
+              },
+            },
+            run: () => {},
+          });
+        }),
+      /experimental_availability\.experimental_unavailableLabelByLocale\.zh-Hans/,
     ],
     [
       "sidebar footer action missing run",

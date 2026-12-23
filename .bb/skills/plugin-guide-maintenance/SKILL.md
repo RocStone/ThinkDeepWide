@@ -25,7 +25,7 @@ fixture. If the Guide remains accurate, do not change it.
 New public members also require:
 
 - an `experimental_` name, or an `Experimental` type name;
-- an entry in `docs/api_to_audit.md`;
+- an entry in `docs/reference/plugin-api-audit.md`;
 - compatibility with released SDK users unless the user approves the break.
 
 ## Find the product source
@@ -106,7 +106,7 @@ pnpm exec turbo run test typecheck \
   --filter=@bb/plugin-api-map \
   --filter=@bb/app \
   --filter=bb-plugin-plugin-api-docs
-bb plugin build plugins/plugin-api-docs
+chattree plugin build plugins/plugin-api-docs
 ```
 
 For annotation-only maintenance, use the affected package and Plugin Guide

@@ -270,6 +270,7 @@ export interface CreateThreadInput {
   sourceThreadId?: string | null;
   originKind?: ThreadOriginKind | null;
   originPluginId?: string | null;
+  originPluginOperationId?: string | null;
   visibility?: ThreadVisibility;
 }
 
@@ -278,16 +279,26 @@ export function createThread(
   notifier: DbNotifier,
   input: CreateThreadInput,
 ) {
+  const id = createThreadId();
+  const thread = db.transaction(
+    (tx) => createThreadInTransaction(tx, { ...input, id }),
+    { behavior: "immediate" },
+  );
+  notifier.notifyThread(id, ["thread-created"], {
+    projectId: input.projectId,
+  });
+  notifier.notifyProject(input.projectId, ["threads-changed"]);
+  return thread;
+}
+
+export function createThreadInTransaction(tx: DbTransaction, input: CreateThreadInput & { id: string }) {
   const visibility = input.visibility ?? "visible";
   const now = Date.now();
-  const id = createThreadId();
   const originKind = input.originKind ?? null;
-  const thread = db.transaction(
-    (tx) => {
       const createdThread = tx
         .insert(threads)
         .values({
-          id,
+          id: input.id,
           projectId: input.projectId,
           environmentId: input.environmentId ?? null,
           providerId: input.providerId,
@@ -302,6 +313,7 @@ export function createThread(
             (originKind === null ? null : input.parentThreadId ?? null),
           originKind,
           originPluginId: input.originPluginId ?? null,
+          originPluginOperationId: input.originPluginOperationId ?? null,
           visibility,
           lastReadAt: now,
           latestAttentionAt: now,
@@ -317,14 +329,6 @@ export function createThread(
         updatedAt: now,
       });
       return createdThread;
-    },
-    { behavior: "immediate" },
-  );
-  notifier.notifyThread(id, ["thread-created"], {
-    projectId: input.projectId,
-  });
-  notifier.notifyProject(input.projectId, ["threads-changed"]);
-  return thread;
 }
 
 export function getThread(db: ThreadWriteConnection, id: string) {
@@ -365,6 +369,8 @@ export function listThreadMentionRowsByIds(
 }
 
 export interface ListThreadsOptions {
+  /** Restrict to this explicit bounded identity set. */
+  threadIds?: readonly string[];
   projectId?: string;
   archived?: boolean;
   sectionId?: string;
@@ -374,6 +380,7 @@ export interface ListThreadsOptions {
   sourceThreadId?: string;
   originKind?: ThreadOriginKind;
   originPluginId?: string;
+  originPluginOperationId?: string;
   limit?: number;
   offset?: number;
   includeHidden?: boolean;
@@ -654,6 +661,9 @@ function statusTransitionNeedsAttention(args: StatusTransition): boolean {
 
 function buildListThreadsFilters(options: ListThreadsOptions) {
   return [
+    options.threadIds
+      ? inArray(threads.id, [...options.threadIds])
+      : undefined,
     options.projectId ? eq(threads.projectId, options.projectId) : undefined,
     options.sectionId ? eq(threads.sectionId, options.sectionId) : undefined,
     options.unsectioned ? isNull(threads.sectionId) : undefined,
@@ -670,6 +680,9 @@ function buildListThreadsFilters(options: ListThreadsOptions) {
       : undefined,
     options.originPluginId
       ? eq(threads.originPluginId, options.originPluginId)
+      : undefined,
+    options.originPluginOperationId
+      ? eq(threads.originPluginOperationId, options.originPluginOperationId)
       : undefined,
     options.archived === true
       ? isNotNull(threads.archivedAt)
@@ -1168,7 +1181,7 @@ export interface CountThreadsResult {
 }
 
 /**
- * `SELECT count(*)` over threads, optionally grouped. Backs `bb thread count`,
+ * `SELECT count(*)` over threads, optionally grouped. Backs `tdw thread count`,
  * which answers "how many" in the database instead of paging threads into
  * memory to count them. The host filter and the `host` grouping both need the
  * environment row, so they join it; every other shape reads `threads` alone.

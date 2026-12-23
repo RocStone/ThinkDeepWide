@@ -11,9 +11,13 @@
  * - FAKE_ACP_LOAD_SESSION=1  → advertise + accept session/load
  * - FAKE_ACP_FAIL_LOAD=1     → advertise session/load, then fail it
  * - FAKE_ACP_FORK_SESSION=1  → advertise + accept session/fork
- * - FAKE_ACP_FORK_LOG        → write the session/fork params as JSON
+ * - FAKE_ACP_GROK_VENDOR_FORK=1
+ *                            → omit ACP session/fork, advertise session/load,
+ *                              and accept JSON-RPC `_x.ai/session/fork`
+ * - FAKE_ACP_FORK_LOG        → write the session/fork or vendor-fork params as JSON
  * - FAKE_ACP_FORK_REUSE_SOURCE_ID=1
  *                            → return the source session id from session/fork
+ *                              or vendor x.ai/session/fork
  * - FAKE_ACP_USAGE_ON_LOAD=1 → report context usage during session/load
  * - FAKE_ACP_USAGE_SESSION_ID
  *                            → override the usage notification session id
@@ -62,16 +66,23 @@
  * - FAKE_ACP_LAUNCH_LOG      → append one line per process launch (used to
  *                              count model-discovery spawns in cache/TTL tests)
  * - FAKE_ACP_PROMPT_LOG      → append one JSON-encoded prompt text per request
+ * - FAKE_ACP_PROMPT_RESULT_METAS
+ *                            → JSON array of `_meta` objects, one per prompt
  * - FAKE_ACP_PROMPT_ERROR=1  → reject every session/prompt request
  * - FAKE_ACP_COMPACT_STOP_REASON
  *                            → stop reason returned for /compact
+ * - FAKE_ACP_CAPABILITY_EXECUTE_DELAY_MS=<ms>
+ *                            → ignore session/prompt until cancelled
  */
 
 import { createInterface } from "node:readline";
 import { appendFileSync, renameSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 
 const failLoad = process.env.FAKE_ACP_FAIL_LOAD === "1";
-const loadSession = process.env.FAKE_ACP_LOAD_SESSION === "1" || failLoad;
+const grokVendorFork = process.env.FAKE_ACP_GROK_VENDOR_FORK === "1";
+const loadSession =
+  process.env.FAKE_ACP_LOAD_SESSION === "1" || failLoad || grokVendorFork;
 const forkSession = process.env.FAKE_ACP_FORK_SESSION === "1";
 const forkReuseSourceId = process.env.FAKE_ACP_FORK_REUSE_SOURCE_ID === "1";
 const usageOnLoad = process.env.FAKE_ACP_USAGE_ON_LOAD === "1";
@@ -102,6 +113,16 @@ const sessionNewDelayMs = Number(
 const updatesWithSessionResponse =
   process.env.FAKE_ACP_UPDATES_WITH_SESSION_RESPONSE === "1";
 const ignoreCancel = process.env.FAKE_ACP_IGNORE_CANCEL === "1";
+let promptResultMetas = [];
+try {
+  const parsedPromptResultMetas = JSON.parse(
+    process.env.FAKE_ACP_PROMPT_RESULT_METAS ?? "[]",
+  );
+  if (Array.isArray(parsedPromptResultMetas)) {
+    promptResultMetas = parsedPromptResultMetas;
+  }
+} catch {}
+let promptResultMetaIndex = 0;
 // `--list-models` is the agent's own model-list mode: the bridge derives its
 // list command from the launch spec's agent binary plus `modelCli.listArgs`,
 // so a list command can only ever be this binary.
@@ -179,6 +200,14 @@ function messageChunk(text) {
     sessionUpdate: "agent_message_chunk",
     content: { type: "text", text },
   };
+}
+
+function promptResultMeta() {
+  const meta = promptResultMetas[promptResultMetaIndex];
+  promptResultMetaIndex += 1;
+  return meta !== null && typeof meta === "object" && !Array.isArray(meta)
+    ? { _meta: meta }
+    : {};
 }
 
 function effortOptionForModel(model) {
@@ -412,7 +441,7 @@ function captureMcpServers(message) {
     : [];
 }
 
-async function handlePrompt(message) {
+async function handlePrompt(message, sendResult = true) {
   activePromptId = message.id;
   const text = promptText(message.params?.prompt);
   if (process.env.FAKE_ACP_PROMPT_LOG) {
@@ -424,12 +453,13 @@ async function handlePrompt(message) {
 
   if (process.env.FAKE_ACP_PROMPT_ERROR === "1") {
     activePromptId = null;
-    send({
+    const response = {
       jsonrpc: "2.0",
       id: message.id,
       error: { code: -32000, message: "Fake prompt failure" },
-    });
-    return;
+    };
+    if (sendResult) send(response);
+    return response;
   }
 
   if (text === "/compact") {
@@ -525,13 +555,30 @@ async function handlePrompt(message) {
       notifyUpdate(messageChunk("write:denied"));
     }
   } else if (text.includes("hang")) {
-    // Stay pending until the client sends session/cancel.
     return;
   } else if (text.includes("die")) {
     process.exit(7);
   } else if (text.includes("slow")) {
     notifyUpdate(messageChunk(`echo:${text}`));
     await sleep(300);
+  } else if (text.includes("echo-agent-selection")) {
+    const argv = process.argv.slice(2);
+    const agent = argv.indexOf("agent");
+    const stdio = argv.indexOf("stdio", agent + 1);
+    const options = agent < 0 ? [] : argv.slice(agent + 1, stdio);
+    const value = (flag, fallback) => {
+      const index = options.indexOf(flag);
+      return index < 0 ? fallback : options[index + 1];
+    };
+    notifyUpdate(
+      messageChunk(
+        JSON.stringify({
+          model: value("--model", "engine-default"),
+          reasoning: value("--reasoning-effort", "xhigh"),
+          full: options.includes("--always-approve"),
+        }),
+      ),
+    );
   } else if (text.includes("echo-argv")) {
     // Lets bridge tests assert the launch args (e.g. the --model pin).
     notifyUpdate(messageChunk(`argv:${process.argv.slice(2).join(" ")}`));
@@ -569,12 +616,15 @@ async function handlePrompt(message) {
       text === "/compact"
         ? (process.env.FAKE_ACP_COMPACT_STOP_REASON ?? "end_turn")
         : "end_turn";
-    send({
+    const response = {
       jsonrpc: "2.0",
       id: message.id,
-      result: { stopReason },
-    });
+      result: { stopReason, ...promptResultMeta() },
+    };
+    if (sendResult) send(response);
+    return response;
   }
+  return null;
 }
 
 async function handleMessage(message) {
@@ -687,6 +737,43 @@ async function handleMessage(message) {
         });
       }
       return;
+    case "_x.ai/session/fork": {
+      if (!requireAuthenticated(message)) {
+        return;
+      }
+      if (!grokVendorFork) {
+        send({
+          jsonrpc: "2.0",
+          id: message.id,
+          error: { code: -32601, message: "Method not found" },
+        });
+        return;
+      }
+      if (process.env.FAKE_ACP_FORK_LOG) {
+        writeFileSync(
+          process.env.FAKE_ACP_FORK_LOG,
+          JSON.stringify(message.params),
+        );
+      }
+      const sourceSessionId = message.params?.sourceSessionId;
+      const newCwd = message.params?.newCwd;
+      activeSessionId = forkReuseSourceId
+        ? sourceSessionId
+        : `fake-grok-fork-${process.pid}`;
+      send({
+        jsonrpc: "2.0",
+        id: message.id,
+        result: {
+          newSessionId: activeSessionId,
+          chatMessagesCopied: 1,
+          updatesCopied: 0,
+          planStateCopied: false,
+          newCwd,
+          parentSessionId: sourceSessionId,
+        },
+      });
+      return;
+    }
     case "session/fork":
       if (!requireAuthenticated(message)) {
         return;
@@ -838,7 +925,12 @@ async function handleMessage(message) {
       if (activePromptId !== null) {
         const id = activePromptId;
         activePromptId = null;
-        send({ jsonrpc: "2.0", id, result: { stopReason: "cancelled" } });
+        const response = {
+          jsonrpc: "2.0",
+          id,
+          result: { stopReason: "cancelled", ...promptResultMeta() },
+        };
+        send(response);
       }
       return;
     default:

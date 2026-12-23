@@ -34,7 +34,7 @@ shows where it would go; webhook mode covers the same flow.
 1. Install the plugin:
 
    ```
-   bb plugin install ./examples/plugins/slack-bot
+   tdw plugin install ./examples/plugins/slack-bot
    ```
 
 2. Create a Slack app (https://api.slack.com/apps → "From scratch"):
@@ -57,12 +57,12 @@ shows where it would go; webhook mode covers the same flow.
 3. Configure and reload:
 
    ```
-   bb plugin config slack-bot set botToken xoxb-...
-   bb plugin config slack-bot set signingSecret ...
-   bb plugin config slack-bot set project proj_...
-   bb plugin reload slack-bot
-   bb plugin list        # slack-bot should show "running"
+   tdw plugin config slack-bot set botToken xoxb-...
+   tdw plugin config slack-bot set signingSecret ...
+   tdw plugin config slack-bot set project proj_...
+   tdw plugin reload slack-bot
+   tdw plugin list        # slack-bot should show "running"
    ```
 
-4. Mention the bot in a channel it has been invited to. `bb plugin logs
+4. Mention the bot in a channel it has been invited to. `tdw plugin logs
 slack-bot` shows what it is doing.

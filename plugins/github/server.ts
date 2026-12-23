@@ -11,7 +11,7 @@ const CLOSED_PR_PAGE = 30;
 
 const GH_HINT =
   "Install the GitHub CLI (https://cli.github.com) and run `gh auth login`, " +
-  "then `bb plugin reload github`.";
+  "then `tdw plugin reload github`.";
 
 const repoNameSchema = z.string().regex(/^[\w.-]+\/[\w.-]+$/);
 const itemNumberSchema = z.number().int().positive();
@@ -1617,10 +1617,10 @@ export default async function plugin(bb: BbPluginApi) {
 
   const USAGE = [
     "Usage:",
-    "  bb github repos              List tracked repositories",
-    "  bb github issues [repo]      List cached open issues",
-    "  bb github prs [repo]         List cached open pull requests",
-    "  bb github sync               Refresh the cache from GitHub now",
+    "  tdw github repos              List tracked repositories",
+    "  tdw github issues [repo]      List cached open issues",
+    "  tdw github prs [repo]         List cached open pull requests",
+    "  tdw github sync               Refresh the cache from GitHub now",
   ].join("\n");
 
   bb.cli.register({
@@ -1630,22 +1630,22 @@ export default async function plugin(bb: BbPluginApi) {
       {
         name: "repos",
         summary: "List tracked repositories",
-        usage: "bb github repos",
+        usage: "tdw github repos",
       },
       {
         name: "issues",
         summary: "List cached open issues",
-        usage: "bb github issues [owner/repo]",
+        usage: "tdw github issues [owner/repo]",
       },
       {
         name: "prs",
         summary: "List cached open pull requests",
-        usage: "bb github prs [owner/repo]",
+        usage: "tdw github prs [owner/repo]",
       },
       {
         name: "sync",
         summary: "Refresh the cache from GitHub now",
-        usage: "bb github sync",
+        usage: "tdw github sync",
       },
     ],
     async run(argv) {
@@ -1692,7 +1692,7 @@ export default async function plugin(bb: BbPluginApi) {
           if (items.length === 0) {
             return {
               exitCode: 0,
-              stdout: "Nothing cached. Run `bb github sync` first.",
+              stdout: "Nothing cached. Run `tdw github sync` first.",
             };
           }
           return {

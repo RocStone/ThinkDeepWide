@@ -705,6 +705,22 @@ describe("MessageActionBar observer budget", () => {
     );
     expect(constructionCount()).toBe(1);
   });
+
+  it("does not construct a column fallback observer for a desktop bar without a provider", () => {
+    const constructionCount = spyResizeObserverConstructions();
+    render(
+      <div data-message-column="">
+        <MessageActionBar
+          messageText="An answer."
+          alignment="end"
+          mobileActionDisplay="overflow"
+          onAddToChat={vi.fn()}
+          onFork={vi.fn()}
+        />
+      </div>,
+    );
+    expect(constructionCount()).toBe(1);
+  });
 });
 
 describe("MessageActionBar shared column width", () => {

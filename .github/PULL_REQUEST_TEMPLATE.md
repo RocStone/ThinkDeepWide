@@ -1,22 +1,19 @@
-<!-- Keep the below sections. Delete this comment. See docs/filing-issues.md for the issue side. -->
+## Summary
 
-## Human comments
+<!-- Describe what changed and why. Link related issues. -->
 
-<!-- Agents: Do not fill in this section. This is for human users to fill in. -->
+## Changes
 
-## What was wrong
+<!-- Highlight relevant module, protocol, or documentation updates. -->
 
-<!-- One paragraph. The root cause, not the symptom. Link the issue and any investigation report. -->
+## Verification
 
-## What changed
+<!-- List the exact checks/tests run (and note anything not verified). -->
 
-<!-- Files/modules and the behavior change. Call out wire changes (HOST_DAEMON_PROTOCOL_VERSION), CLI/guide/doc updates, and any deviation from the issue's proposed fix. -->
-
-## How you verified
-
-<!-- Tests added (they fail before, pass after), commands run (turbo typecheck/test filters), manual checks. -->
+- [ ] `COREPACK_ENABLE_DOWNLOAD_PROMPT=0 scripts/dev-node pnpm run build`
+- [ ] `COREPACK_ENABLE_DOWNLOAD_PROMPT=0 scripts/dev-node pnpm run typecheck`
+- [ ] `COREPACK_ENABLE_DOWNLOAD_PROMPT=0 scripts/dev-node pnpm run lint`
+- [ ] `COREPACK_ENABLE_DOWNLOAD_PROMPT=0 scripts/dev-node pnpm run test`
+- [ ] `node scripts/check-docs.mjs`
 
 Fixes #
-
-<!-- Agents: end with the line below. -->
-<!-- > AGENT GENERATED -->

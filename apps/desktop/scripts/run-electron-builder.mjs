@@ -1,10 +1,21 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { assertReleaseJavaScriptBuilds } from "../../../scripts/javascript-build-profile.mjs";
+import {
+  assertBuildOutputUnused,
+  readBuildProcesses,
+  resolveBuildOutputDirectory,
+} from "./build-output-safety.mjs";
+import { createRequire } from "node:module";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  desktopEngineBuildTarget,
+  resolveOptionalPackagedEngineResources,
+} from "./packaged-engines.mjs";
+import {
   createDesktopReleaseConfig,
-  createDesktopUpdateReleaseBaseUrl,
+  createDesktopPublishConfig,
   resolveDesktopReleaseChannel,
 } from "./desktop-release-channel.mjs";
 
@@ -18,11 +29,12 @@ const generatedConfigPath = resolve(
   desktopPackageRoot,
   ".electron-builder.generated.json",
 );
-const electronBuilderBin = resolve(
-  desktopPackageRoot,
-  "node_modules",
-  ".bin",
-  "electron-builder",
+const electronBuilderBin = createRequire(import.meta.url).resolve(
+  "electron-builder/cli.js",
+);
+
+const localSigning = createRequire(import.meta.url)(
+  "./verify-macos-signing.cjs",
 );
 
 const codeSigningKeys = ["CSC_LINK", "CSC_KEY_PASSWORD"];
@@ -62,64 +74,17 @@ function cloneJson(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-function logWarning(message) {
-  if (process.env.GITHUB_ACTIONS === "true") {
-    console.warn(`::warning::${message}`);
+function logSigningPlan(signingPlan) {
+  if (signingPlan.mode === "disabled") {
+    console.log("macOS signing: disabled (unsigned/ad-hoc local build).");
     return;
   }
-
-  console.warn(message);
-}
-
-function logSigningPlan(signingPlan) {
-  if (signingPlan.mode === "environment") {
-    if (signingPlan.identityName) {
-      console.log(
-        `macOS code signing enabled with CSC_NAME identity "${signingPlan.identityName}".`,
-      );
-    } else {
-      console.log(
-        "macOS code signing enabled; electron-builder will derive the identity from CSC_LINK.",
-      );
-    }
-  } else if (signingPlan.mode === "keychain") {
-    console.log(
-      "macOS code signing via keychain auto-discovery; artifacts stay unsigned if no identity is installed. Notarization skipped.",
-    );
-  } else {
-    logWarning(
-      "macOS signing skipped: CSC_IDENTITY_AUTO_DISCOVERY=false and no signing secrets found. Artifacts will be unsigned.",
-    );
-  }
-
-  if (signingPlan.notarizationEnabled) {
-    console.log("macOS notarization enabled.");
-  }
-}
-
-function autoDiscoveryExplicitlyDisabled(env) {
-  return (
-    envValueIsSet(env.CSC_IDENTITY_AUTO_DISCOVERY) &&
-    env.CSC_IDENTITY_AUTO_DISCOVERY.trim() === "false"
+  console.log(
+    `macOS signing: ${signingPlan.identityName ?? "release certificate"}; notarization: ${signingPlan.notarizationEnabled}.`,
   );
 }
 
-/**
- * Resolves one of three signing modes:
- *
- * - "environment": all CI signing/notarization secrets are set — sign with the
- *   provided certificate and notarize (the published-release path).
- * - "keychain": no secrets — sign with an auto-discovered keychain identity and
- *   skip notarization. Locally built apps never get the quarantine xattr, so
- *   notarization is unnecessary, but a valid signature is not optional: an
- *   unsigned bundle is provenance-tracked by macOS, which forces syspolicyd to
- *   evaluate every exec in the app's process tree and can stall execs
- *   system-wide. Machines without a signing identity fall back to unsigned
- *   artifacts inside electron-builder.
- * - "disabled": no secrets and CSC_IDENTITY_AUTO_DISCOVERY=false — explicitly
- *   unsigned (the CI path for workflow-artifact-only builds).
- */
-function createSigningPlan(env) {
+function createSigningPlan(env, discoverIdentity) {
   const presentSigningKeys = presentEnvironmentKeys(
     requiredSigningEnvironmentKeys,
     env,
@@ -151,15 +116,50 @@ function createSigningPlan(env) {
     };
   }
 
+  if (env.CSC_IDENTITY_AUTO_DISCOVERY?.trim() === "false") {
+    return {
+      mode: "disabled",
+      identityName: undefined,
+      notarizationEnabled: false,
+    };
+  }
+  let identity;
+  try {
+    identity = localSigning.resolveIdentity({ discover: discoverIdentity });
+  } catch (error) {
+    if (env.TDW_REQUIRE_MACOS_SIGNING?.trim() === "1") {
+      throw error;
+    }
+    return {
+      mode: "disabled",
+      identityName: undefined,
+      notarizationEnabled: false,
+    };
+  }
+  if (
+    envValueIsSet(env.CSC_NAME) &&
+    env.CSC_NAME.trim() !== identity.identityHash
+  ) {
+    throw new Error(
+      "Local macOS signing identity is pinned in the local signing configuration; CSC_NAME cannot change it.",
+    );
+  }
   return {
-    mode: autoDiscoveryExplicitlyDisabled(env) ? "disabled" : "keychain",
-    identityName: undefined,
+    mode: "keychain",
+    identityName: identity.identityHash,
     notarizationEnabled: false,
   };
 }
 
-function resolveElectronBuilderConfig(baseConfig, env) {
-  const signingPlan = createSigningPlan(env);
+function resolveElectronBuilderConfig(
+  baseConfig,
+  env,
+  macBuild,
+  discoverIdentity,
+) {
+  const signingPlan = macBuild
+    ? createSigningPlan(env, discoverIdentity)
+    : { mode: "disabled", identityName: undefined, notarizationEnabled: false };
   const releaseChannel = resolveDesktopReleaseChannel(env);
   const releaseConfig = createDesktopReleaseConfig(releaseChannel);
   const config = cloneJson(baseConfig);
@@ -179,6 +179,17 @@ function resolveElectronBuilderConfig(baseConfig, env) {
   }
 
   config.mac = mac;
+  if (macBuild) {
+    if (signingPlan.mode === "disabled") {
+      config.forceCodeSigning = false;
+      config.mac.hardenedRuntime = false;
+    } else {
+      config.forceCodeSigning = true;
+      if (signingPlan.mode === "keychain") {
+        config.afterSign = "scripts/verify-macos-signing.cjs";
+      }
+    }
+  }
   config.linux = {
     ...config.linux,
     executableName: releaseConfig.linuxExecutableName,
@@ -187,13 +198,29 @@ function resolveElectronBuilderConfig(baseConfig, env) {
   config.appId = releaseConfig.appId;
   config.artifactName = releaseConfig.artifactName;
   config.productName = releaseConfig.applicationName;
-  config.publish = [
-    {
-      channel: releaseChannel,
-      provider: "generic",
-      url: createDesktopUpdateReleaseBaseUrl(releaseConfig.releaseTag),
-    },
-  ];
+  config.publish = [createDesktopPublishConfig(releaseChannel)];
+  if (macBuild) {
+    config.dmg = {
+      ...config.dmg,
+      background: resolve(desktopPackageRoot, "build/dmg/background.png"),
+      window: {
+        width: 940,
+        height: signingPlan.notarizationEnabled ? 430 : 790,
+      },
+      iconSize: 80,
+      iconTextSize: 14,
+      contents: [
+        { x: 240, y: 124, type: "file" },
+        { x: 700, y: 124, type: "link", path: "/Applications" },
+        {
+          x: 855,
+          y: 124,
+          type: "file",
+          path: resolve(desktopPackageRoot, "build/dmg/Installation.txt"),
+        },
+      ],
+    };
+  }
 
   return {
     config,
@@ -230,8 +257,8 @@ async function removeGeneratedConfig() {
 
 async function runElectronBuilder(args, signingPlan) {
   const child = spawn(
-    electronBuilderBin,
-    ["--config", generatedConfigPath, ...args],
+    process.execPath,
+    [electronBuilderBin, "--config", generatedConfigPath, ...args],
     {
       cwd: desktopPackageRoot,
       env: createElectronBuilderEnv(signingPlan),
@@ -262,6 +289,11 @@ async function main() {
   const { config, signingPlan } = resolveElectronBuilderConfig(
     baseConfig,
     process.env,
+    electronBuilderArgs.includes("--mac") ||
+      (!electronBuilderArgs.includes("--win") &&
+        !electronBuilderArgs.includes("--linux") &&
+        process.platform === "darwin"),
+    !printConfig,
   );
 
   if (printConfig) {
@@ -269,17 +301,91 @@ async function main() {
     return;
   }
 
+  await assertReleaseJavaScriptBuilds([
+    resolve(desktopPackageRoot, "dist/javascript-build-profile.json"),
+    ...["dist", "server/dist", "host-daemon/dist"].map((directory) =>
+      resolve(
+        desktopPackageRoot,
+        "../../packages/bb-app",
+        directory,
+        "javascript-build-profile.json",
+      ),
+    ),
+  ]);
+
+  // Output paths may vary; signing policy must not be overridden on the CLI.
+  if (signingPlan.mode === "keychain") {
+    const forbidden = electronBuilderArgs.some(
+      (arg) =>
+        /^(?:--config|-c$)/u.test(arg) ||
+        /^-c\.(?!directories\.output(?:=|$))/u.test(arg),
+    );
+    if (forbidden)
+      throw new Error(
+        "Local macOS packaging only accepts a directories.output config override.",
+      );
+  }
+
+  if (signingPlan.mode !== "disabled") {
+    execFileSync(
+      "/usr/bin/swift",
+      [
+        resolve(scriptDirectory, "generate-dmg-background.swift"),
+        resolve(desktopPackageRoot, "assets/install-guide.json"),
+        resolve(desktopPackageRoot, "build/dmg"),
+        signingPlan.notarizationEnabled ? "notarized" : "unnotarized",
+      ],
+      { stdio: "inherit" },
+    );
+  }
+
+  const outputDirectory = resolveBuildOutputDirectory(
+    desktopPackageRoot,
+    config,
+    electronBuilderArgs,
+  );
+  assertBuildOutputUnused(outputDirectory, readBuildProcesses());
+
+  const engines = await resolveOptionalPackagedEngineResources({
+    repoRoot: resolve(desktopPackageRoot, "../.."),
+    env: process.env,
+    ...desktopEngineBuildTarget(electronBuilderArgs),
+  });
+  if (engines !== null) {
+    const engineManifestPath = resolve(
+      desktopPackageRoot,
+      "release",
+      "engine-manifest.json",
+    );
+    await mkdir(dirname(engineManifestPath), { recursive: true });
+    await writeFile(
+      engineManifestPath,
+      `${JSON.stringify(engines.manifest, null, 2)}\n`,
+    );
+    config.extraResources = [
+      ...(config.extraResources ?? []),
+      ...engines.resources,
+      { from: engineManifestPath, to: "engines/manifest.json" },
+    ];
+  } else {
+    console.log(
+      "Bundled engines not found for this target; packaging without bundled engines (external engine discovery via PATH or BB_CODEX_APP_SERVER_PATH / BB_GROK_CLI_PATH).",
+    );
+  }
+
   if (
-    electronBuilderArgs.includes("--linux") &&
+    (electronBuilderArgs.includes("--linux") ||
+      electronBuilderArgs.includes("--win")) &&
     !electronBuilderArgs.includes("--mac")
   ) {
-    console.log("macOS signing is not applicable for Linux-only builds.");
+    console.log("macOS signing is not applicable for Linux or Windows builds.");
   } else {
     logSigningPlan(signingPlan);
   }
   await mkdir(dirname(generatedConfigPath), { recursive: true });
   await writeGeneratedConfig(config);
   try {
+    assertBuildOutputUnused(outputDirectory, readBuildProcesses());
     await runElectronBuilder(electronBuilderArgs, signingPlan);
   } finally {
     await removeGeneratedConfig();

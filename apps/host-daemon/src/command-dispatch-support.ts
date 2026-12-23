@@ -24,6 +24,8 @@ import type { TerminalManager } from "./terminals/terminal-manager.js";
 import type { FetchProjectAttachment } from "./project-attachments.js";
 import type { FetchSkillTree } from "./skill-trees.js";
 import type { HostDaemonLogger } from "./logger.js";
+import type { CodexComputerUseHostPaths } from "./codex-computer-use.js";
+import type { ComputerUseActionController } from "./computer-use/action-controller.js";
 import {
   ensureCachedPluginHostArtifact,
   type FetchPluginHostArtifact,
@@ -47,8 +49,12 @@ export const noopEventSink: EventSink = {
 };
 
 export interface CommandDispatchOptions {
+  hostId?: string;
+  sessionId?: () => string | null;
   dataDir: string;
   logger: Pick<HostDaemonLogger, "debug" | "warn">;
+  codexComputerUseHostPaths?: CodexComputerUseHostPaths;
+  computerUseActionController?: ComputerUseActionController;
   fetchProjectAttachment: FetchProjectAttachment;
   fetchSkillTree?: FetchSkillTree;
   fetchPluginHostArtifact?: FetchPluginHostArtifact;
@@ -96,6 +102,22 @@ export interface CommandDispatchOptions {
   ) => Promise<void>;
   ensureConnectTunnelIdentity?: () => Promise<HostDaemonConnectTunnelIdentity>;
   threadStorageRootPath: string;
+  codexSessionStateHome?: string;
+  codexHome?: string;
+}
+
+export async function requireExistingEnvironment(
+  environmentId: string,
+  runtimeManager: RuntimeManager,
+): Promise<RuntimeEntry> {
+  const entry = await runtimeManager.getOrAwait(environmentId);
+  if (!entry) {
+    throw new CommandDispatchError(
+      "unknown_environment",
+      `No runtime exists for environment ${environmentId}`,
+    );
+  }
+  return entry;
 }
 
 export class CommandDispatchError extends Error {

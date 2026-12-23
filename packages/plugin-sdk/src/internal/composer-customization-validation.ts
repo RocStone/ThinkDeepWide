@@ -1,3 +1,4 @@
+import type { AppLocale } from "@bb/domain";
 import type {
   ComposerCustomization,
   PluginComposerThreadRowStatus,
@@ -140,6 +141,93 @@ export function requireOptionalString(
   return value;
 }
 
+/**
+ * Parses the locale map used by host-owned plugin chrome. A plugin's rendered
+ * React component owns its own localized strings; this deliberately covers
+ * only labels the App renders outside that component.
+ */
+export function requireOptionalLocalizedTitles(
+  kind: string,
+  value: unknown,
+  field = "experimental_titleByLocale",
+): Readonly<Partial<Record<AppLocale, string>>> | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`${kind}: "${field}" must be an object when set`);
+  }
+  const titles = value as Record<string, unknown>;
+  for (const locale of Object.keys(titles)) {
+    if (locale !== "en" && locale !== "zh-Hans") {
+      throw new Error(
+        `${kind}: "${field}" has unsupported locale ${JSON.stringify(locale)}`,
+      );
+    }
+  }
+  const parsed: Partial<Record<AppLocale, string>> = {};
+  for (const locale of ["en", "zh-Hans"] as const) {
+    const title = titles[locale];
+    if (title !== undefined) {
+      parsed[locale] = requireNonEmptyString(kind, `${field}.${locale}`, title);
+    }
+  }
+  return parsed;
+}
+
+export function requireMessageActionRoles(
+  kind: string,
+  value: unknown,
+): readonly ("assistant" | "user")[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error(
+      `${kind}: "experimental_roles" must be a non-empty array when set`,
+    );
+  }
+  const roles = value.map((role) => {
+    if (role !== "assistant" && role !== "user") {
+      throw new Error(
+        `${kind}: "experimental_roles" entries must be "assistant" or "user"`,
+      );
+    }
+    return role;
+  });
+  return [...new Set(roles)];
+}
+
+export function requireMessageActionSurfaces(
+  kind: string,
+  value: unknown,
+): readonly ("message" | "selection")[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error(
+      `${kind}: "experimental_surfaces" must be a non-empty array when set`,
+    );
+  }
+  const surfaces = value.map((surface) => {
+    if (surface !== "message" && surface !== "selection") {
+      throw new Error(
+        `${kind}: "experimental_surfaces" entries must be "message" or "selection"`,
+      );
+    }
+    return surface;
+  });
+  return [...new Set(surfaces)];
+}
+
+export function requireMessageActionReplacesNativeFork(
+  kind: string,
+  value: unknown,
+): true | undefined {
+  if (value === undefined) return undefined;
+  if (value !== true) {
+    throw new Error(
+      `${kind}: "experimental_replacesNativeFork" must be true when set`,
+    );
+  }
+  return true;
+}
+
 export function requireComponent<T>(kind: string, value: unknown): T {
   if (typeof value !== "function") {
     throw new Error(`${kind}: "component" must be a React component function`);
@@ -219,9 +307,20 @@ function parseRegions(
         `${entryKind}: "chrome" must be "card" or "bare" when set`,
       );
     }
+    const placement = entry?.experimental_placement;
+    if (
+      placement !== undefined &&
+      placement !== "above-composer" &&
+      placement !== "below-composer"
+    ) {
+      throw new Error(
+        `${entryKind}: "experimental_placement" must be "above-composer" or "below-composer" when set`,
+      );
+    }
     return {
       id,
       ...(chrome !== undefined ? { chrome } : {}),
+      ...(placement !== undefined ? { experimental_placement: placement } : {}),
       component: requireComponent(entryKind, entry?.component),
     };
   });

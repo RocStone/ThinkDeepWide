@@ -8,6 +8,7 @@ import type {
   PluginCatalogSearchEntry,
 } from "@/hooks/queries/plugin-catalog-queries";
 import { createQueryClientTestHarness } from "@/test/queryClientTestHarness";
+import { pluginCatalogSearchQueryKey } from "@/hooks/queries/query-keys";
 import { BrowsePluginsTab } from "./BrowsePluginsTab";
 
 vi.mock("@/components/plugin/PluginNewThreadComposer", () => ({
@@ -136,8 +137,8 @@ afterEach(() => {
 });
 
 describe("BrowsePluginsTab", () => {
-  it("shows collection shelves before category shelves", async () => {
-    renderBrowse({
+  it("shows collection shelves before category shelves", () => {
+    const data: PluginCatalogSearchData = {
       entries: [
         {
           ...MEMORY_ENTRY,
@@ -156,9 +157,22 @@ describe("BrowsePluginsTab", () => {
           pluginIds: ["tasks", "memory"],
         },
       ],
-    });
+    };
+    stubCatalog(data);
+    const { queryClient, wrapper } = createQueryClientTestHarness();
+    queryClient.setQueryData(pluginCatalogSearchQueryKey(""), data);
+    render(
+      <MemoryRouter>
+        <BrowsePluginsTab
+          onInstall={vi.fn()}
+          onOpenPlugin={vi.fn()}
+          onInstallFromSource={vi.fn()}
+        />
+      </MemoryRouter>,
+      { wrapper },
+    );
 
-    await screen.findByRole("heading", { name: "New & notable" });
+    expect(screen.getByRole("heading", { name: "New & notable" })).toBeTruthy();
     const labels = [
       ...document.querySelectorAll("[data-testid='plugin-browse-shelves'] h2"),
     ].map((heading) => heading.textContent);
@@ -491,7 +505,7 @@ describe("BrowsePluginsTab", () => {
       await screen.findByRole("button", { name: "Create a plugin" }),
     );
     expect((await screen.findByTestId("inline-composer")).textContent).toBe(
-      "Create a new bb plugin that ",
+      "Create a new ThinkDeepWide plugin that ",
     );
     fireEvent.click(
       screen.getByText(

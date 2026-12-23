@@ -1,6 +1,9 @@
+import type { AppLocale } from "@bb/domain";
+
 interface FormatRelativeTimeArgs {
   timestamp: number;
   now: number;
+  locale?: AppLocale;
 }
 
 const MINUTE_MS = 60 * 1000;
@@ -11,31 +14,39 @@ const WEEK_MS = 7 * DAY_MS;
 export function formatRelativeTime({
   timestamp,
   now,
+  locale = "en",
 }: FormatRelativeTimeArgs): string {
+  const chinese = locale === "zh-Hans";
   const diffMs = now - timestamp;
   if (diffMs < MINUTE_MS) {
-    return "just now";
+    return chinese ? "刚刚" : "just now";
   }
   if (diffMs < HOUR_MS) {
-    return `${Math.floor(diffMs / MINUTE_MS)}m ago`;
+    const minutes = Math.floor(diffMs / MINUTE_MS);
+    return chinese ? `${minutes} 分钟前` : `${minutes}m ago`;
   }
   if (diffMs < DAY_MS) {
-    return `${Math.floor(diffMs / HOUR_MS)}h ago`;
+    const hours = Math.floor(diffMs / HOUR_MS);
+    return chinese ? `${hours} 小时前` : `${hours}h ago`;
   }
   const days = Math.floor(diffMs / DAY_MS);
   if (days === 1) {
-    return "Yesterday";
+    return chinese ? "昨天" : "Yesterday";
   }
   if (diffMs < WEEK_MS) {
-    return `${days}d ago`;
+    return chinese ? `${days} 天前` : `${days}d ago`;
   }
   if (diffMs < 5 * WEEK_MS) {
-    return `${Math.floor(diffMs / WEEK_MS)}w ago`;
+    const weeks = Math.floor(diffMs / WEEK_MS);
+    return chinese ? `${weeks} 周前` : `${weeks}w ago`;
   }
-  return new Date(timestamp).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-  });
+  return new Date(timestamp).toLocaleDateString(
+    chinese ? "zh-CN" : undefined,
+    {
+      month: "short",
+      day: "numeric",
+    },
+  );
 }
 
 interface FormatScheduledTimeArgs {

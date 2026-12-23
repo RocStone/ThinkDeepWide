@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+repo_root="$(cd -- "${script_dir}/.." && pwd -P)"
+
+die() {
+  printf 'scripts/dev-node: %s\n' "$*" >&2
+  exit 1
+}
+
+read_pin() {
+  local raw
+  raw="$(tr -d 'v \t\r\n' < "${repo_root}/.nvmrc")"
+  [[ -n "${raw}" ]] || die "empty .nvmrc"
+  printf '%s\n' "${raw}"
+}
+
+node_version() {
+  "$1" -p "process.versions.node" 2>/dev/null || true
+}
+
+version_ge() {
+  local IFS=.
+  # shellcheck disable=SC2206
+  local left=($1) right=($2)
+  local i
+  for i in 0 1 2; do
+    local a="${left[i]:-0}"
+    local b="${right[i]:-0}"
+    if ((10#${a} > 10#${b})); then
+      return 0
+    fi
+    if ((10#${a} < 10#${b})); then
+      return 1
+    fi
+  done
+  return 0
+}
+
+matches_pin() {
+  local version="$1"
+  local pin="$2"
+  local pin_major version_major
+  pin_major="${pin%%.*}"
+  version_major="${version%%.*}"
+  [[ "${version_major}" == "${pin_major}" ]] || return 1
+  version_ge "${version}" "${pin}"
+}
+
+consider() {
+  local candidate="$1"
+  [[ -n "${candidate}" && -x "${candidate}" ]] || return 1
+  local version
+  version="$(node_version "${candidate}")"
+  [[ -n "${version}" ]] || return 1
+  if matches_pin "${version}" "${pin}"; then
+    printf '%s\n' "${candidate}"
+    return 0
+  fi
+  return 1
+}
+
+find_pinned_node() {
+  local pin="$1"
+  local major="${pin%%.*}"
+  local candidate
+
+  if [[ -n "${BB_DEV_NODE_BIN_DIR:-}" ]]; then
+    consider "${BB_DEV_NODE_BIN_DIR}/node" && return 0
+    die "BB_DEV_NODE_BIN_DIR=${BB_DEV_NODE_BIN_DIR} is not Node ${pin}"
+  fi
+
+  consider "$(command -v node || true)" && return 0
+
+  if command -v brew >/dev/null 2>&1; then
+    candidate="$(brew --prefix "node@${major}" 2>/dev/null || true)"
+    consider "${candidate}/bin/node" && return 0
+    candidate="$(brew --prefix node 2>/dev/null || true)"
+    consider "${candidate}/bin/node" && return 0
+  fi
+
+  if [[ -n "${NVM_DIR:-}" ]]; then
+    for candidate in "${NVM_DIR}/versions/node"/v"${major}".*/bin/node; do
+      consider "${candidate}" && return 0
+    done
+  fi
+
+  die "no Node ${pin} on PATH or brew/nvm. Install it or set BB_DEV_NODE_BIN_DIR."
+}
+
+pin="$(read_pin)"
+node_bin="$(find_pinned_node "${pin}")"
+node_dir="$(cd -- "$(dirname -- "${node_bin}")" && pwd -P)"
+export PATH="${node_dir}:${PATH}"
+hash -r
+
+if [[ "${1:-}" == "--print" ]]; then
+  printf '%s %s\n' "$(node -p process.version)" "$(command -v node)"
+  exit 0
+fi
+
+node "${repo_root}/scripts/ensure-native-modules.mjs" >/dev/null
+if [[ "$#" -eq 0 ]]; then
+  printf '%s %s\n' "$(node -p process.version)" "$(command -v node)"
+  exit 0
+fi
+exec "$@"

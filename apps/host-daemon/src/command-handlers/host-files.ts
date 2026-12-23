@@ -124,6 +124,16 @@ function compareDirectoryEntries(a: DirectoryEntry, b: DirectoryEntry): number {
   return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
 }
 
+function isPathWithinRoot(candidatePath: string, rootPath: string): boolean {
+  const relativePath = path.relative(rootPath, candidatePath);
+  return (
+    relativePath === "" ||
+    (relativePath !== ".." &&
+      !relativePath.startsWith(`..${path.sep}`) &&
+      !path.isAbsolute(relativePath))
+  );
+}
+
 export async function browseHostDirectory(
   command: CommandOf<"host.browse_directory">,
 ): Promise<HostDaemonOnlineRpcResult<"host.browse_directory">> {
@@ -131,6 +141,17 @@ export async function browseHostDirectory(
   if (!path.isAbsolute(requestedPath)) {
     throw new CommandDispatchError("invalid_path", "Path must be absolute");
   }
+  if (command.rootPath !== undefined && !path.isAbsolute(command.rootPath)) {
+    throw new CommandDispatchError("invalid_path", "rootPath must be absolute");
+  }
+
+  const rootPath =
+    command.rootPath === undefined
+      ? null
+      : await resolveNonSymlinkDirectoryPath({
+          description: "rootPath",
+          path: command.rootPath,
+        });
 
   const stat = await fs.stat(requestedPath);
   if (!stat.isDirectory()) {
@@ -140,6 +161,12 @@ export async function browseHostDirectory(
     );
   }
   const directory = await fs.realpath(requestedPath);
+  if (rootPath !== null && !isPathWithinRoot(directory, rootPath)) {
+    throw new CommandDispatchError(
+      "invalid_path",
+      `Path "${requestedPath}" is outside rootPath`,
+    );
+  }
 
   const dirents = await fs.readdir(directory, { withFileTypes: true });
   const entries: DirectoryEntry[] = [];
@@ -151,6 +178,10 @@ export async function browseHostDirectory(
     let kind: HostPathEntryKind;
     if (dirent.isSymbolicLink()) {
       try {
+        const resolvedTarget = await fs.realpath(fullPath);
+        if (rootPath !== null && !isPathWithinRoot(resolvedTarget, rootPath)) {
+          continue;
+        }
         kind = (await fs.stat(fullPath)).isDirectory() ? "directory" : "file";
       } catch {
         continue;
@@ -171,7 +202,10 @@ export async function browseHostDirectory(
   const parent = path.dirname(directory);
   return {
     directory,
-    parent: parent === directory ? null : parent,
+    parent:
+      parent === directory || (rootPath !== null && directory === rootPath)
+        ? null
+        : parent,
     entries,
   };
 }
@@ -183,6 +217,78 @@ export async function checkHostPathsExist(
     command.paths.map(async (path) => [path, await pathExists(path)] as const),
   );
   return { existence: Object.fromEntries(entries) };
+}
+
+export async function preflightWorkspacePaths(
+  command: CommandOf<"host.preflight_workspace_paths">,
+): Promise<HostDaemonOnlineRpcResult<"host.preflight_workspace_paths">> {
+  return {
+    results: await Promise.all(
+      command.paths.map((inputPath) => preflightWorkspacePath(inputPath)),
+    ),
+  };
+}
+
+async function preflightWorkspacePath(inputPath: string): Promise<{
+  inputPath: string;
+  resolvedPath: string | null;
+  error: string | null;
+}> {
+  const candidatePath = expandWorkspaceHomePath(inputPath);
+  if (candidatePath === null) {
+    return {
+      inputPath,
+      resolvedPath: null,
+      error: inputPath.startsWith("~")
+        ? "Only ~ and ~/... paths are supported"
+        : "Workspace path must be absolute",
+    };
+  }
+
+  try {
+    const stat = await fs.stat(candidatePath);
+    if (!stat.isDirectory()) {
+      return {
+        inputPath,
+        resolvedPath: null,
+        error: `Workspace path is not a directory: ${inputPath}`,
+      };
+    }
+
+    return {
+      inputPath,
+      resolvedPath: await fs.realpath(candidatePath),
+      error: null,
+    };
+  } catch (error) {
+    if (
+      isFsErrorWithCode(error, "ENOENT") ||
+      isFsErrorWithCode(error, "ENOTDIR")
+    ) {
+      return {
+        inputPath,
+        resolvedPath: null,
+        error: `Workspace path does not exist: ${inputPath}`,
+      };
+    }
+
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      inputPath,
+      resolvedPath: null,
+      error: `Cannot access workspace path ${inputPath}: ${message}`,
+    };
+  }
+}
+
+function expandWorkspaceHomePath(inputPath: string): string | null {
+  if (inputPath === "~" || inputPath === "~/") {
+    return os.homedir();
+  }
+  if (inputPath.startsWith("~/")) {
+    return path.join(os.homedir(), inputPath.slice(2));
+  }
+  return path.isAbsolute(inputPath) ? inputPath : null;
 }
 
 export async function readHostFile(

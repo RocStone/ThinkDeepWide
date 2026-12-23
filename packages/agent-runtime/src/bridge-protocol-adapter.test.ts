@@ -374,6 +374,46 @@ describe("translateEvent", () => {
     ).toStrictEqual([]);
   });
 
+  it("preserves a reported backend session without deriving one when absent", () => {
+    const adapter = makeAdapter();
+    expect(
+      adapter.translateEvent({
+        jsonrpc: "2.0",
+        method: "thread/identity",
+        params: {
+          threadId: "thr_1",
+          providerThreadId: "execution-thread-1",
+          providerSessionId: "backend-session-1",
+        },
+      }),
+    ).toEqual([
+      {
+        type: "thread/identity",
+        threadId: "thr_1",
+        providerThreadId: "execution-thread-1",
+        providerSessionId: "backend-session-1",
+        scope: { kind: "thread" },
+      },
+    ]);
+
+    const [withoutReportedSession] = adapter.translateEvent({
+      jsonrpc: "2.0",
+      method: "thread/identity",
+      params: {
+        threadId: "thr_2",
+        providerThreadId: "execution-thread-2",
+      },
+    });
+    expect(withoutReportedSession).toMatchObject({
+      type: "thread/identity",
+      providerThreadId: "execution-thread-2",
+    });
+    expect(
+      (withoutReportedSession as { providerSessionId?: unknown } | undefined)
+        ?.providerSessionId,
+    ).toBeUndefined();
+  });
+
   it("only surfaces session/replaced when provider context was lost", () => {
     const adapter = makeAdapter();
     expect(
@@ -693,5 +733,39 @@ describe("provider-native id translation", () => {
       },
     });
     expect(decoded).toMatchObject({ turnId: bbTurnId, callId: bbItemId });
+  });
+});
+
+describe("MCP management capability", () => {
+  it("leaves older bridges unsupported and forwards scoped operations after negotiation", () => {
+    const older = makeAdapter();
+    completeHandshake(older, {});
+    expect(
+      older.buildCommandPlan({
+        type: "provider/mcp/list",
+        params: { providerId: "fake-bridge" },
+      }),
+    ).toMatchObject({ kind: "noop" });
+
+    const adapter = makeAdapter({ selected: "value" });
+    completeHandshake(adapter, { mcpManagement: true });
+    expect(
+      adapter.buildCommandPlan({
+        type: "provider/mcp/oauth/cancel",
+        params: {
+          providerId: "fake-bridge",
+          threadId: "thread-1",
+          operationId: "login-1",
+        },
+      }),
+    ).toMatchObject({
+      method: "provider/mcp/oauth/cancel",
+      params: {
+        providerId: "fake-bridge",
+        threadId: "thread-1",
+        operationId: "login-1",
+        providerOptions: { selected: "value" },
+      },
+    });
   });
 });

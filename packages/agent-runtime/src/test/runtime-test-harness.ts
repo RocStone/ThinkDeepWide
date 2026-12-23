@@ -162,6 +162,8 @@ export function withBridgeLaunch(
       runtime.prepareThreadRewind({ bridgeLaunch, ...args }),
     resumeThread: (args) => runtime.resumeThread({ bridgeLaunch, ...args }),
     archiveThread: (args) => runtime.archiveThread({ bridgeLaunch, ...args }),
+    deleteThread: (args) =>
+      runtime.deleteThread({ bridgeLaunch, ...args }),
     unarchiveThread: (args) =>
       runtime.unarchiveThread({ bridgeLaunch, ...args }),
     listModels: (args) => runtime.listModels({ bridgeLaunch, ...args }),

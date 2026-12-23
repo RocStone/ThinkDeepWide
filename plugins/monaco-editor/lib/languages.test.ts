@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { CLAIMED_EXTENSIONS, languageForPath } from "./languages.js";
+import {
+  CLAIMED_EXTENSIONS,
+  isMarkdownPath,
+  languageForPath,
+} from "./languages.js";
 
 async function bundledLanguageIds(): Promise<Set<string> | null> {
   const { readFile } = await import("node:fs/promises");
@@ -46,4 +50,11 @@ describe("claimed languages", () => {
 
     expect(missing).toEqual([]);
   });
+
+  it("treats markdown extensions as previewable documents", () => {
+    expect(isMarkdownPath("AGENTS.md")).toBe(true);
+    expect(isMarkdownPath("notes.markdown")).toBe(true);
+    expect(isMarkdownPath("src/app.tsx")).toBe(false);
+  });
 });
+

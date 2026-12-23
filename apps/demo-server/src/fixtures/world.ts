@@ -54,6 +54,7 @@ export function threadListEntry(
     sourceThreadId: null,
     originKind: null,
     originPluginId: null,
+    originPluginOperationId: null,
     visibility: "visible",
     archivedAt: null,
     pinnedAt: null,
@@ -98,7 +99,12 @@ export function threadResponse(
     queuedWork: _queuedWork,
     ...thread
   } = threadListEntry(view, now);
-  return { ...thread, activeBackgroundAgentCount: 0, canSpawnChild: true, queuedMessageCount: 0 };
+  return {
+    ...thread,
+    activeBackgroundAgentCount: 0,
+    canSpawnChild: true,
+    queuedMessageCount: 0,
+  };
 }
 
 const PROJECT_DEFAULT_EXECUTION_OPTIONS = {

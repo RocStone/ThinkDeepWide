@@ -23,6 +23,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClientTestHarness } from "@/test/queryClientTestHarness";
 import { makeProviderInfo } from "@bb/test-helpers/domain-fixtures";
 import { sdk } from "@/lib/sdk";
+import { AppLocaleOverrideProvider } from "@/lib/app-locale";
 import {
   buildRegistrySkillReferencePrompt,
   type RegistrySkill,
@@ -304,12 +305,12 @@ describe("SkillsOverview", () => {
     });
     expect(markup).not.toContain("claude-skill");
     expect(markup).toContain("Review the current diff.");
-    expect(markup).toContain('aria-label="Filters: Provider: bb"');
+    expect(markup).toContain('aria-label="Filters: Provider: ThinkDeepWide"');
     expect(markup).not.toContain("Provider: 1 selected");
     expect(markup).toContain("Sort");
     expect(markup).not.toContain('role="tab"');
     expect(markup).toContain("BB Official");
-    expect(markup).toContain("New bb skill");
+    expect(markup).toContain("New ThinkDeepWide skill");
     expect(markup).not.toContain('aria-label="Open zz-official-skill"');
     expect(markup.indexOf("zz-official-skill")).toBeLessThan(
       markup.indexOf("aa-user-skill"),
@@ -353,7 +354,7 @@ describe("SkillsOverview", () => {
     const typeTrigger = screen.getByRole("button", { name: /^Filters/ });
     fireEvent.focus(typeTrigger);
     expect((await screen.findByRole("tooltip")).textContent).toBe(
-      "Provider: bb",
+      "Provider: ThinkDeepWide",
     );
     fireEvent.blur(typeTrigger);
     fireEvent.pointerDown(typeTrigger);
@@ -373,7 +374,7 @@ describe("SkillsOverview", () => {
     expect(await screen.findByText("automations")).toBeTruthy();
     expect(
       screen.getByLabelText(
-        "automations is included with Automations (bb plugin)",
+        "automations is included with Automations (ThinkDeepWide plugin)",
       ).textContent,
     ).toBe("Included");
     expect(screen.queryByText("official-skill")).toBeNull();
@@ -419,7 +420,9 @@ describe("SkillsOverview", () => {
 
     const trigger = screen.getByRole("button", { name: /^Filters/ });
     fireEvent.pointerDown(trigger);
-    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "bb" }));
+    fireEvent.click(
+      screen.getByRole("menuitemcheckbox", { name: "ThinkDeepWide" }),
+    );
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "User" }));
 
     expect(await screen.findByText("claude-authored")).toBeTruthy();
@@ -644,7 +647,7 @@ describe("SkillsOverview", () => {
     ).not.toBeNull();
     expect(
       screen
-        .getByRole("menuitemcheckbox", { name: "bb" })
+        .getByRole("menuitemcheckbox", { name: "ThinkDeepWide" })
         .getAttribute("aria-disabled"),
     ).toBeNull();
   });
@@ -671,14 +674,16 @@ describe("SkillsOverview", () => {
     const providerTrigger = screen.getByRole("button", { name: /^Filters/ });
     fireEvent.focus(providerTrigger);
     expect((await screen.findByRole("tooltip")).textContent?.trim()).toBe(
-      "Provider: bb",
+      "Provider: ThinkDeepWide",
     );
     fireEvent.blur(providerTrigger);
 
     fireEvent.pointerDown(providerTrigger);
     expect(screen.getByText("Provider")).toBeTruthy();
     expect(
-      screen.getByRole("menuitemcheckbox", { name: "bb" }).querySelector("img"),
+      screen
+        .getByRole("menuitemcheckbox", { name: "ThinkDeepWide" })
+        .querySelector("img"),
     ).not.toBeNull();
   });
 
@@ -706,7 +711,9 @@ describe("SkillsOverview", () => {
     });
 
     fireEvent.pointerDown(screen.getByRole("button", { name: /^Filters/ }));
-    const bbFilter = screen.getByRole("menuitemcheckbox", { name: "bb" });
+    const bbFilter = screen.getByRole("menuitemcheckbox", {
+      name: "ThinkDeepWide",
+    });
     expect(bbFilter.getAttribute("aria-checked")).toBe("true");
     expect(bbFilter.getAttribute("aria-disabled")).toBeNull();
 
@@ -737,7 +744,9 @@ describe("SkillsOverview", () => {
     );
 
     fireEvent.pointerDown(screen.getByRole("button", { name: /^Filters/ }));
-    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "bb" }));
+    fireEvent.click(
+      screen.getByRole("menuitemcheckbox", { name: "ThinkDeepWide" }),
+    );
     fireEvent.click(
       screen.getByRole("menuitemcheckbox", { name: "Claude Code" }),
     );
@@ -846,7 +855,7 @@ describe("SkillsLibrary library detail routing", () => {
     renderLibrarySkillRoute();
 
     expect(screen.getByText("Loading skill")).toBeTruthy();
-    expect(screen.queryByText("New bb skill")).toBeNull();
+    expect(screen.queryByText("New ThinkDeepWide skill")).toBeNull();
   });
 
   it("shows a retryable detail error when the skill library fails to load", async () => {
@@ -858,7 +867,7 @@ describe("SkillsLibrary library detail routing", () => {
 
     expect(await screen.findByText("Couldn't load skill.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
-    expect(screen.queryByText("New bb skill")).toBeNull();
+    expect(screen.queryByText("New ThinkDeepWide skill")).toBeNull();
   });
 
   it("shows not found on an unknown library skill detail route", async () => {
@@ -868,12 +877,121 @@ describe("SkillsLibrary library detail routing", () => {
 
     const notFound = await screen.findByText("Skill not found.");
     expect(notFound.closest("[data-resource-detail-state]")).not.toBeNull();
-    expect(screen.queryByText("New bb skill")).toBeNull();
+    expect(screen.queryByText("New ThinkDeepWide skill")).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 
 describe("SkillsLibrary registry detail lifecycle", () => {
+  it("installs a registry skill to ThinkDeepWide user skills and refreshes its installed state", async () => {
+    const registrySkill = makeRegistrySkill();
+    const installedSkill = makeSkill({
+      name: registrySkill.skillId,
+      provider: null,
+      scope: "bb-user",
+      filePath: "/server/data/skills/useful-skill/SKILL.md",
+      registrySkillId: registrySkill.id,
+    });
+    let installed = false;
+    vi.spyOn(sdk.skills, "list").mockImplementation(async () => ({
+      skills: installed ? [installedSkill] : [],
+    }));
+    let resolveInstall:
+      | ((result: { ok: true; filePath: string }) => void)
+      | undefined;
+    const installation = new Promise<{ ok: true; filePath: string }>(
+      (resolve) => {
+        resolveInstall = resolve;
+      },
+    );
+    const install = vi
+      .spyOn(sdk.skills.registry, "install")
+      .mockImplementation(({ registrySkillId }) => {
+        expect(registrySkillId).toBe(registrySkill.id);
+        installed = true;
+        return installation;
+      });
+    stubRegistryFetch(registrySkill);
+    renderRegistrySkillRoute();
+
+    const installButton = await screen.findByRole("button", {
+      name: "Install Useful skill to ThinkDeepWide user skills on this server",
+    });
+    expect(
+      screen.getByText("Installs to ThinkDeepWide user skills on this server."),
+    ).toBeTruthy();
+
+    fireEvent.click(installButton);
+
+    await waitFor(() => expect(install).toHaveBeenCalledTimes(1));
+    expect(installButton.getAttribute("aria-busy")).toBe("true");
+    expect(installButton.textContent).toContain("Installing");
+    resolveInstall?.({ ok: true, filePath: installedSkill.filePath });
+    expect(
+      await screen.findByLabelText(
+        "Installed in ThinkDeepWide user skills on this server",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Installed in ThinkDeepWide user skills on this server.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("shows a retry after registry installation fails", async () => {
+    const registrySkill = makeRegistrySkill();
+    vi.spyOn(sdk.skills, "list").mockResolvedValue({ skills: [] });
+    const install = vi
+      .spyOn(sdk.skills.registry, "install")
+      .mockRejectedValueOnce(new Error("install failed"))
+      .mockResolvedValueOnce({
+        ok: true,
+        filePath: "/server/data/skills/useful-skill/SKILL.md",
+      });
+    stubRegistryFetch(registrySkill);
+    renderRegistrySkillRoute();
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Install Useful skill to ThinkDeepWide user skills on this server",
+      }),
+    );
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Couldn't install this skill.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(install).toHaveBeenCalledTimes(2));
+  });
+
+  it("does not treat a project-scoped registry skill as installed for ThinkDeepWide user skills", async () => {
+    const registrySkill = makeRegistrySkill();
+    vi.spyOn(sdk.skills, "list").mockResolvedValue({
+      skills: [
+        makeSkill({
+          name: registrySkill.skillId,
+          provider: null,
+          scope: "bb-project",
+          registrySkillId: registrySkill.id,
+        }),
+      ],
+    });
+    stubRegistryFetch(registrySkill);
+    renderRegistrySkillRoute();
+
+    expect(
+      await screen.findByRole("button", {
+        name: "Install Useful skill to ThinkDeepWide user skills on this server",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByLabelText(
+        "Installed in ThinkDeepWide user skills on this server",
+      ),
+    ).toBeNull();
+  });
+
   it("does not offer installation when a direct registry source is unavailable", async () => {
     const registrySkill = makeRegistrySkill();
     vi.spyOn(sdk.skills, "list").mockResolvedValue({ skills: [] });
@@ -917,7 +1035,7 @@ describe("SkillsLibrary registry detail lifecycle", () => {
     );
 
     let forkButton = await screen.findByRole("button", {
-      name: "Fork Useful skill into a new bb skill",
+      name: "Fork Useful skill into a new ThinkDeepWide skill",
     });
     expect(screen.queryByRole("tab")).toBeNull();
     const registryListRequests = () =>
@@ -936,7 +1054,7 @@ describe("SkillsLibrary registry detail lifecycle", () => {
     ).toBeTruthy();
     fireEvent.click(screen.getByText("go-browse"));
     forkButton = await screen.findByRole("button", {
-      name: "Fork Useful skill into a new bb skill",
+      name: "Fork Useful skill into a new ThinkDeepWide skill",
     });
     expect(registryListRequests()).toHaveLength(1);
 
@@ -1259,11 +1377,11 @@ describe("RegistrySkillsBrowsePage", () => {
     expect(screen.getAllByText("by owner/repo").length).toBeGreaterThan(0);
     expect(
       screen.getByRole("button", {
-        name: "Fork Alpha into a new bb skill",
+        name: "Fork Alpha into a new ThinkDeepWide skill",
       }).textContent,
     ).toBe("");
     const zuluCreate = screen.getByRole("button", {
-      name: "Fork Zulu into a new bb skill",
+      name: "Fork Zulu into a new ThinkDeepWide skill",
     });
     fireEvent.click(zuluCreate);
     expect(onFork).toHaveBeenCalledWith(zulu);
@@ -1438,6 +1556,42 @@ describe("SkillsLibrary registry browse paging", () => {
 });
 
 describe("RegistrySkillDetailView reference creation", () => {
+  it("localizes direct installation controls for Simplified Chinese", () => {
+    const registrySkill = makeRegistrySkill();
+    renderDom(
+      <AppLocaleOverrideProvider locale="zh-Hans">
+        <RegistrySkillDetailView
+          skill={registrySkill}
+          detail={{
+            id: registrySkill.id,
+            source: registrySkill.source,
+            skillId: registrySkill.skillId,
+            hash: null,
+            files: [{ path: "SKILL.md", contents: "# Useful skill" }],
+          }}
+          localSkill={null}
+          localPath={null}
+          installError={false}
+          installPending={false}
+          onInstall={() => {}}
+          onRetry={() => {}}
+          onFork={() => {}}
+          onEditLocalSkill={() => {}}
+        />
+      </AppLocaleOverrideProvider>,
+    );
+
+    expect(
+      screen.getByRole("button", {
+        name: "将 Useful skill 安装到此服务器的 ThinkDeepWide 用户技能",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText("安装")).toBeTruthy();
+    expect(
+      screen.getByText("会安装到此服务器的 ThinkDeepWide 用户技能。"),
+    ).toBeTruthy();
+  });
+
   it("keeps forking available whether or not a local copy exists", () => {
     const registrySkill = makeRegistrySkill();
     const onFork = vi.fn();
@@ -1452,6 +1606,9 @@ describe("RegistrySkillDetailView reference creation", () => {
       },
       localSkill: null,
       localPath: null,
+      installError: false,
+      installPending: false,
+      onInstall: () => {},
       onRetry: () => {},
       onFork,
       onEditLocalSkill: () => {},
@@ -1459,12 +1616,16 @@ describe("RegistrySkillDetailView reference creation", () => {
     const view = renderDom(<RegistrySkillDetailView {...props} />);
 
     const forkButton = screen.getByRole("button", {
-      name: "Fork Useful skill into a new bb skill",
+      name: "Fork Useful skill into a new ThinkDeepWide skill",
     });
     expect(forkButton.textContent).toContain("Fork");
     fireEvent.click(forkButton);
     expect(onFork).toHaveBeenCalledWith(registrySkill);
-    expect(screen.queryByRole("button", { name: /Save .* to bb/ })).toBeNull();
+    expect(
+      screen.getByRole("button", {
+        name: "Install Useful skill to ThinkDeepWide user skills on this server",
+      }),
+    ).toBeTruthy();
 
     view.rerender(
       <RegistrySkillDetailView
@@ -1480,10 +1641,15 @@ describe("RegistrySkillDetailView reference creation", () => {
     );
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Fork Useful skill into a new bb skill",
+        name: "Fork Useful skill into a new ThinkDeepWide skill",
       }),
     );
     expect(onFork).toHaveBeenCalledTimes(2);
+    expect(
+      screen.getByLabelText(
+        "Installed in ThinkDeepWide user skills on this server",
+      ),
+    ).toBeTruthy();
   });
 });
 
@@ -1502,7 +1668,7 @@ describe("SkillDetailDialogView", () => {
     expect(screen.queryByRole("button", { name: "bb-cli actions" })).toBeNull();
     fireEvent.pointerMove(official);
     expect((await screen.findByRole("tooltip")).textContent).toBe(
-      "Ships with bb",
+      "Ships with ThinkDeepWide",
     );
   });
 
@@ -1528,7 +1694,7 @@ describe("SkillDetailDialogView", () => {
         manageable: false,
       }),
       accessibleLabel:
-        "plugin-notes is included with Skill catalog fixture (bb plugin)",
+        "plugin-notes is included with Skill catalog fixture (ThinkDeepWide plugin)",
       tooltipName: "Skill catalog fixture plugin.",
       providerIcon: "bb",
     },

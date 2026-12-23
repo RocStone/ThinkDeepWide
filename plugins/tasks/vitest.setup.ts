@@ -1,7 +1,20 @@
+/// <reference types="vitest/jsdom" />
+
 import { configure } from "@testing-library/react";
 import { beforeEach } from "vitest";
 
 configure({ asyncUtilTimeout: 8_000 });
+
+if (typeof window !== "undefined" && typeof jsdom !== "undefined") {
+  Object.defineProperty(window, "localStorage", {
+    configurable: true,
+    value: jsdom.window.localStorage,
+  });
+  Object.defineProperty(window, "sessionStorage", {
+    configurable: true,
+    value: jsdom.window.sessionStorage,
+  });
+}
 
 if (typeof Element !== "undefined" && !Element.prototype.scrollIntoView) {
   Object.defineProperty(Element.prototype, "scrollIntoView", {

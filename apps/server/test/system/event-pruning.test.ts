@@ -104,7 +104,7 @@ function seedNoiseRows(
       threadId: args.threadId,
       providerThreadId: "provider-thread-1",
       sequence,
-      scope: turnScope(`turn-${sequence}`),
+      scope: turnScope("noise-turn"),
       type: "thread/tokenUsage/updated",
       itemId: null,
       itemKind: null,

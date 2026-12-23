@@ -120,6 +120,24 @@ function sseResponse(events: JsonValue[]): Response {
   );
 }
 
+function unsupportedNoneReasoningResponse(status: 400 | 422): Response {
+  return new Response(
+    JSON.stringify({
+      error: {
+        type: "invalid_request_error",
+        param: "reasoning.effort",
+        code: "invalid_value",
+        message:
+          "Invalid value: 'none'. Supported values are: 'low', 'medium', and 'high'.",
+      },
+    }),
+    {
+      status,
+      headers: { "content-type": "application/json" },
+    },
+  );
+}
+
 function stalledSseResponse(): Response {
   return new Response(new ReadableStream<Uint8Array>(), {
     status: 200,
@@ -312,6 +330,130 @@ describe("Codex ChatGPT client", () => {
     });
   });
 
+  it("copies token usage from a completed Codex response", async () => {
+    const homeDir = await makeTempHome();
+    const accessToken = createAccessToken({
+      accountId: "account-123",
+      expSeconds: Math.floor(Date.now() / 1000) + 3600,
+    });
+    await writeCodexAuth({
+      homeDir,
+      accessToken,
+      refreshToken: "refresh-token",
+    });
+    const fetchMock = setupFetchMock();
+    fetchMock.mockResolvedValueOnce(
+      sseResponse([
+        {
+          type: "response.output_text.delta",
+          delta: '{"title":"Short title"}',
+        },
+        {
+          type: "response.completed",
+          response: {
+            usage: {
+              input_tokens: 20,
+              input_tokens_details: { cached_tokens: 4 },
+              output_tokens: 8,
+              total_tokens: 28,
+            },
+            output: [
+              {
+                content: [
+                  { type: "output_text", text: '{"title":"Short title"}' },
+                ],
+              },
+            ],
+          },
+        },
+      ]),
+    );
+
+    const result = await completeCodexInference({
+      serviceId: "codex",
+      model: "gpt-5.6-luna",
+      reasoningEffort: "none",
+      prompt: "Return a title",
+      outputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          title: { type: "string" },
+        },
+      },
+      timeoutMs: 10000,
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      model: "gpt-5.6-luna",
+      value: { title: "Short title" },
+      usage: {
+        cachedInputTokens: 4,
+        inputTokens: 20,
+        outputTokens: 8,
+        totalTokens: 28,
+      },
+    });
+  });
+
+  it("retries ChatGPT auth once with low when none is explicitly unsupported", async () => {
+    const homeDir = await makeTempHome();
+    const accessToken = createAccessToken({
+      accountId: "account-123",
+      expSeconds: Math.floor(Date.now() / 1000) + 3600,
+    });
+    await writeCodexAuth({
+      homeDir,
+      accessToken,
+      refreshToken: "refresh-token",
+    });
+    const fetchMock = setupFetchMock();
+    fetchMock
+      .mockResolvedValueOnce(unsupportedNoneReasoningResponse(400))
+      .mockResolvedValueOnce(
+        sseResponse([
+          {
+            type: "response.output_text.delta",
+            delta: '{"title":"Fallback title"}',
+          },
+        ]),
+      );
+
+    const result = await completeCodexInference({
+      serviceId: "codex",
+      model: "gpt-5.6-luna",
+      reasoningEffort: "none",
+      prompt: "Return a title",
+      outputSchema: {
+        type: "object",
+        properties: { title: { type: "string" } },
+      },
+      timeoutMs: 10000,
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      model: "gpt-5.6-luna",
+      value: { title: "Fallback title" },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [, firstInit] = requiredFetchCall(fetchMock, 0);
+    const [, fallbackInit] = requiredFetchCall(fetchMock, 1);
+    expect(JSON.parse(textBodyFromInit(firstInit)).reasoning).toEqual({
+      effort: "none",
+    });
+    expect(JSON.parse(textBodyFromInit(fallbackInit)).reasoning).toEqual({
+      effort: "low",
+    });
+    expect(headersFromInit(fallbackInit).get("authorization")).toBe(
+      `Bearer ${accessToken}`,
+    );
+    expect(headersFromInit(fallbackInit).get("chatgpt-account-id")).toBe(
+      "account-123",
+    );
+  });
+
   it("runs structured inference with Codex API key auth from ~/.codex/auth.json", async () => {
     const homeDir = await makeTempHome();
     await writeCodexApiKeyAuth({
@@ -369,6 +511,86 @@ describe("Codex ChatGPT client", () => {
         },
       },
     });
+  });
+
+  it("retries API key auth once with low when none is explicitly unsupported", async () => {
+    const homeDir = await makeTempHome();
+    await writeCodexApiKeyAuth({
+      homeDir,
+      apiKey: "sk-codex-api-key",
+    });
+    const fetchMock = setupFetchMock();
+    fetchMock
+      .mockResolvedValueOnce(unsupportedNoneReasoningResponse(422))
+      .mockResolvedValueOnce(
+        sseResponse([
+          {
+            type: "response.output_text.delta",
+            delta: '{"title":"Fallback title"}',
+          },
+        ]),
+      );
+
+    const result = await completeCodexInference({
+      serviceId: "codex",
+      model: "gpt-5.6-luna",
+      reasoningEffort: "none",
+      prompt: "Return a title",
+      outputSchema: {
+        type: "object",
+        properties: { title: { type: "string" } },
+      },
+      timeoutMs: 10000,
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      model: "gpt-5.6-luna",
+      value: { title: "Fallback title" },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [, firstInit] = requiredFetchCall(fetchMock, 0);
+    const [, fallbackInit] = requiredFetchCall(fetchMock, 1);
+    expect(JSON.parse(textBodyFromInit(firstInit)).reasoning).toEqual({
+      effort: "none",
+    });
+    expect(JSON.parse(textBodyFromInit(fallbackInit)).reasoning).toEqual({
+      effort: "low",
+    });
+    expect(headersFromInit(fallbackInit).get("authorization")).toBe(
+      "Bearer sk-codex-api-key",
+    );
+    expect(headersFromInit(fallbackInit).get("chatgpt-account-id")).toBeNull();
+  });
+
+  it("does not retry a generic bad request after a none reasoning request", async () => {
+    const homeDir = await makeTempHome();
+    await writeCodexApiKeyAuth({
+      homeDir,
+      apiKey: "sk-codex-api-key",
+    });
+    const fetchMock = setupFetchMock();
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ error: { message: "Invalid request body." } }),
+        {
+          status: 400,
+          headers: { "content-type": "application/json" },
+        },
+      ),
+    );
+
+    await expect(
+      completeCodexInference({
+        serviceId: "codex",
+        model: "gpt-5.6-luna",
+        reasoningEffort: "none",
+        prompt: "Return a title",
+        outputSchema: { type: "object" },
+        timeoutMs: 10000,
+      }),
+    ).rejects.toMatchObject({ detailCode: "codex_request_failed" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("classifies streamed overload failures as service unavailable", async () => {
@@ -743,7 +965,7 @@ describe("Codex ChatGPT client", () => {
     expect(thrown).toMatchObject({
       detailCode: "codex_service_unavailable",
       message:
-        "Codex transcription request failed with HTTP 403: chatgpt.com answered with a Cloudflare challenge that bb cannot solve. Retry, or set BB_TRANSCRIPTION to an openai/ model with OPENAI_API_KEY.",
+        "Codex transcription request failed with HTTP 403: chatgpt.com answered with a Cloudflare challenge that ThinkDeepWide cannot solve. Retry, or set BB_TRANSCRIPTION to an openai/ model with OPENAI_API_KEY.",
     });
   });
 

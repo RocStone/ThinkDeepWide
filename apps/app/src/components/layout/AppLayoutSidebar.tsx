@@ -11,6 +11,8 @@ interface AppLayoutSidebarProps {
   onResizeMouseDown: (event: ReactMouseEvent<HTMLDivElement>) => void;
   isResizing: boolean;
   appRoutePath: string;
+  appRouteState?: unknown;
+  toolsBackRouteState?: unknown;
   settingsRoutePath: string;
   toolsBackRoutePath: string;
   toolsRoutePath?: string;
@@ -21,6 +23,8 @@ export function AppLayoutSidebar({
   onResizeMouseDown,
   isResizing,
   appRoutePath,
+  appRouteState,
+  toolsBackRouteState,
   settingsRoutePath,
   toolsBackRoutePath,
   toolsRoutePath,
@@ -50,6 +54,7 @@ export function AppLayoutSidebar({
             isResizing={isResizing}
             showTopReserve={true}
             appRoutePath={appRoutePath}
+            appRouteState={appRouteState}
             mobileHosted
           />
         ) : null}
@@ -59,6 +64,7 @@ export function AppLayoutSidebar({
             isResizing={isResizing}
             showTopReserve={true}
             appRoutePath={toolsBackRoutePath}
+            appRouteState={toolsBackRouteState}
             mobileHosted
           />
         ) : null}
@@ -73,6 +79,7 @@ export function AppLayoutSidebar({
         isResizing={isResizing}
         showTopReserve={true}
         appRoutePath={appRoutePath}
+        appRouteState={appRouteState}
       />
     );
   }
@@ -84,6 +91,7 @@ export function AppLayoutSidebar({
         isResizing={isResizing}
         showTopReserve={true}
         appRoutePath={toolsBackRoutePath}
+        appRouteState={toolsBackRouteState}
       />
     );
   }

@@ -12,11 +12,12 @@ const bbDesktopDownloadStateSchema = z.enum([
 ]);
 
 export const bbDesktopInfoSchema = z.object({
+  cachedUpdateBytes: z.number().int().min(0).safe().optional(),
   downloadState: bbDesktopDownloadStateSchema.optional(),
   lastCheckedAt: isoUtcDateTimeSchema.nullable(),
   latestVersion: z.string().min(1).nullable(),
   pendingVersion: z.string().min(1).nullable(),
-  platform: z.enum(["macos", "linux"]),
+  platform: z.enum(["macos", "linux", "windows"]),
   serverDaemonLogsAvailable: z.boolean().optional(),
   updateAvailable: z.boolean(),
   updateDownloaded: z.boolean(),
@@ -46,6 +47,7 @@ export type BbDesktopCloseWindowRequestHandler = () => boolean;
 export interface BbDesktopApi extends BbDesktopInfo {
   browser: BbDesktopBrowserApi;
   checkForUpdates(): Promise<BbDesktopInfo>;
+  clearUpdateCache?(): Promise<void>;
   getInfo(): Promise<BbDesktopInfo>;
   getWindowState?(): Promise<BbDesktopWindowState>;
   installUpdate(): Promise<void>;

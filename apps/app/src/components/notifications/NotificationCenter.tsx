@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "@bb/shared-ui/icon";
 import { Popover, PopoverAnchor, PopoverContent } from "@bb/shared-ui/popover";
 import {
@@ -158,12 +158,44 @@ export function NotificationCenter() {
     return true;
   });
 
+  const openedAtRef = useRef<number | null>(null);
+  const wasOpenRef = useRef(false);
+  useLayoutEffect(() => {
+    if (open) {
+      if (!wasOpenRef.current) {
+        openedAtRef.current = performance.now();
+      }
+    } else {
+      openedAtRef.current = null;
+    }
+    wasOpenRef.current = open;
+  }, [open]);
   useEffect(() => {
     if (!open) {
       return;
     }
     appToast.dismiss();
   }, [open]);
+  const retainOpenThroughToastDismiss = (event: {
+    preventDefault: () => void;
+    target: EventTarget | null;
+  }) => {
+    const target = event.target;
+    const insideToast =
+      target instanceof Element &&
+      Boolean(
+        target.closest(
+          ".bb-app-toast, [data-sonner-toast], [data-sonner-toaster]",
+        ),
+      );
+    const openedAt = openedAtRef.current;
+    if (
+      insideToast ||
+      (openedAt !== null && performance.now() - openedAt < 300)
+    ) {
+      event.preventDefault();
+    }
+  };
 
   return (
     <Popover
@@ -191,6 +223,9 @@ export function NotificationCenter() {
         data-testid="notification-center"
         className="w-96 max-w-[calc(100vw-2rem)] p-0"
         mobileClassName="p-0"
+        onFocusOutside={retainOpenThroughToastDismiss}
+        onInteractOutside={retainOpenThroughToastDismiss}
+        onPointerDownOutside={retainOpenThroughToastDismiss}
       >
         <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
           <div className="text-sm font-medium leading-5">Notifications</div>

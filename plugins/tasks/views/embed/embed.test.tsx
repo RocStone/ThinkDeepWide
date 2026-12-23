@@ -274,7 +274,11 @@ describe("Task embed panel", () => {
   it("renders the task detail for the panel params and links to the app", async () => {
     const slot = renderSlot(
       app.threadPanelActions[0]!,
-      { threadId: "thr_1", params: { taskKey: "TSK-4" } },
+      {
+        threadId: "thr_1",
+        params: { taskKey: "TSK-4" },
+        experimental_closePanel: vi.fn(),
+      },
       {
         rpc: taskDetailRpc(() => ({ task })),
       },
@@ -292,7 +296,11 @@ describe("Task embed panel", () => {
     let title = "Stale embedded detail";
     const slot = renderSlot(
       app.threadPanelActions[0]!,
-      { threadId: "thr_1", params: { taskKey: "TSK-4" } },
+      {
+        threadId: "thr_1",
+        params: { taskKey: "TSK-4" },
+        experimental_closePanel: vi.fn(),
+      },
       {
         realtimeConnectionState: "connected",
         rpc: taskDetailRpc(() => ({ task: { ...task, title } })),
@@ -310,7 +318,11 @@ describe("Task embed panel", () => {
   it("shows a hint when opened without a task key", () => {
     const slot = renderSlot(
       app.threadPanelActions[0]!,
-      { threadId: "thr_1", params: null },
+      {
+        threadId: "thr_1",
+        params: null,
+        experimental_closePanel: vi.fn(),
+      },
       { rpc: {} },
     );
     slot.getByText("Open a task card from a message to view it here.");

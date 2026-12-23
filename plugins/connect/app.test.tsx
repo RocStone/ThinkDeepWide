@@ -328,7 +328,7 @@ describe("connect settings section", () => {
         rpc: {
           status: () => connected({ shares: [] }),
           expose: () => {
-            throw new Error("this bb is not connected to getbb.app");
+            throw new Error("this tdw is not connected to getbb.app");
           },
         },
       },
@@ -349,7 +349,7 @@ describe("connect settings section", () => {
         input: { port: 8080 },
       }),
     );
-    await slot.findByText(/this bb is not connected to getbb.app/);
+    await slot.findByText(/this tdw is not connected to getbb.app/);
   });
 
   it("hides mobile pairing unless the mobileApp experiment is on", async () => {
@@ -415,7 +415,7 @@ describe("connect settings section", () => {
       name: "QR code to pair the bb mobile app",
     })) as HTMLImageElement;
     expect(qr.src.startsWith("data:image/png")).toBe(true);
-    slot.getByText(/bb connect machine-code/);
+    slot.getByText(/tdw connect machine-code/);
   });
 
   it("an expired mobile pairing code offers a fresh one", async () => {

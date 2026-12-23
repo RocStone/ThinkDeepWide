@@ -172,6 +172,9 @@ interface RefreshEnvironmentWorkspaceArgs {
 
 export interface RuntimeManagerOptions {
   bridgeBundleDir?: AgentRuntimeOptions["bridgeBundleDir"];
+  codexAppServerPath?: AgentRuntimeOptions["codexAppServerPath"];
+  codexCliPath?: AgentRuntimeOptions["codexCliPath"];
+  codexSqliteHome?: AgentRuntimeOptions["codexSqliteHome"];
   createRuntime?: (options: AgentRuntimeOptions) => AgentRuntime;
   dataDir?: string;
   dataDirSkillsRootPath?: string | null;
@@ -255,12 +258,25 @@ function shellEnvEquals(
   return leftEntries.every(([key, value]) => right[key] === value);
 }
 
+const PROVIDER_PROCESS_ENV_FROM_SHELL = [
+  "PATH",
+  "CODEX_SESSION_STATE_HOME",
+  "CODEX_SQLITE_HOME",
+  "GROK_SESSION_STATE_HOME",
+  "BB_GROK_CLI_PATH",
+  "BB_CODEX_BRIDGE_APP_SERVER_COMMAND",
+  "BB_CODEX_BRIDGE_APP_SERVER_ARGS",
+] as const;
+
 function providerProcessEnvFromShellEnv(
   shellEnv: NonNullable<AgentRuntimeOptions["shellEnv"]>,
 ): Record<string, string> | null {
   const env: Record<string, string> = {};
-  if (shellEnv.PATH) {
-    env.PATH = shellEnv.PATH;
+  for (const key of PROVIDER_PROCESS_ENV_FROM_SHELL) {
+    const value = shellEnv[key];
+    if (value !== undefined && value !== "") {
+      env[key] = value;
+    }
   }
   const recordDir = process.env.BB_PROVIDER_BRIDGE_RECORD_DIR;
   if (recordDir) {
@@ -325,6 +341,25 @@ export class RuntimeManager {
       roots.push(args.threadStorageRootPath);
     }
     return [...new Set(roots)];
+  }
+
+  private runtimeLaunchOptions(): Pick<
+    AgentRuntimeOptions,
+    | "codexAppServerPath"
+    | "codexCliPath"
+    | "codexSqliteHome"
+  > {
+    return {
+      ...(this.options.codexCliPath !== undefined
+        ? { codexCliPath: this.options.codexCliPath }
+        : {}),
+      ...(this.options.codexAppServerPath !== undefined
+        ? { codexAppServerPath: this.options.codexAppServerPath }
+        : {}),
+      ...(this.options.codexSqliteHome !== undefined
+        ? { codexSqliteHome: this.options.codexSqliteHome }
+        : {}),
+    };
   }
 
   get(environmentId: string): RuntimeEntry | undefined {
@@ -1277,6 +1312,7 @@ export class RuntimeManager {
     runtime = this.createRuntime({
       workspacePath,
       additionalWorkspaceWriteRoots: [],
+      ...this.runtimeLaunchOptions(),
       ...(providerProcessEnv ? { env: providerProcessEnv } : {}),
       shellEnv,
       threadStorageRootPath: this.options.threadStorageRootPath ?? undefined,
@@ -1345,6 +1381,7 @@ export class RuntimeManager {
     runtime = this.createRuntime({
       workspacePath: workspace.path,
       additionalWorkspaceWriteRoots,
+      ...this.runtimeLaunchOptions(),
       ...(args.skillConfig ? { skillRoots: args.skillConfig.skillRoots } : {}),
       ...(providerProcessEnv ? { env: providerProcessEnv } : {}),
       shellEnv,

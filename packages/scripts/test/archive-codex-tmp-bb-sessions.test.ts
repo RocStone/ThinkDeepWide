@@ -3,12 +3,14 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  buildRemoteArchivePlan,
   buildMatchingThreadIdsSql,
   buildMatchingThreadPreviewSql,
   escapeSqlString,
   parseArchiveTmpBbSessionsArgs,
   parseThreadPreviewRows,
   renderHelpText,
+  resolveCodexAppServerLaunchSpec,
   resolveCodexStateDbPath,
 } from "../src/commands/archive-codex-tmp-bb-sessions.js";
 
@@ -24,13 +26,17 @@ describe("archive-codex-tmp-bb-sessions", () => {
   it("defaults to archiving bb test temp dirs from ~/.codex", () => {
     const parsedArgs = parseArchiveTmpBbSessionsArgs(
       [],
-      { CODEX_BIN: "/custom/codex" },
+      {
+        BB_CODEX_APP_SERVER_PATH: "/custom/codex-app-server",
+        BB_CODEX_CLI_PATH: "/custom/codex",
+      },
       "/Users/tester",
     );
 
     expect(parsedArgs.help).toBe(false);
     expect(parsedArgs.options).toEqual({
-      codexBin: "/custom/codex",
+      codexAppServerPath: "/custom/codex-app-server",
+      codexCliPath: "/custom/codex",
       codexHome: path.join("/Users/tester", ".codex"),
       concurrency: 25,
       dryRun: false,
@@ -65,8 +71,9 @@ describe("archive-codex-tmp-bb-sessions", () => {
         "--pattern",
         "/tmp/custom-bb-*",
         "--codex-home=~/custom-codex",
-        "--codex-bin",
+        "--codex-cli-path",
         "~/bin/codex",
+        "--codex-app-server-path=~/bin/codex-app-server",
         "--concurrency=7",
       ],
       {},
@@ -74,7 +81,8 @@ describe("archive-codex-tmp-bb-sessions", () => {
     );
 
     expect(parsedArgs.options).toEqual({
-      codexBin: path.join("/Users/tester", "bin", "codex"),
+      codexAppServerPath: path.join("/Users/tester", "bin", "codex-app-server"),
+      codexCliPath: path.join("/Users/tester", "bin", "codex"),
       codexHome: path.join("/Users/tester", "custom-codex"),
       concurrency: 7,
       dryRun: true,
@@ -103,6 +111,84 @@ describe("archive-codex-tmp-bb-sessions", () => {
     expect(() =>
       parseArchiveTmpBbSessionsArgs(["--concurrency", "0"], {}, "/tmp"),
     ).toThrow("--concurrency must be a positive integer");
+    expect(() =>
+      parseArchiveTmpBbSessionsArgs(
+        ["--ssh-host", "remote-host"],
+        {},
+        "/Users/tester",
+      ),
+    ).toThrow("--ssh-host requires --remote-stage-dir");
+    expect(() =>
+      parseArchiveTmpBbSessionsArgs(
+        ["--remote-stage-dir", "/tmp/stage"],
+        {},
+        "/Users/tester",
+      ),
+    ).toThrow("--remote-stage-dir requires --ssh-host");
+    expect(() =>
+      parseArchiveTmpBbSessionsArgs(
+        [
+          "--ssh-host",
+          "remote-host;touch /tmp/pwned",
+          "--remote-stage-dir",
+          "/tmp/stage",
+        ],
+        {},
+        "/Users/tester",
+      ),
+    ).toThrow("--ssh-host must be an SSH host alias");
+  });
+
+  it("builds an isolated remote cleanup plan without forwarding SSH recursion or auth files", () => {
+    const parsedArgs = parseArchiveTmpBbSessionsArgs(
+      [
+        "--ssh-host",
+        "remote-host",
+        "--remote-stage-dir",
+        "/data/runtime/bb-maintenance",
+        "--codex-home",
+        "/home/tester/.codex",
+        "--codex-cli-path",
+        "/home/tester/bin/codex",
+        "--codex-app-server-path",
+        "/data/engine/codex-app-server",
+        "--pattern",
+        "/home/tester/projects/test-workspaces/*",
+        "--dry-run",
+      ],
+      {},
+      "/Users/tester",
+    );
+
+    const plan = buildRemoteArchivePlan({
+      localScriptPath:
+        "/repo/packages/scripts/dist/commands/archive-codex-tmp-bb-sessions.js",
+      options: parsedArgs.options,
+    });
+
+    expect(plan.createStageDir).toEqual({
+      command: "ssh",
+      args: [
+        "-T",
+        "remote-host",
+        "'mkdir' '-p' '--' '/data/runtime/bb-maintenance'",
+      ],
+    });
+    expect(plan.copyScript).toEqual({
+      command: "scp",
+      args: [
+        "/repo/packages/scripts/dist/commands/archive-codex-tmp-bb-sessions.js",
+        "remote-host:/data/runtime/bb-maintenance/archive-codex-tmp-bb-sessions.js",
+      ],
+    });
+    expect(plan.runScript.command).toBe("ssh");
+    expect(plan.runScript.args).toEqual([
+      "-T",
+      "remote-host",
+      "'node' '/data/runtime/bb-maintenance/archive-codex-tmp-bb-sessions.js' '--codex-home' '/home/tester/.codex' '--codex-cli-path' '/home/tester/bin/codex' '--codex-app-server-path' '/data/engine/codex-app-server' '--concurrency' '25' '--pattern' '/home/tester/projects/test-workspaces/*' '--dry-run'",
+    ]);
+    expect(JSON.stringify(plan)).not.toContain("auth.json");
+    expect(JSON.stringify(plan)).not.toContain("--ssh-host");
   });
 
   it("documents the command and default pattern", () => {
@@ -114,6 +200,35 @@ describe("archive-codex-tmp-bb-sessions", () => {
     expect(help).toContain("*/bb-qa-smoke-*");
     expect(help).toContain("repeatable");
     expect(help).toContain("state_<n>.sqlite");
+    expect(help).toContain("--codex-cli-path <path>");
+    expect(help).toContain("--codex-app-server-path <path>");
+    expect(help).toContain("--ssh-host <host>");
+    expect(help).toContain("--remote-stage-dir <path>");
+  });
+
+  it("uses the complete CLI and app-server subcommand when no standalone path is configured", () => {
+    expect(
+      resolveCodexAppServerLaunchSpec({
+        appServerArgs: ["--listen", "stdio://"],
+        codexCliPath: "/custom/codex",
+      }),
+    ).toEqual({
+      args: ["app-server", "--listen", "stdio://"],
+      command: "/custom/codex",
+    });
+  });
+
+  it("launches a configured standalone App Server without an app-server subcommand", () => {
+    expect(
+      resolveCodexAppServerLaunchSpec({
+        appServerArgs: ["--listen", "stdio://"],
+        codexAppServerPath: "/custom/codex-app-server",
+        codexCliPath: "/custom/codex",
+      }),
+    ).toEqual({
+      args: ["--listen", "stdio://"],
+      command: "/custom/codex-app-server",
+    });
   });
 
   it("resolves the highest numbered Codex state DB", () => {

@@ -17,6 +17,7 @@ import { Button } from "@bb/shared-ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogClose,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -26,11 +27,14 @@ import { Input } from "@bb/shared-ui/input";
 import { cn } from "@bb/shared-ui/lib/utils";
 import { RemotePathBrowser } from "@/components/dialogs/RemotePathBrowser";
 import { MachineStatusDot } from "@/components/machines/MachineStatusDot";
+import { getMutationErrorMessage } from "@/lib/mutation-errors";
 import { usePointerCoarse } from "@bb/shared-ui/hooks/use-pointer-coarse";
 
 export type ProjectPathDialogTarget =
   | {
       kind: "create";
+      allowedHostIds?: readonly string[];
+      remote?: boolean;
     }
   | {
       kind: "update";
@@ -106,10 +110,10 @@ interface PlatformCopy {
   placeholder: string;
 }
 
-function getDialogTitle(kind: ProjectPathDialogTarget["kind"]): string {
-  switch (kind) {
+function getDialogTitle(target: ProjectPathDialogTarget): string {
+  switch (target.kind) {
     case "create":
-      return "Add project";
+      return target.remote === true ? "New remote project" : "Add project";
     case "update":
       return "Update project path";
     case "add-source":
@@ -117,7 +121,25 @@ function getDialogTitle(kind: ProjectPathDialogTarget["kind"]): string {
   }
 }
 
-function getDialogSubmitLabel(kind: ProjectPathDialogTarget["kind"]): string {
+function getRemoteEmptyCopy(hasRemoteHosts: boolean): string {
+  return hasRemoteHosts
+    ? "No remote machine is online. Reconnect it from Settings → Machines, then try again."
+    : "Connect a remote machine from Settings → Machines, then choose its folder.";
+}
+
+function getDialogSubmitLabel(
+  kind: ProjectPathDialogTarget["kind"],
+  pending: boolean,
+): string {
+  if (pending) {
+    switch (kind) {
+      case "create":
+      case "add-source":
+        return "Adding...";
+      case "update":
+        return "Saving...";
+    }
+  }
   switch (kind) {
     case "create":
       return "Add project";
@@ -125,6 +147,17 @@ function getDialogSubmitLabel(kind: ProjectPathDialogTarget["kind"]): string {
       return "Save path";
     case "add-source":
       return "Add source";
+  }
+}
+
+function getSubmitErrorFallback(kind: ProjectPathDialogTarget["kind"]): string {
+  switch (kind) {
+    case "create":
+      return "Failed to add project.";
+    case "update":
+      return "Failed to save path.";
+    case "add-source":
+      return "Failed to add source.";
   }
 }
 
@@ -157,16 +190,27 @@ export function ProjectPathDialogContent({
 }: ProjectPathDialogContentProps) {
   const inputId = useId();
   const isPointerCoarse = usePointerCoarse();
-  const machineOptions = target.kind === "create" ? hosts : undefined;
+  const remoteConstrained = target.kind === "create" && target.remote === true;
+  const machineOptions =
+    target.kind === "create"
+      ? hosts?.filter((host) =>
+          remoteConstrained
+            ? (target.allowedHostIds?.includes(host.id) ?? false)
+            : target.allowedHostIds === undefined
+              ? true
+              : target.allowedHostIds.includes(host.id),
+        )
+      : undefined;
   const firstConnectedHostId = machineOptions?.find(
     (host) => host.status === "connected",
   )?.id;
-  const initialHostId =
-    hostId !== null &&
-    (machineOptions === undefined ||
-      machineOptions.some(
-        (host) => host.id === hostId && host.status === "connected",
-      ))
+  const initialHostId = remoteConstrained
+    ? (firstConnectedHostId ?? null)
+    : hostId !== null &&
+        (machineOptions === undefined ||
+          machineOptions.some(
+            (host) => host.id === hostId && host.status === "connected",
+          ))
       ? hostId
       : (firstConnectedHostId ?? hostId);
   const [selectedHostId, setSelectedHostId] = useState(initialHostId);
@@ -177,7 +221,13 @@ export function ProjectPathDialogContent({
   const selectedHostConnected =
     selectedHost === undefined || selectedHost.status === "connected";
   const showMachinePicker = (machineOptions?.length ?? 0) > 1;
-  const noMachineAvailable = showMachinePicker && selectedHostId === null;
+  const hasRemoteHosts = (machineOptions?.length ?? 0) > 0;
+  const noMachineAvailable = remoteConstrained
+    ? selectedHostId === null
+    : showMachinePicker && selectedHostId === null;
+  const remoteEmptyCopy = remoteConstrained
+    ? getRemoteEmptyCopy(hasRemoteHosts)
+    : null;
   const [manualPath, setManualPath] = useState(
     target.kind === "update" ? target.currentPath : "",
   );
@@ -187,6 +237,8 @@ export function ProjectPathDialogContent({
   const [validationMessage, setValidationMessage] = useState<string | null>(
     null,
   );
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const busy = pending || isSubmitting;
   const copy = getPlatformCopy(platform, selectedHostName);
   const placeholder =
     target.kind === "update"
@@ -206,7 +258,7 @@ export function ProjectPathDialogContent({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending) return;
+    if (busy) return;
 
     if (!selectedPath) {
       setValidationMessage("Choose a project folder.");
@@ -229,32 +281,46 @@ export function ProjectPathDialogContent({
       return;
     }
 
-    void onSubmit(target, normalizedPath, selectedHostId);
+    setIsSubmitting(true);
+    void Promise.resolve(onSubmit(target, normalizedPath, selectedHostId))
+      .catch((error: unknown) => {
+        setValidationMessage(
+          getMutationErrorMessage({
+            error,
+            fallbackMessage: getSubmitErrorFallback(target.kind),
+          }),
+        );
+      })
+      .finally(() => {
+        setIsSubmitting(false);
+      });
   };
 
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{getDialogTitle(target.kind)}</DialogTitle>
+        <DialogTitle>{getDialogTitle(target)}</DialogTitle>
         <DialogDescription>
           {selectedHostId
             ? `Browse to the project folder${
                 selectedHostName ? ` on ${selectedHostName}` : ""
               }, or edit the path directly.`
             : noMachineAvailable
-              ? "No machine is online. Start one to choose a project folder."
+              ? remoteConstrained
+                ? "Choose a project folder on a remote machine."
+                : "No machine is online. Start one to choose a project folder."
               : copy.description}
         </DialogDescription>
       </DialogHeader>
       <form className="min-w-0 space-y-4" onSubmit={handleSubmit}>
         {showMachinePicker ? (
           <DropdownMenu>
-            <DropdownMenuTrigger asChild disabled={pending}>
+            <DropdownMenuTrigger asChild disabled={busy}>
               <Button
                 type="button"
                 variant="outline"
                 aria-label="Machine"
-                disabled={pending}
+                disabled={busy}
                 className="w-full justify-between font-normal"
               >
                 <span className="flex min-w-0 items-center gap-2">
@@ -318,11 +384,12 @@ export function ProjectPathDialogContent({
             initialPath={target.kind === "update" ? target.currentPath : null}
             allowCreateFolder={target.kind === "create"}
             onDirectoryChange={setBrowserDirectory}
-            disabled={pending || !selectedHostConnected}
+            disabled={busy || !selectedHostConnected}
           />
         ) : noMachineAvailable ? (
           <p className="rounded-md border px-3 py-6 text-center text-sm text-muted-foreground">
-            Every machine is offline. Bring one online to browse its folders.
+            {remoteEmptyCopy ??
+              "Every machine is offline. Bring one online to browse its folders."}
           </p>
         ) : (
           <Input
@@ -330,7 +397,7 @@ export function ProjectPathDialogContent({
             aria-label="Project path"
             value={manualPath}
             autoFocus={!isPointerCoarse}
-            disabled={pending}
+            disabled={busy}
             placeholder={placeholder}
             onChange={(event) => {
               setManualPath(event.target.value);
@@ -354,16 +421,21 @@ export function ProjectPathDialogContent({
           </div>
         ) : null}
         <DialogFooter>
+          <DialogClose asChild>
+            <Button type="button" variant="outline" disabled={busy}>
+              Cancel
+            </Button>
+          </DialogClose>
           <Button
             type="submit"
             disabled={
-              pending ||
+              busy ||
               !selectedPath ||
               !selectedHostConnected ||
               noMachineAvailable
             }
           >
-            {getDialogSubmitLabel(target.kind)}
+            {getDialogSubmitLabel(target.kind, busy)}
           </Button>
         </DialogFooter>
       </form>

@@ -45,6 +45,23 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
       "The main bb window, containing the sidebar, the conversation, and the side panel. A plugin can add rows, controls, panel tabs, and message content to the numbered regions.",
     surfaces: [
       {
+        id: "local-folder-picker",
+        title: "Local export directory",
+        summary:
+          "Opens the native folder picker on the machine displaying the app. With this, a plugin can:",
+        bullets: [
+          "Returns the chosen directory and its Host ID",
+          "Reports cancellation without writing files",
+          "Keeps local destinations separate from a remote Thread's workspace",
+        ],
+        apiSymbols: [
+          "experimental_useLocalFolderPicker",
+          "ExperimentalLocalFolderPicker",
+        ],
+        firstParty: ["chat-tree"],
+        experimental: true,
+      },
+      {
         id: "sidebar-navigation",
         title: "Sidebar navigation",
         summary:
@@ -167,6 +184,25 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
         experimental: true,
       },
       {
+        id: "conversation-selection-draft-restore",
+        title: "Conversation selection & draft restore",
+        summary:
+          "Selects a persisted conversation prefix while keeping the visible root task, and can restore a prompt into the composer. With this, a plugin can:",
+        bullets: [
+          "Keep the visible root task while selecting a product Node, including a null selectedNodeId for the retained task's empty tree",
+          "Validate the selected destination timeline before restoring a rewind prompt",
+          "Prepend the source prompt with a configured separator while preserving the latest source and destination drafts, including attachments and recovery after reload",
+          "Retry the same restore operation safely with operationId idempotency without sending the prompt",
+        ],
+        apiSymbols: [
+          "experimental_selectThreadConversation",
+          "PluginThreadConversationSelection",
+          "experimental_preserveDraftForOperation",
+        ],
+        firstParty: ["chat-tree"],
+        experimental: true,
+      },
+      {
         id: "message-directives",
         title: "Rich message embeds",
         summary:
@@ -225,14 +261,20 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
       },
       {
         id: "thread-panel",
-        title: "Thread side-panel tabs",
+        title: "Thread side panels",
         summary:
-          "Adds a tab to the side panel that opens to the right of a thread. With this, a plugin can:",
+          "Adds plugin content to the side panel beside a thread. With this, a plugin can:",
         bullets: [
           "Render the tab's contents and receive the id of the thread it was opened from",
           "Open the tab from a [message action](message-actions), from the + button in the side panel, or from its own code",
+          "Use experimental_threadSecondaryPanel for a fixed view with the visible root task identity, its current experimental_threadTitle, selected conversation node, and reversible focus view",
+          "Use experimental_autoOpenSignal on a fixed Thread panel for a one-shot plugin signal carrying { threadId }; persist the first-event fact before publishing, never replay history, and let the App open only the currently focused Thread",
         ],
-        apiSymbols: ["PluginThreadPanelActionRegistration"],
+        apiSymbols: [
+          "PluginThreadPanelActionRegistration",
+          "PluginThreadSecondaryPanelProps",
+          "PluginThreadSecondaryPanelRegistration",
+        ],
         firstParty: ["Docs", "GitHub", "Side chat", "Tasks", "Workflows"],
       },
       {
@@ -541,6 +583,10 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
     blurb: "The parts of the plugin API with no interface of their own.",
     sections: [
       {
+        title: "Provider integrations",
+        surfaceIds: ["provider-mcp-management"],
+      },
+      {
         title: "Commands & agent capabilities",
         surfaceIds: ["cli", "agent-tools"],
       },
@@ -564,6 +610,31 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
       },
     ],
     surfaces: [
+      {
+        id: "provider-mcp-management",
+        title: "Provider MCP management",
+        summary:
+          "Exposes MCP inventory and OAuth operations through a provider bridge. With this, a plugin can:",
+        bullets: [
+          "Queries global configuration or the actual runtime of a loaded thread",
+          "Starts and cancels OAuth by Engine-issued operation identity",
+          "Reloads existing sessions while the provider retains credential ownership",
+        ],
+        apiSymbols: [
+          "experimental_providerMcpListParamsSchema",
+          "experimental_providerMcpLoginParamsSchema",
+          "experimental_providerMcpOperationParamsSchema",
+          "experimental_providerMcpTargetSchema",
+          "experimental_providerMcpListResultSchema",
+          "experimental_providerMcpLoginResultSchema",
+          "experimental_providerMcpOperationResultSchema",
+          "experimental_providerMcpReloadResultSchema",
+          "experimental_providerMcpServerSchema",
+          "experimental_providerMcpOperationSchema",
+        ],
+        firstParty: ["provider-codex"],
+        experimental: true,
+      },
       {
         id: "cli",
         tagline: "Your own `bb <name>` command",
@@ -794,9 +865,15 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "Serve those calls from an enrolled machine, so bb's helper model can be one the plugin holds the credentials for",
           "Serve voice transcription the same way, for the microphone button in the prompt box",
           "Appear as a choice in the AI-service settings, alongside the models bb reaches itself",
+          "Return helper-inference token usage when the provider reports it, so product surfaces can show helper cost separately from the main Turn",
+          "Start Server-owned Tree summaries and cancel selected Node jobs while preserving completed usage records",
         ],
-        apiSymbols: ["PluginAiServices", "PluginAiServiceDeclaration"],
-        firstParty: ["Codex provider"],
+        apiSymbols: [
+          "PluginAiServices",
+          "PluginAiServiceDeclaration",
+          "PluginHelperJobs",
+        ],
+        firstParty: ["Codex provider", "chat-tree"],
         experimental: true,
       },
       {

@@ -839,7 +839,7 @@ describe("cli", () => {
       expect(reservedHost.harness.logEntries).toEqual([
         {
           level: "warn",
-          message: `CLI command "${name}" collides with core command "bb ${name}"; core keeps the short form. Use "bb plugin run test-plugin" to invoke this plugin.`,
+          message: `CLI command "${name}" collides with core command "tdw ${name}"; core keeps the short form. Use "tdw plugin run test-plugin" to invoke this plugin.`,
         },
       ]);
     }

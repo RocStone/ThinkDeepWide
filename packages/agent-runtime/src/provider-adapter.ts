@@ -1,4 +1,10 @@
 import type {
+  ProviderMcpListParams,
+  ProviderMcpLoginParams,
+  ProviderMcpOperationParams,
+  ProviderMcpTarget,
+} from "@bb/provider-bridge-protocol";
+import type {
   ClientTurnRequestId,
   DynamicTool,
   InstructionMode,
@@ -8,6 +14,7 @@ import type {
   ReasoningLevel,
   RuntimePermissionPolicy,
   ServiceTier,
+  ThreadTimelineGoalStatus,
 } from "@bb/domain";
 import type {
   AgentRuntimeBridgeLaunch,
@@ -20,6 +27,9 @@ export interface CreateBridgeAdapterOptions {
   bridgeBundleDir?: string;
   bridgeNodeEnv?: Record<string, string>;
   bridgeNodeExecutablePath?: string;
+  codexCliPath?: string;
+  codexAppServerPath?: string;
+  codexSqliteHome?: string;
 }
 
 export type ProviderExecutionContext = {
@@ -33,7 +43,17 @@ export type ProviderExecutionContext = {
   skillRoots?: readonly AgentRuntimeSkillRoot[];
 } & RuntimePermissionPolicy;
 
+export type ProviderMcpAdapterCommand =
+  | { type: "provider/mcp/list"; params: ProviderMcpListParams }
+  | { type: "provider/mcp/oauth/login"; params: ProviderMcpLoginParams }
+  | {
+      type: "provider/mcp/oauth/cancel" | "provider/mcp/oauth/wait";
+      params: ProviderMcpOperationParams;
+    }
+  | { type: "provider/mcp/reload"; params: ProviderMcpTarget };
+
 export type AdapterCommand =
+  | ProviderMcpAdapterCommand
   | {
       type: "skills/configure";
       skillRoots: readonly AgentRuntimeSkillRoot[];
@@ -112,6 +132,13 @@ export type AdapterCommand =
       providerThreadId: string;
     }
   | {
+      type: "thread/goal/set";
+      threadId: string;
+      providerThreadId: string;
+      objective?: string;
+      status: ThreadTimelineGoalStatus;
+    }
+  | {
       type: "thread/goal/clear";
       threadId: string;
       providerThreadId: string;
@@ -124,6 +151,11 @@ export type AdapterCommand =
     }
   | {
       type: "thread/archive";
+      threadId: string;
+      providerThreadId: string;
+    }
+  | {
+      type: "thread/delete";
       threadId: string;
       providerThreadId: string;
     }

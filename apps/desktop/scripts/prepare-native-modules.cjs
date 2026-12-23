@@ -215,7 +215,9 @@ async function preparePackagedNativeModules(appOutDir, options = {}) {
       `Unable to find ${NODE_PTY_PACKAGE_NAME} under ${appOutDir}`,
     );
   }
-  await Promise.all(nodePtyDirectories.map(prepareNodePtyPackageDirectory));
+  if (options.platform !== "win32") {
+    await Promise.all(nodePtyDirectories.map(prepareNodePtyPackageDirectory));
+  }
 
   // The Electron target is only known on the real afterPack path. Standalone
   // invocations (e.g. tests, manual node-pty repair) omit it and skip the fetch.

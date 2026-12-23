@@ -197,10 +197,12 @@ export function PluginPanelTabContent({
   tab,
   context,
   fileOpenerOriginal,
+  onClose,
 }: {
   tab: PluginPanelFixedPanelTab;
   context: PluginPanelSurfaceContext;
   fileOpenerOriginal?: ReactNode;
+  onClose?: () => void;
 }) {
   const openerId = fileOpenerIdFromActionId(tab.actionId);
   if (openerId !== null) {
@@ -213,7 +215,11 @@ export function PluginPanelTabContent({
     );
   }
   return context.kind === "thread" ? (
-    <ThreadActionTabContent tab={tab} threadId={context.threadId} />
+    <ThreadActionTabContent
+      tab={tab}
+      threadId={context.threadId}
+      onClose={onClose ?? (() => {})}
+    />
   ) : (
     <NewThreadActionTabContent tab={tab} projectId={context.projectId} />
   );
@@ -233,9 +239,11 @@ function UnavailableActionTab() {
 function ThreadActionTabContent({
   tab,
   threadId,
+  onClose,
 }: {
   tab: PluginPanelFixedPanelTab;
   threadId: string;
+  onClose: () => void;
 }) {
   const { threadPanelActions } = usePluginSlots();
   const action =
@@ -263,7 +271,11 @@ function ThreadActionTabContent({
         slotKind="threadPanelAction"
         slotId={action.id}
       >
-        <action.component threadId={threadId} params={params} />
+        <action.component
+          threadId={threadId}
+          params={params}
+          experimental_closePanel={onClose}
+        />
       </PluginSlotMount>
     </div>
   );

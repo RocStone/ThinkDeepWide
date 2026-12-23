@@ -56,7 +56,7 @@ describe("bb-cli skill command index", () => {
 
     const index = readFileSync(COMMAND_INDEX_PATH, "utf8");
     const documented = new Set(
-      [...index.matchAll(/^- `bb ([^`]+)`$/gm)].map((match) => match[1]),
+      [...index.matchAll(/^- `tdw ([^`]+)`$/gm)].map((match) => match[1]),
     );
     expect(documented).toEqual(new Set(commandPaths(program)));
   }, 30_000);

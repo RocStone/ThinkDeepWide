@@ -29,6 +29,9 @@ import { parseEnvironmentValue } from "@/components/pickers/environment-picker-v
 import { PERMISSION_MODE_OPTIONS } from "@/lib/permission-mode-options";
 import { useRootComposeReuseEnvironment } from "@/lib/root-compose-selection";
 import { getProviderIconInfo } from "@/lib/provider-icon";
+import { localizeSettingsText } from "@/lib/app-i18n";
+import { useAppLocale } from "@/lib/app-locale";
+import { isBundledEngineProvider } from "@/lib/bundled-engine-providers";
 import { fastServiceTierLabel } from "@/lib/reasoning-labels";
 import {
   permissionModeRank,
@@ -213,6 +216,7 @@ export function useThreadCreationOptions(
     resetKey,
     scope = "new-thread",
   } = options ?? {};
+  const locale = useAppLocale();
   const { setValue: setStoredProviderId, value: storedProviderId } =
     usePromptBoxProviderPreference();
   const setStoredProviderModelReasoning =
@@ -369,7 +373,29 @@ export function useThreadCreationOptions(
   });
   const hostsQuery = useHosts();
   const systemConfig = useSystemConfig();
-  const providers = executionOptionsQuery.data?.providers ?? EMPTY_PROVIDERS;
+  const providers = useMemo(() => {
+    const all = executionOptionsQuery.data?.providers ?? EMPTY_PROVIDERS;
+    const product = all.filter((provider) =>
+      isBundledEngineProvider(provider.id),
+    );
+    if (product.length === 0) {
+      return all;
+    }
+    if (scope === "new-thread") {
+      return product;
+    }
+    const current = all.find(
+      (provider) => provider.id === initialProviderId,
+    );
+    if (
+      current !== undefined &&
+      !isBundledEngineProvider(current.id) &&
+      !product.some((provider) => provider.id === current.id)
+    ) {
+      return [...product, current];
+    }
+    return product;
+  }, [executionOptionsQuery.data?.providers, initialProviderId, scope]);
   const isLoadingModels =
     executionOptionsQueryEnabled &&
     (executionOptionsQuery.isLoading ||
@@ -432,7 +458,7 @@ export function useThreadCreationOptions(
     (): ProviderPickerOption[] =>
       providers.map((p) => ({
         value: p.id,
-        label: p.displayName,
+        label: localizeSettingsText(locale, p.displayName),
         icon: getProviderIconInfo(p.id, p)?.icon,
         ...(p.strings?.brandPrefix === undefined
           ? {}
@@ -444,7 +470,7 @@ export function useThreadCreationOptions(
           ? {}
           : { installUrl: p.strings.installUrl }),
       })),
-    [providers],
+    [locale, providers],
   );
 
   const activeProviderCapabilities = selectedProviderInfo?.capabilities;
@@ -883,8 +909,10 @@ export function useThreadCreationOptions(
     setProviderModelReasoning,
     providerOptions,
     hasMultipleProviders,
-    selectedProviderDisplayName:
+    selectedProviderDisplayName: localizeSettingsText(
+      locale,
       selectedProviderInfo?.displayName ?? effectiveProviderId,
+    ),
     selectedProviderComposerActions,
     selectedModel,
     setSelectedModel,

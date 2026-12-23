@@ -8,6 +8,7 @@ import {
   InferenceTimeoutError,
   inferenceCompleteWithFallback,
 } from "../ai/inference.js";
+import { helperModelsForProvider } from "../ai/helper-models.js";
 
 const MIN_TITLE_GENERATION_WORDS = 5;
 const MAX_GENERATED_TITLE_WORDS = 5;
@@ -148,7 +149,13 @@ export async function generateThreadMetadataWithOutcome(
   const maxAttempts = Math.max(1, args.timeoutMaxAttempts ?? 1);
 
   try {
+    const models = helperModelsForProvider(
+      deps.config,
+      getThread(deps.db, args.threadId)?.providerId,
+    );
     const inference = await inferenceCompleteWithFallback(deps, {
+      primaryModel: models.model,
+      fallbackModel: models.fallbackModel,
       label: "Thread metadata inference",
       logContext: { threadId: args.threadId },
       maxAttempts,

@@ -1,0 +1,314 @@
+{
+  "date": "2026-09-07",
+  "surface": "isolated visible Electron development window",
+  "scenario": {
+    "domElements": 18343,
+    "treeCards": 9,
+    "drags": 10,
+    "stepsPerDrag": 20,
+    "distanceCssPx": 140
+  },
+  "configuration": {
+    "globalCursorStyles": "disabled by existing app entry",
+    "mainPanelPointerEvents": "auto"
+  },
+  "rafMilliseconds": {
+    "samples": 304,
+    "p50": 33.9,
+    "p95": 81.4,
+    "max": 117
+  },
+  "interaction": {
+    "initialDividerX": 800,
+    "liveDividerX": 941,
+    "releasedDividerX": 941.1171875,
+    "restoredDividerX": 800,
+    "guardDuringDrag": true,
+    "guardAfterRelease": false,
+    "guardAfterDispatchedWindowBlur": false
+  },
+  "acceptance": "not passed: remaining long frame intervals after verified style and duplicate-layout reductions",
+  "limitation": "rAF intervals are callback cadence, not presented-frame latency",
+  "styleUpdates": {
+    "count": 899,
+    "maxElements": 362,
+    "atLeast10000Elements": 0,
+    "postPointerdown": {
+      "elements": [
+        191,
+        196
+      ],
+      "durationMs": [
+        8.785,
+        12.155
+      ]
+    },
+    "postPointerup": {
+      "elements": [
+        359,
+        362
+      ],
+      "durationMs": [
+        5.672,
+        8.028
+      ]
+    },
+    "baseline": {
+      "atLeast10000Elements": 10,
+      "elements": [
+        17843,
+        17913
+      ],
+      "durationMs": [
+        92.934,
+        101.232
+      ]
+    }
+  },
+  "cssTableWidthComparison": {
+    "viewportCssPixels": {
+      "width": 1280,
+      "height": 900
+    },
+    "dpr": 2,
+    "domElements": 18385,
+    "treeCards": 9,
+    "rafMilliseconds": {
+      "samples": 324,
+      "p50": 17.9,
+      "p95": 50.9,
+      "max": 83.3
+    },
+    "layout": {
+      "beforeCount": 412,
+      "afterCount": 246,
+      "beforeTotalMs": 5146.397,
+      "afterTotalMs": 2807.291
+    },
+    "prePaint": {
+      "beforeTotalMs": 438.361,
+      "afterTotalMs": 221.244
+    },
+    "paint": {
+      "beforeTotalMs": 556.333,
+      "afterTotalMs": 506.149
+    },
+    "treeReadTriggeredLayoutCount": {
+      "before": 170,
+      "after": 5
+    },
+    "tableGeometry": {
+      "before": {
+        "table": {
+          "x": 344,
+          "y": 398.2265625,
+          "width": 365.6328125,
+          "height": 151.625,
+          "top": 398.2265625,
+          "right": 709.6328125,
+          "bottom": 549.8515625,
+          "left": 344
+        },
+        "scroll": {
+          "x": 344,
+          "y": 398.2265625,
+          "width": 421,
+          "height": 151.625,
+          "top": 398.2265625,
+          "right": 765,
+          "bottom": 549.8515625,
+          "left": 344
+        },
+        "outer": {
+          "x": 344,
+          "y": 398.2265625,
+          "width": 421,
+          "height": 151.625,
+          "top": 398.2265625,
+          "right": 765,
+          "bottom": 549.8515625,
+          "left": 344
+        },
+        "content": {
+          "x": 344,
+          "y": -1316.875,
+          "width": 421,
+          "height": 2816.5859375,
+          "top": -1316.875,
+          "right": 765,
+          "bottom": 1499.7109375,
+          "left": 344
+        },
+        "clip": {
+          "x": 320,
+          "y": 48,
+          "width": 480,
+          "height": 852,
+          "top": 48,
+          "right": 800,
+          "bottom": 900,
+          "left": 320
+        },
+        "scrollWidth": 421,
+        "clientWidth": 421,
+        "minWidth": "100%",
+        "maxWidth": "max(100%, 448px)",
+        "limit": "469px"
+      },
+      "narrow": {
+        "table": {
+          "x": 330.5,
+          "y": 461.6015625,
+          "width": 344.5859375,
+          "height": 215,
+          "top": 461.6015625,
+          "right": 675.0859375,
+          "bottom": 676.6015625,
+          "left": 330.5
+        },
+        "scroll": {
+          "x": 330.5,
+          "y": 461.6015625,
+          "width": 256,
+          "height": 226,
+          "top": 461.6015625,
+          "right": 586.5,
+          "bottom": 687.6015625,
+          "left": 330.5
+        },
+        "outer": {
+          "x": 344,
+          "y": 461.6015625,
+          "width": 229,
+          "height": 226,
+          "top": 461.6015625,
+          "right": 573,
+          "bottom": 687.6015625,
+          "left": 344
+        },
+        "content": {
+          "x": 344,
+          "y": -1866.125,
+          "width": 229,
+          "height": 3926.0859375,
+          "top": -1866.125,
+          "right": 573,
+          "bottom": 2059.9609375,
+          "left": 344
+        },
+        "clip": {
+          "x": 320,
+          "y": 48,
+          "width": 288,
+          "height": 852,
+          "top": 48,
+          "right": 608,
+          "bottom": 900,
+          "left": 320
+        },
+        "scrollWidth": 345,
+        "clientWidth": 256,
+        "minWidth": "100%",
+        "maxWidth": "max(100%, 256px)",
+        "limit": "277px"
+      },
+      "restored": {
+        "table": {
+          "x": 344,
+          "y": 398.2265625,
+          "width": 365.6328125,
+          "height": 151.625,
+          "top": 398.2265625,
+          "right": 709.6328125,
+          "bottom": 549.8515625,
+          "left": 344
+        },
+        "scroll": {
+          "x": 344,
+          "y": 398.2265625,
+          "width": 421,
+          "height": 151.625,
+          "top": 398.2265625,
+          "right": 765,
+          "bottom": 549.8515625,
+          "left": 344
+        },
+        "outer": {
+          "x": 344,
+          "y": 398.2265625,
+          "width": 421,
+          "height": 151.625,
+          "top": 398.2265625,
+          "right": 765,
+          "bottom": 549.8515625,
+          "left": 344
+        },
+        "content": {
+          "x": 344,
+          "y": -1316.875,
+          "width": 421,
+          "height": 2816.5859375,
+          "top": -1316.875,
+          "right": 765,
+          "bottom": 1499.7109375,
+          "left": 344
+        },
+        "clip": {
+          "x": 320,
+          "y": 48,
+          "width": 480,
+          "height": 852,
+          "top": 48,
+          "right": 800,
+          "bottom": 900,
+          "left": 320
+        },
+        "scrollWidth": 421,
+        "clientWidth": 421,
+        "minWidth": "100%",
+        "maxWidth": "max(100%, 448px)",
+        "limit": "469px"
+      },
+      "finalHandleX": 800
+    }
+  },
+  "messageActionObserverExperiment": {
+    "outcome": "rejected; production source restored",
+    "candidate": "notify desktop action-bar width changes only when inline action count changes; retain latest exact width in a ref",
+    "candidateTrace": "qa-action-breakpoints-repeat",
+    "controlTrace": "qa-action-original-control",
+    "candidateRafMilliseconds": {
+      "samples": 436,
+      "p50": 16.7,
+      "p95": 17.6,
+      "max": 33.4
+    },
+    "controlRafMilliseconds": {
+      "samples": 452,
+      "p50": 16.7,
+      "p95": 17.5,
+      "max": 34.3
+    },
+    "middleWindowDefinition": "from pointerdown end + 50ms to pointerup start - 50ms, ten drags",
+    "candidateMiddle": {
+      "durationMs": 4810.459,
+      "layoutCount": 157,
+      "layoutMs": 587.83,
+      "commitCount": 287,
+      "commitMs": 162.77
+    },
+    "controlMiddle": {
+      "durationMs": 5186.717,
+      "layoutCount": 163,
+      "layoutMs": 559.513,
+      "commitCount": 311,
+      "commitMs": 154.446
+    },
+    "limitations": [
+      "rAF is not actual presentation timing",
+      "React DevTools MessageActionBar timestamp instrumentation differs between samples; component render counts are not comparable",
+      "initial candidate sample qa-action-breakpoints contains an approximately 50-second host pause during drag 8 and cannot support an aggregate performance claim"
+    ],
+    "decision": "No demonstrated frame or Layout/Commit benefit; discard comparator/ref complexity."
+  }
+}

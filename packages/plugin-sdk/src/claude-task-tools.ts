@@ -5,7 +5,7 @@
  * lived in bb; the claude-code plugin now owns its own task vocabulary and
  * nothing in this repository reads these. They stay exactly as shipped so a
  * bridge compiled against an earlier SDK still resolves them, and go with
- * the next major version (docs/api_to_audit.md, "Scheduled removals").
+ * the next major version (docs/reference/plugin-api-audit.md, "Scheduled removals").
  */
 import { z } from "zod";
 

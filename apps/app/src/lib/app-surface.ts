@@ -31,5 +31,12 @@ export function fetchWithAppSurface(
   input: Parameters<typeof fetch>[0],
   init?: RequestInit,
 ): ReturnType<typeof fetch> {
-  return fetch(input, appSurfaceRequestInit(init));
+  return fetch(
+    input,
+    appSurfaceRequestInit({
+      ...init,
+      headers:
+        init?.headers ?? (input instanceof Request ? input.headers : undefined),
+    }),
+  );
 }

@@ -1,3 +1,7 @@
+import {
+  TUTORIAL_ENABLED,
+  TutorialButton,
+} from "@/components/tutorial/Tutorial";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@bb/shared-ui/lib/utils";
 import { THREAD_JUMP_APP_COMMAND_IDS } from "@bb/domain";
@@ -37,6 +41,8 @@ import {
 import { getRootComposeRoutePath, getThreadRoutePath } from "@/lib/route-paths";
 import { usePaneContentSplitDrag } from "./usePaneContentSplitDrag";
 import { openUrlInExternalBrowser } from "@/lib/url-open-routing";
+import { appSettingsMessage } from "@/lib/app-i18n";
+import { useAppLocale } from "@/lib/app-locale";
 import {
   EMPTY_SIDEBAR_THREAD_SHORTCUT_KEYS,
   getSidebarThreadNavigationTargets,
@@ -57,7 +63,8 @@ import { SidebarNavigationRegion } from "./SidebarNavigationRegion";
 
 const NEW_THREAD_PANE_CONTENT = { kind: "new-thread" } as const;
 
-const BUG_REPORT_NEW_ISSUE_URL = "https://github.com/get-bb/bb/issues/new";
+const BUG_REPORT_NEW_ISSUE_URL =
+  "https://github.com/RocStone/ThinkDeepWide/issues/new";
 const SIDEBAR_FOOTER_ACTION_CLASS = cn(
   COARSE_POINTER_CHILD_ICON_BUTTON_CLASS,
   "text-muted-foreground hover:text-sidebar-foreground [&>svg]:opacity-80",
@@ -80,6 +87,8 @@ export function AppSidebar({
   toolsRoutePath,
   mobileHosted,
 }: AppSidebarProps) {
+  const locale = useAppLocale();
+  const settingsLabel = appSettingsMessage(locale, "Settings");
   const quickCreateProject = useQuickCreateProjectController();
   const threadListReplacement = useThreadListReplacement();
   const { threadId: activeThreadId } = useRouteState();
@@ -273,6 +282,7 @@ export function AppSidebar({
         />
       </SidebarContent>
       <SidebarFooter className="relative">
+        {TUTORIAL_ENABLED && <TutorialButton />}
         <OverflowFade placement="above" tone="sidebar" size="sm" />
         <PluginSidebarFooterDisclosure
           item={pluginSidebarFooter.activeItem}
@@ -284,14 +294,14 @@ export function AppSidebar({
               asChild
               aria-label={
                 settingsShortcut
-                  ? `Settings (${settingsShortcut.label})`
-                  : "Settings"
+                  ? `${settingsLabel} (${settingsShortcut.label})`
+                  : settingsLabel
               }
               aria-keyshortcuts={settingsShortcut?.ariaKeyshortcuts}
               tooltip={{
                 children: settingsShortcut
-                  ? `Settings (${settingsShortcut.label})`
-                  : "Settings",
+                  ? `${settingsLabel} (${settingsShortcut.label})`
+                  : settingsLabel,
                 hidden: false,
                 side: "top",
               }}
@@ -299,7 +309,7 @@ export function AppSidebar({
             >
               <Link to={settingsRoutePath} onClick={closeOnMobile}>
                 <Icon name="Settings" />
-                <span className="sr-only">Settings</span>
+                <span className="sr-only">{settingsLabel}</span>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
@@ -335,7 +345,10 @@ export function AppSidebar({
             className={SIDEBAR_FOOTER_ACTION_CLASS}
             onNavigate={closeOnMobile}
           />
-          <SidebarUpdatesBadge onNavigate={closeOnMobile} />
+          <SidebarUpdatesBadge
+            className={SIDEBAR_FOOTER_ACTION_CLASS}
+            onNavigate={closeOnMobile}
+          />
         </SidebarMenu>
       </SidebarFooter>
       <div

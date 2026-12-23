@@ -276,8 +276,8 @@ export function NewProjectDialog({
             ) : null}
           </Field>
           <Field
-            label="Linked bb project"
-            hint="Optional. Linking a bb project enables dispatching to agents."
+            label="Linked ThinkDeepWide project"
+            hint="Optional. Linking a ThinkDeepWide project enables dispatching to agents."
           >
             <BbProjectLinkPicker
               state={linkState}

@@ -1,20 +1,20 @@
 ---
 kind: instruction
-title: bb Guide Automations
+title: tdw Guide Automations
 summary: Command reference for scheduled agent and script work.
 intent: Help agents create, edit, inspect, and run automations through the CLI.
 ---
 Automations schedule recurring or one-shot work. Agent automations run a prompt
 in a thread; script automations run stored code without model usage.
 
-  bb automation list --project <id>
-  bb automation show <automationId> --project <id>
-  bb automation create --project <id> --name <name> <schedule> <execution>
-  bb automation update <automationId> --project <id> [changes]
-  bb automation pause|resume <automationId> --project <id>
-  bb automation run <automationId> --project <id>
-  bb automation runs <automationId> --project <id> [--limit <count>]
-  bb automation delete <automationId> --project <id> --yes
+  tdw automation list --project <id>
+  tdw automation show <automationId> --project <id>
+  tdw automation create --project <id> --name <name> <schedule> <execution>
+  tdw automation update <automationId> --project <id> [changes]
+  tdw automation pause|resume <automationId> --project <id>
+  tdw automation run <automationId> --project <id>
+  tdw automation runs <automationId> --project <id> [--limit <count>]
+  tdw automation delete <automationId> --project <id> --yes
 
 Schedules:
 
@@ -67,7 +67,7 @@ record in the Automations panel takes you through the standard editor, where
 you can add the prompt while reviewing its other settings. The same repair is
 available through the CLI:
 
-  bb automation update <automationId> --project <id> --prompt "<prompt>"
+  tdw automation update <automationId> --project <id> --prompt "<prompt>"
 
 Writes remain strict. Run, pause, and resume reject damaged records; update
 succeeds only when the resulting complete record is canonical.

@@ -27,6 +27,7 @@ import {
 import { isTransientReadError } from "@/hooks/queries/query-helpers";
 import { stripProjectThreads } from "@/hooks/queries/project-queries";
 import { useSidebarNavigation } from "@/hooks/queries/sidebar-navigation-query";
+import { useSidebarActiveThreads } from "@/hooks/queries/sidebar-thread-pages";
 import { useSystemConfig } from "@/hooks/queries/system-queries";
 import { useReorderPinnedThread } from "@/hooks/mutations/thread-state-mutations";
 import {
@@ -760,6 +761,74 @@ function ProjectListNavigationLoadingRow({
   );
 }
 
+interface SidebarThreadPaginationControlProps {
+  error: Error | null;
+  hasNextPage: boolean;
+  isError: boolean;
+  isFetching: boolean;
+  isFetchingNextPage: boolean;
+  onFetchNextPage: () => void;
+  onRetry: () => void;
+}
+
+export function SidebarThreadPaginationControl({
+  error,
+  hasNextPage,
+  isError,
+  isFetching,
+  isFetchingNextPage,
+  onFetchNextPage,
+  onRetry,
+}: SidebarThreadPaginationControlProps) {
+  if (!hasNextPage && !isError && !isFetching) {
+    return null;
+  }
+
+  return (
+    <div
+      className="flex min-w-0 flex-col gap-1 px-2 py-1.5 group-data-[collapsible=icon]:hidden"
+      aria-live="polite"
+    >
+      {isError ? (
+        <div
+          className="flex min-w-0 items-center justify-between gap-2"
+          role="alert"
+        >
+          <span className="min-w-0 text-xs text-muted-foreground">
+            Couldn&apos;t refresh loaded threads
+            {error?.message ? `: ${error.message}` : "."}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="shrink-0"
+            onClick={onRetry}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : hasNextPage ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="justify-start text-muted-foreground"
+          disabled={isFetchingNextPage}
+          onClick={onFetchNextPage}
+        >
+          {isFetchingNextPage ? "Loading more threads…" : "Load more threads"}
+        </Button>
+      ) : null}
+      {isFetching && !isFetchingNextPage && !isError ? (
+        <span className="text-xs text-muted-foreground">
+          Refreshing loaded threads…
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 export function ProjectListNewThreadAction({
   splitEnabled = false,
   newThreadSplit,
@@ -1444,9 +1513,9 @@ function ProjectListComponent({
     () => sidebarNavigation?.projects.map(stripProjectThreads),
     [sidebarNavigation],
   );
-  const threads = useMemo(() => {
+  const sidebarBootstrapThreads = useMemo(() => {
     if (!sidebarNavigation) {
-      return [];
+      return undefined;
     }
     const sidebarThreads: ThreadListEntry[] = [];
     for (const project of sidebarNavigation.projects) {
@@ -1455,6 +1524,11 @@ function ProjectListComponent({
     sidebarThreads.push(...sidebarNavigation.personalProject.threads);
     return sidebarThreads;
   }, [sidebarNavigation]);
+  const sidebarActiveThreads = useSidebarActiveThreads({
+    enabled: sidebarNavigation !== undefined || sidebarNavigationQuery.isError,
+    initialThreads: sidebarBootstrapThreads,
+  });
+  const threads = sidebarActiveThreads.threads;
   const draftThreadIds = usePromptDraftInputThreadIds(threads);
   const titleMentionResources = useThreadTitleMentionResources();
   const threadById = useMemo(() => {
@@ -1471,6 +1545,14 @@ function ProjectListComponent({
     isRecoverableLoadingError: isTransientReadError(
       sidebarNavigationQuery.error,
     ),
+  });
+  const threadListState = useConnectionAwareQueryState({
+    hasResolvedData:
+      sidebarNavigation !== undefined && !sidebarActiveThreads.isLoading,
+    isFetching: sidebarActiveThreads.isFetching,
+    isLoadingError:
+      sidebarActiveThreads.isError && sidebarActiveThreads.threads.length === 0,
+    isRecoverableLoadingError: isTransientReadError(sidebarActiveThreads.error),
   });
   const { threadId: selectedThreadId } = useRouteState();
   const {
@@ -1940,7 +2022,7 @@ function ProjectListComponent({
             effectivePinnedThreadIds={
               pinnedSidebarState.effectivePinnedThreadIds
             }
-            status={projectsState.status}
+            status={threadListState.status}
             isReady={Boolean(sidebarNavigation)}
             showPinnedSection={hasPinnedSection}
             pinnedSection={pinnedSection}
@@ -1965,7 +2047,7 @@ function ProjectListComponent({
               effectivePinnedThreadIds={
                 pinnedSidebarState.effectivePinnedThreadIds
               }
-              status={projectsState.status}
+              status={threadListState.status}
               isReady={Boolean(sidebarNavigation)}
               showPinnedSection={hasPinnedSection}
               sections={sections}
@@ -2011,7 +2093,7 @@ function ProjectListComponent({
               effectivePinnedThreadIds={
                 pinnedSidebarState.effectivePinnedThreadIds
               }
-              status={projectsState.status}
+              status={threadListState.status}
               isReady={Boolean(sidebarNavigation)}
               showPinnedSection={hasPinnedSection}
               pinnedSection={pinnedSection}
@@ -2034,6 +2116,15 @@ function ProjectListComponent({
             {sectionDeleteDialogContent}
           </>
         )}
+      />
+      <SidebarThreadPaginationControl
+        error={sidebarActiveThreads.error}
+        hasNextPage={sidebarActiveThreads.hasNextPage}
+        isError={sidebarActiveThreads.isError}
+        isFetching={sidebarActiveThreads.isFetching}
+        isFetchingNextPage={sidebarActiveThreads.isFetchingNextPage}
+        onFetchNextPage={sidebarActiveThreads.fetchNextPage}
+        onRetry={sidebarActiveThreads.retry}
       />
     </ProjectListShell>
   );

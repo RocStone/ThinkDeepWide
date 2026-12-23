@@ -173,7 +173,8 @@ describe("pluginRuntimeStatusPresentation", () => {
         ),
       ),
     ).toMatchObject({
-      recovery: "Restart bb. If the files are still missing, reinstall bb.",
+      recovery:
+        "Restart ThinkDeepWide. If the files are still missing, reinstall ThinkDeepWide.",
     });
     expect(
       pluginRuntimeStatusPresentation(plugin({}, { status: "missing" })),
@@ -191,7 +192,7 @@ describe("pluginRuntimeStatusPresentation", () => {
       label: "Needs configuration",
       condition: "Required settings are incomplete.",
       recovery:
-        "Complete the Configuration section; bb reloads the plugin after you save.",
+        "Complete the Configuration section; ThinkDeepWide reloads the plugin after you save.",
     });
   });
 });

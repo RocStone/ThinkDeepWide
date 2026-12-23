@@ -2241,6 +2241,7 @@ async function handleRequest(request: ClaudeCodeJsonRpcRequest): Promise<void> {
           sessionRestore: true,
           threadArchive: false,
           threadRename: false,
+          threadGoalSet: false,
           threadGoalClear: false,
           fork: "checkpoint",
           approvalEnforcedBy: "provider",

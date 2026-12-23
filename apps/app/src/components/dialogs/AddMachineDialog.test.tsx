@@ -119,7 +119,7 @@ describe("AddMachineDialog", () => {
     expect(command.closest("[data-add-machine-command]")).not.toBeNull();
     expect(
       screen.getByText(
-        /It installs bb and keeps the machine connected to this server/u,
+        /It installs ThinkDeepWide and keeps the machine connected to this server/u,
       ),
     ).toBeDefined();
     expect(screen.getByText(/Code expires in \d+:\d{2}/)).toBeDefined();

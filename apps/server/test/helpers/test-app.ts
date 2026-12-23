@@ -68,9 +68,13 @@ export async function installTestBuiltinPlugin(
 }
 
 export type TestAppHarnessConfigOverrides = Partial<ServerRuntimeConfig> & {
+  createAppOptions?: (
+    deps: ServerAppDeps,
+  ) => NonNullable<Parameters<typeof createApp>[1]>;
   appVersionService?: AppVersionService;
   terminalCloseTimeoutMs?: number;
   nativeRootsClock?: () => number;
+  databasePath?: string;
   seedFirstPartyProviders?: boolean;
   extraProviders?: readonly {
     declaration: PluginProviderDeclaration;
@@ -134,14 +138,16 @@ export async function createTestAppHarness(
   overrides: TestAppHarnessConfigOverrides = {},
 ): Promise<TestAppHarness> {
   const {
+    createAppOptions,
     appVersionService,
     terminalCloseTimeoutMs,
     nativeRootsClock,
+    databasePath,
     seedFirstPartyProviders = true,
     ...configOverrides
   } = overrides;
   const dataDir = await mkdtemp(join(tmpdir(), "bb-server-test-"));
-  const db = createTestDb();
+  const db = databasePath ? initDb(databasePath) : createTestDb();
   const hub = new NotificationHubImpl();
   const watchInterests = new WatchInterestCoordinator({ db, hub });
   const sharedPorts = new HostSharedPortCoordinator({ db, hub });
@@ -270,7 +276,10 @@ export async function createTestAppHarness(
     sharedPorts,
     workspaceReadCaches,
   };
-  const { app, pluginCatalogService, pluginService } = createApp(deps);
+  const { app, pluginCatalogService, pluginService } = createApp(
+    deps,
+    createAppOptions?.(deps),
+  );
 
   return {
     app,
@@ -316,16 +325,18 @@ export async function withTestHarness<T>(
 
 export async function startTestServer(
   overrides: TestAppHarnessConfigOverrides = {},
+  listenPort = 0,
 ): Promise<RunningTestServer> {
   const harness = await createTestAppHarness(overrides);
   let addressInfo: AddressInfo | null = null;
   const { app, closeWebSockets, injectWebSocket, pluginService } = createApp(
     harness.deps,
+    overrides.createAppOptions?.(harness.deps),
   );
   const server = serve(
     {
       hostname: TEST_SERVER_HOST,
-      port: 0,
+      port: listenPort,
       fetch: app.fetch,
     },
     (info) => {

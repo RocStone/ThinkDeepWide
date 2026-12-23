@@ -2,6 +2,8 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
+  type FormEvent,
   type MouseEvent,
   type PointerEvent,
 } from "react";
@@ -15,9 +17,11 @@ import type { MessageProseSelection } from "./SelectableMessageProse.js";
 import type { ThreadTimelinePluginMessageAction } from "./types.js";
 
 const SELECTION_ACTION_BUTTON_CLASS =
-  "inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-xs text-foreground transition-colors hover:bg-surface-recessed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring select-none max-md:pointer-coarse:min-h-7 max-md:pointer-coarse:px-2 max-md:pointer-coarse:py-1";
+  "inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-xs text-foreground transition-colors hover:bg-surface-recessed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring select-none max-md:pointer-coarse:min-h-7 max-md:pointer-coarse:px-2 max-md:pointer-coarse:py-1";
 const SELECTION_MENU_CONTENT_CLASS =
   "z-50 flex w-auto items-center gap-0.5 rounded-md border bg-popover p-0.5 text-popover-foreground shadow-md outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95";
+const ANNOTATION_MENU_CONTENT_CLASS =
+  "z-50 flex w-max min-w-72 flex-col gap-1 rounded-md border bg-popover p-1 text-popover-foreground shadow-md outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95";
 
 interface SelectionAction {
   icon: IconName;
@@ -30,6 +34,7 @@ interface SelectionAction {
 export interface TimelineSelectionMenuProps {
   selection: MessageProseSelection | null;
   onAddToChat?: (text: string) => void;
+  onAnnotate?: (selection: MessageProseSelection, comment: string) => void;
   pluginActions?: readonly ThreadTimelinePluginMessageAction[];
   onDismiss: () => void;
 }
@@ -107,15 +112,26 @@ function ActionButton({
 export function TimelineSelectionMenu({
   selection,
   onAddToChat,
+  onAnnotate,
   pluginActions = [],
   onDismiss,
 }: TimelineSelectionMenuProps) {
   const open = selection !== null;
   const portalScopeProps = usePortalScopeProps();
+  const commentRef = useRef<HTMLInputElement>(null);
+  const [comment, setComment] = useState("");
+  const canAnnotate = onAnnotate !== undefined && selection?.quote !== undefined;
+
+  useEffect(() => {
+    setComment("");
+  }, [selection?.text, selection?.quote?.exact]);
 
   useEffect(() => {
     if (!open || typeof window === "undefined") return;
-    const dismiss = () => onDismiss();
+    const dismiss = () => {
+      if (document.activeElement === commentRef.current) return;
+      onDismiss();
+    };
     window.addEventListener("scroll", dismiss, true);
     window.addEventListener("resize", dismiss);
     return () => {
@@ -165,7 +181,14 @@ export function TimelineSelectionMenu({
       onSelect: () => action.onSelect(),
     })),
   ];
-  if (actions.length === 0) return null;
+  if (actions.length === 0 && !canAnnotate) return null;
+
+  const commitAnnotation = () => {
+    if (!canAnnotate || onAnnotate === undefined) return;
+    onAnnotate(selection, comment);
+    window.getSelection()?.removeAllRanges();
+    onDismiss();
+  };
 
   return (
     <PopoverPrimitive.Root
@@ -183,26 +206,58 @@ export function TimelineSelectionMenu({
           align="center"
           sideOffset={6}
           collisionPadding={8}
-          className={SELECTION_MENU_CONTENT_CLASS}
+          className={
+            canAnnotate
+              ? ANNOTATION_MENU_CONTENT_CLASS
+              : SELECTION_MENU_CONTENT_CLASS
+          }
           onEscapeKeyDown={() => onDismiss()}
-          onOpenAutoFocus={(event) => event.preventDefault()}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            commentRef.current?.focus();
+          }}
           onCloseAutoFocus={(event) => event.preventDefault()}
         >
-          {actions.map((action, index) => (
-            <div key={action.key ?? action.label} className="flex items-center">
-              {index > 0 ? (
-                <span
-                  aria-hidden="true"
-                  className="mx-0.5 h-4 w-px bg-border"
-                />
-              ) : null}
-              <ActionButton
-                action={action}
-                onDismiss={onDismiss}
-                selection={selection}
+          {canAnnotate ? (
+            <form
+              onSubmit={(event: FormEvent<HTMLFormElement>) => {
+                event.preventDefault();
+                event.stopPropagation();
+                commitAnnotation();
+              }}
+            >
+              <input
+                ref={commentRef}
+                aria-label="Add an optional comment"
+                className="h-8 w-full rounded bg-transparent px-2 text-xs text-foreground outline-none placeholder:text-muted-foreground"
+                onChange={(event) => setComment(event.currentTarget.value)}
+                placeholder="Add an optional comment..."
+                value={comment}
               />
+            </form>
+          ) : null}
+          {actions.length > 0 ? (
+            <div className="flex flex-nowrap items-center">
+              {actions.map((action, index) => (
+                <div
+                  key={action.key ?? action.label}
+                  className="flex items-center"
+                >
+                  {index > 0 ? (
+                    <span
+                      aria-hidden="true"
+                      className="mx-0.5 h-4 w-px shrink-0 bg-border"
+                    />
+                  ) : null}
+                  <ActionButton
+                    action={action}
+                    onDismiss={onDismiss}
+                    selection={selection}
+                  />
+                </div>
+              ))}
             </div>
-          ))}
+          ) : null}
         </PopoverPrimitive.Content>
       </PopoverPrimitive.Portal>
     </PopoverPrimitive.Root>

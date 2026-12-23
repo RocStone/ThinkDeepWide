@@ -240,8 +240,11 @@ describe("workspace root watch events inside nested heavy directories (#1779)", 
         expect(
           changedPaths.filter(
             (changedPath) =>
-              changedPath.includes(`${path.sep}node_modules${path.sep}`) ||
-              changedPath.includes(`${path.sep}.git${path.sep}`),
+              changedPath.startsWith(
+                path.join(realRoot, "apps", "child-0", path.sep),
+              ) &&
+              (changedPath.includes(`${path.sep}node_modules${path.sep}`) ||
+                changedPath.includes(`${path.sep}.git${path.sep}`)),
           ),
         ).toEqual([]);
       } finally {

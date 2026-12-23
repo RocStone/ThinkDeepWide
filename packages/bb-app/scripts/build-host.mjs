@@ -22,12 +22,14 @@ const hostDaemonSource = resolve(workspaceRoot, "apps", "host-daemon", "dist");
 const hostDaemonTarget = resolve(hostPackageRoot, "host-daemon", "dist");
 const dependencyNames = [
   "@parcel/watcher",
+  "better-sqlite3",
   "node-pty",
   "pino",
   "pino-pretty",
   "pino-roll",
 ];
 const hostDaemonFiles = [
+  "bb-directory-browser-child.mjs",
   "bb-parcel-watcher-child.mjs",
   "bb-plugin-host-worker.mjs",
   "bb-provider-bridge-worker.mjs",
@@ -75,17 +77,17 @@ await buildNodeEsmEntry({
 
 await mkdir(hostDaemonTarget, { recursive: true });
 await copyFile(
-  resolve(hostDaemonSource, "bb"),
-  resolve(hostDaemonTarget, "bb"),
+  resolve(hostDaemonSource, "tdw"),
+  resolve(hostDaemonTarget, "tdw"),
 );
-await chmod(resolve(hostDaemonTarget, "bb"), 0o755);
+await chmod(resolve(hostDaemonTarget, "tdw"), 0o755);
 await copyDirectory({
-  from: resolve(hostDaemonSource, "bb-chunks"),
-  to: resolve(hostDaemonTarget, "bb-chunks"),
+  from: resolve(hostDaemonSource, "tdw-chunks"),
+  to: resolve(hostDaemonTarget, "tdw-chunks"),
 });
 await pruneUnreferencedChunks({
-  chunkDir: resolve(hostDaemonTarget, "bb-chunks"),
-  entry: resolve(hostDaemonTarget, "bb"),
+  chunkDir: resolve(hostDaemonTarget, "tdw-chunks"),
+  entry: resolve(hostDaemonTarget, "tdw"),
 });
 for (const fileName of hostDaemonFiles) {
   await copyFile(
@@ -104,11 +106,11 @@ await writeFile(
     {
       name: sourcePackageJson.name,
       version: sourcePackageJson.version,
-      description: "bb enrolled host runtime",
+      description: "ThinkDeepWide enrolled host runtime",
       type: "module",
       os: sourcePackageJson.os,
       bin: {
-        bb: "dist/bb.js",
+        tdw: "dist/bb.js",
         "bb-app": "dist/bb-app.js",
         "bb-host-daemon": "dist/bb-host-daemon.js",
       },

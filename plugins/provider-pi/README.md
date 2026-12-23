@@ -10,7 +10,7 @@ What lives here:
   (`src/declaration.ts`).
 - `src/host.ts` — the `bb.host` artifact, two surfaces in one file: the
   provider bridge (`src/bridge/`, a thin bridge over `pi --mode rpc` plus the
-  bb extension pi loads) and the host entry that answers `resolveNativeRoots`
+  tdw extension pi loads) and the host entry that answers `resolveNativeRoots`
   (`src/native-roots.ts`).
 - `src/delta-translation.ts` — pi's session events become bb's thread deltas.
 - `src/bridge/provider-maintenance.ts` — the install gate (`pi --version`
@@ -18,7 +18,7 @@ What lives here:
 
 ## Skills
 
-Pi's skill layout is the plugin's fact, so bb lists pi's skills beside its
+Pi's skill layout is the plugin's fact, so tdw lists pi's skills beside its
 own and core holds no pi policy. The registration declares the documented
 directories (`experimental_nativeSkillRoots`):
 
@@ -26,18 +26,18 @@ directories (`experimental_nativeSkillRoots`):
 - `project`: `.pi/skills` and `.agents/skills` under the workspace.
 
 The directories only a host knows are the host entry's answer
-(`experimental_resolvesNativeRoots`): when bb lists skills on a host it asks
+(`experimental_resolvesNativeRoots`): when tdw lists skills on a host it asks
 the plugin's host entry there, which reads `<agentDir>/settings.json`'s
 `skills` entries (absolute, `~`-relative, or relative to the agent dir) and
 adds `<agentDir>/skills` when `PI_CODING_AGENT_DIR` moves the agent dir. Each
-host answers for itself, from its own files, at listing time (bb caches the
+host answers for itself, from its own files, at listing time (tdw caches the
 answer briefly). A settings entry that names a declared directory is listed
-once: bb scans each directory once, and the declared root wins.
+once: tdw scans each directory once, and the declared root wins.
 
 Not listed, by design:
 
 - Skills pi loads through `packages` (npm/git installs pi manages itself) and
-  `!pattern` disable entries: pi still applies them, bb does not show them.
+  `!pattern` disable entries: pi still applies them, tdw does not show them.
 - A settings entry naming a single `.md` file (`SKILL.md` or any other
   markdown file pi loads as one skill): it has no directory root to scan.
 - The trusted project's `.pi/settings.json` `skills` entries: the host entry
@@ -52,4 +52,4 @@ Not listed, by design:
 version probe) at a pi executable other than the `pi` on `PATH` — a pinned
 install in a temporary prefix, say. The plugin declares them as environment
 passthrough, so a value set on the host daemon's environment reaches the
-bridge process; bb strips every other inherited `BB_*` variable.
+bridge process; tdw strips every other inherited `BB_*` variable.

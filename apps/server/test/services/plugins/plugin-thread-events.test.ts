@@ -2,10 +2,13 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { getThread } from "@bb/db";
 import { threadScope, turnScope } from "@bb/domain";
+import { groupHostDaemonEvents } from "@bb/host-daemon-contract";
 import { applyLoggedThreadLifecycleEvent } from "../../../src/services/threads/lifecycle-outcome.js";
 import { createThreadRecord } from "../../../src/services/threads/thread-create-helpers.js";
 import type { ThreadCreateServiceRequest } from "../../../src/services/threads/thread-create-request.js";
+import { internalAuthHeaders } from "../../helpers/commands.js";
 import {
   seedEvent,
   seedThreadFixture,
@@ -168,6 +171,175 @@ describe("plugin thread lifecycle events", () => {
       expect(entry?.handlerStats.errorCount).toBe(0);
     } finally {
       delete globals.__idleEvents;
+      await cleanup();
+    }
+  });
+
+  it("emits each persisted accepted Turn once with identity-only payloads", async () => {
+    const recorded: Array<Record<string, unknown>> = [];
+    const completed: Array<Record<string, unknown>> = [];
+    let releaseHandler!: () => void;
+    globals.__acceptedTurnEvents = recorded;
+    globals.__completedTurnEvents = completed;
+    globals.__acceptedTurnHandlerGate = new Promise<void>((resolve) => {
+      releaseHandler = resolve;
+    });
+    const { harness, cleanup } = await setUpPluginHarness(`
+      export default function plugin(bb: any) {
+        bb.events.on("experimental_thread.turnAccepted", async () => {
+          await (globalThis as any).__acceptedTurnHandlerGate;
+          throw new Error("accepted handler boom");
+        });
+        bb.events.on("experimental_thread.turnAccepted", (payload: any) => {
+          (globalThis as any).__acceptedTurnEvents.push(payload);
+        });
+        bb.events.on("experimental_thread.turnCompleted", (payload: any) => {
+          (globalThis as any).__completedTurnEvents.push(payload);
+        });
+      }
+    `);
+    try {
+      const { environment, session, thread } = seedThreadFixture(harness, {
+        thread: { status: "active" },
+      });
+      const clientRequestId = "creq_23456789ab";
+      const providerTurnId = "provider-turn-accepted";
+      const providerExecutionThreadId = "provider-execution-accepted";
+      seedEvent(harness.deps, {
+        threadId: thread.id,
+        environmentId: environment.id,
+        sequence: 1,
+        type: "client/turn/requested",
+        scope: threadScope(),
+        data: {
+          direction: "outbound",
+          source: "tell",
+          initiator: "agent",
+          senderThreadId: "thr_sender",
+          requestId: clientRequestId,
+          input: [
+            {
+              type: "text",
+              text: "This private prompt must not reach the plugin event.",
+              mentions: [],
+            },
+          ],
+          target: { kind: "new-turn" },
+          request: { method: "turn/start", params: {} },
+          execution: {
+            model: "gpt-5",
+            reasoningLevel: "medium",
+            permissionMode: "full",
+            source: "client/turn/requested",
+            serviceTier: "default",
+          },
+        },
+      });
+      seedEvent(harness.deps, {
+        threadId: thread.id,
+        environmentId: environment.id,
+        sequence: 2,
+        type: "turn/started",
+        scope: turnScope(providerTurnId),
+        providerThreadId: providerExecutionThreadId,
+        data: { providerThreadId: providerExecutionThreadId },
+      });
+      const acceptedEnvelope = {
+        threadId: thread.id,
+        event: {
+          type: "turn/input/accepted" as const,
+          threadId: thread.id,
+          providerThreadId: providerExecutionThreadId,
+          clientRequestId,
+          scope: turnScope(providerTurnId),
+        },
+      };
+      const postAccepted = () =>
+        harness.app.request("/internal/session/events", {
+          method: "POST",
+          headers: internalAuthHeaders(harness),
+          body: JSON.stringify({
+            sessionId: session.id,
+            eventGroups: groupHostDaemonEvents([acceptedEnvelope]),
+          }),
+        });
+
+      const firstResponse = await postAccepted();
+      expect(firstResponse.status).toBe(200);
+      await expect(firstResponse.json()).resolves.toEqual({
+        acceptedEvents: [{ eventIndex: 0, sequence: 3, threadId: thread.id }],
+        rejectedEvents: [],
+      });
+      await vi.waitFor(() => expect(recorded).toHaveLength(1));
+      expect(recorded[0]).toEqual({
+        thread: expect.objectContaining({ id: thread.id }),
+        acceptedSequence: 3,
+        acceptedAt: expect.any(Number),
+        requestSequence: 1,
+        clientRequestId,
+        providerTurnId,
+        providerExecutionThreadId,
+        initiator: "agent",
+        senderThreadId: "thr_sender",
+      });
+
+      const duplicateResponse = await postAccepted();
+      expect(duplicateResponse.status).toBe(200);
+      await expect(duplicateResponse.json()).resolves.toEqual({
+        acceptedEvents: [],
+        rejectedEvents: [],
+      });
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      expect(recorded).toHaveLength(1);
+
+      const completionResponse = await harness.app.request(
+        "/internal/session/events",
+        {
+          method: "POST",
+          headers: internalAuthHeaders(harness),
+          body: JSON.stringify({
+            sessionId: session.id,
+            eventGroups: groupHostDaemonEvents([
+              {
+                threadId: thread.id,
+                event: {
+                  type: "turn/completed",
+                  threadId: thread.id,
+                  providerThreadId: providerExecutionThreadId,
+                  scope: turnScope(providerTurnId),
+                  status: "completed",
+                },
+              },
+            ]),
+          }),
+        },
+      );
+      expect(completionResponse.status).toBe(200);
+      await vi.waitFor(() => expect(completed).toHaveLength(1));
+      expect(completed[0]).toEqual({
+        thread: expect.objectContaining({ id: thread.id }),
+        turnId: providerTurnId,
+        completedAt: expect.any(Number),
+        completedSequence: 4,
+        status: "completed",
+      });
+
+      releaseHandler();
+      await vi.waitFor(() => {
+        const entry = harness.pluginService
+          .list()
+          .find((plugin) => plugin.id === "observer");
+        expect(entry?.handlerStats.count).toBe(3);
+        expect(entry?.handlerStats.errorCount).toBe(1);
+        expect(entry?.statusDetail).toContain(
+          "experimental_thread.turnAccepted handler failed",
+        );
+      });
+    } finally {
+      releaseHandler();
+      delete globals.__acceptedTurnEvents;
+      delete globals.__completedTurnEvents;
+      delete globals.__acceptedTurnHandlerGate;
       await cleanup();
     }
   });
@@ -361,6 +533,15 @@ describe("plugin thread lifecycle events", () => {
     try {
       const { environment, project } = seedThreadFixture(harness);
 
+      harness.db.$client.exec(`
+        CREATE TRIGGER fail_pending_start_context
+        BEFORE UPDATE OF pending_start_context ON threads
+        WHEN NEW.title = 'Rollback event test'
+        BEGIN
+          SELECT RAISE(ABORT, 'pending start context failed');
+        END;
+      `);
+
       const response = await harness.app.request("/api/v1/threads", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -371,16 +552,17 @@ describe("plugin thread lifecycle events", () => {
           title: "Rollback event test",
           input: [{ type: "text", text: "hello", mentions: [] }],
           model: "gpt-5",
-          reasoningLevel: "ultracode",
+          reasoningLevel: "medium",
           environment: { type: "reuse", environmentId: environment.id },
         }),
       });
 
-      expect(response.status).toBe(400);
+      expect(response.status).toBe(500);
       await vi.waitFor(() => expect(deleted).toHaveLength(1));
       expect(deleted[0]?.thread.id).toEqual(expect.stringMatching(/^thr_/));
       expect(deleted[0]?.thread.projectId).toBe(project.id);
       expect(deleted[0]?.thread.deletedAt).toEqual(expect.any(Number));
+      expect(getThread(harness.db, deleted[0]!.thread.id)).toBeNull();
     } finally {
       delete globals.__rollbackDeletedEvents;
       await cleanup();

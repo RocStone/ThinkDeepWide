@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { describeTextQuote, type TextQuote } from "@/lib/response-annotations";
 
 export interface SelectionAnchorPoint {
   x: number;
@@ -15,6 +16,7 @@ export interface SelectionAnchor {
 export interface MessageProseSelection {
   text: string;
   rect: DOMRect;
+  quote?: TextQuote;
   anchorPoint?: SelectionAnchorPoint;
   anchorSide?: SelectionAnchorSide;
   sourceSeqEnd?: number;
@@ -30,6 +32,7 @@ export const MULTI_CLICK_SELECTION_REPORT_DELAY_MS = 180;
 const SELECTION_DRAG_DIRECTION_THRESHOLD_PX = 4;
 const CLIPBOARD_REPLACED_CONTENT_SELECTOR =
   "audio, canvas, embed, iframe, img, object, video";
+const COPY_HIDDEN_SELECTOR = ".katex-mathml, annotation, script, style";
 
 export function isSelectionWithinNode(
   node: Pick<Node, "contains"> | null,
@@ -96,10 +99,14 @@ function isSelectionBoundarySpillWithinNode(
 
 function toMessageProseSelection({
   anchor,
+  range,
+  root,
   rect,
   text,
 }: {
   anchor: SelectionAnchor | null;
+  range: Range | null;
+  root: HTMLElement | null;
   rect: DOMRect | null;
   text: string;
 }): MessageProseSelection | null {
@@ -108,6 +115,10 @@ function toMessageProseSelection({
   if (anchor !== null) {
     selection.anchorPoint = anchor.point;
     selection.anchorSide = anchor.side;
+  }
+  if (root !== null && range !== null) {
+    const quote = describeTextQuote(root, range);
+    if (quote !== null) selection.quote = quote;
   }
   return selection;
 }
@@ -170,13 +181,20 @@ function readSelectionWithinNode(
   if (accepted) {
     const text = selection.toString().trim();
     const rect = firstClientRect(range);
-    return toMessageProseSelection({ anchor, rect, text });
+    return toMessageProseSelection({ anchor, range, root: node, rect, text });
   }
 
   const text = selection.toString().trim();
   if (isSelectionBoundarySpillWithinNode(node, range, text)) {
     const rect = firstClientRect(range);
-    return toMessageProseSelection({ anchor, rect, text });
+    const clipped = clippedRangeForWhitespaceBoundarySpill(node, range);
+    return toMessageProseSelection({
+      anchor,
+      range: clipped ?? range,
+      root: node,
+      rect,
+      text,
+    });
   }
 
   return null;
@@ -454,16 +472,42 @@ function handleSharedKeyUp(): void {
   scheduleSharedReport();
 }
 
-function handleSharedCopy(): void {
+function visibleRangeText(range: Range): string {
+  const fragment = range.cloneContents();
+  for (const hidden of fragment.querySelectorAll(COPY_HIDDEN_SELECTOR)) {
+    hidden.remove();
+  }
+  return fragment.textContent?.replace(/\s+/gu, " ").trim() ?? "";
+}
+
+function writeCopyText(event: ClipboardEvent, text: string): boolean {
+  if (text.length === 0) return false;
+  const clipboard = event.clipboardData;
+  if (clipboard == null) return false;
+  clipboard.setData("text/plain", text);
+  event.preventDefault();
+  return true;
+}
+
+function handleSharedCopy(event: ClipboardEvent): void {
   const selection = window.getSelection();
   if (selection === null || selection.rangeCount !== 1) return;
   const range = selection.getRangeAt(0);
   for (const instance of proseInstances) {
     if (
+      instance.node.contains(range.startContainer) &&
+      instance.node.contains(range.endContainer)
+    ) {
+      writeCopyText(event, visibleRangeText(range));
+      return;
+    }
+    if (
       typeof range.intersectsNode === "function" &&
       range.intersectsNode(instance.node) &&
       clipWhitespaceOnlyBoundarySpillForCopy(instance.node)
     ) {
+      const clipped = selection.getRangeAt(0);
+      writeCopyText(event, visibleRangeText(clipped));
       return;
     }
   }

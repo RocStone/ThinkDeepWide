@@ -11,7 +11,7 @@ duplicated or conflicting memories split between Codex, Claude Code, and bb.
 - global and current-project memory scopes;
 - an automatically injected, 3,900-character summary catalog through
   `bb.agents.contributeInstructions`;
-- CLI-only agent access through `bb memory` (no native agent tools);
+- CLI-only agent access through `tdw memory` (no native agent tools);
 - FTS5 search followed by full-record reads;
 - explicit provenance, tags, kinds, importance, pinning, and version history;
 - optimistic update/forget operations and soft deletion;
@@ -25,14 +25,14 @@ duplicated or conflicting memories split between Codex, Claude Code, and bb.
 Install Memory from the BB Official catalog:
 
 ```bash
-bb plugin install memory
-bb plugin list
+tdw plugin install memory
+tdw plugin list
 ```
 
 ## Try it
 
 ```bash
-bb memory add \
+tdw memory add \
   --scope project \
   --name turbo-validation \
   --summary "Use Turbo for builds and typechecks" \
@@ -44,8 +44,8 @@ bb memory add \
   --reason "Durable repository validation convention" \
   --json
 
-bb memory search "Turbo typecheck" --scope all --json
-bb memory get <id> --scope all --json
+tdw memory search "Turbo typecheck" --scope all --json
+tdw memory get <id> --scope all --json
 ```
 
 Project writes take the invoking CLI's BB project context. Global writes must
@@ -67,5 +67,5 @@ next turn.
 
 ```bash
 pnpm exec turbo run test typecheck --filter=bb-plugin-memory
-bb plugin dev ./plugins/memory
+tdw plugin dev ./plugins/memory
 ```

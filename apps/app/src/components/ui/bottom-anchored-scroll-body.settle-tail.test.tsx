@@ -169,6 +169,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   getDefaultStore().set(threadTimelineScrollAnchorAtomFamily(THREAD_ID), null);
+  delete document.documentElement.dataset.filmMode;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -195,6 +196,93 @@ function growContentWhilePinned() {
 }
 
 describe("BottomAnchoredScrollBody settle tail", () => {
+  it("leaves a local film director's scroll position alone during content resize", () => {
+    document.documentElement.dataset.filmMode = "thinkdeepwide-sample";
+    const { scrollArea, scrollContent } = renderScrollBody();
+    setScrollMetrics(scrollArea, {
+      scrollHeight: 500,
+      clientHeight: 100,
+      scrollTop: 142,
+    });
+
+    getLatestResizeObserver().trigger([
+      makeResizeEntry(scrollArea, {
+        contentBlockSize: 100,
+        borderBlockSize: 108,
+      }),
+      makeResizeEntry(scrollContent, {
+        contentBlockSize: 480,
+        borderBlockSize: 500,
+      }),
+    ]);
+
+    expect(scrollArea.scrollTop).toBe(142);
+    expect(frames.hasPending()).toBe(false);
+  });
+
+  it("uses authoritative resize geometry to follow bottom growth without live reads", () => {
+    const { scrollArea, scrollContent } = renderScrollBody();
+    setScrollMetrics(scrollArea, {
+      scrollHeight: 400,
+      clientHeight: 100,
+      scrollTop: 300,
+    });
+    const observer = getLatestResizeObserver();
+    observer.trigger([
+      makeResizeEntry(scrollArea, {
+        contentBlockSize: 100,
+        borderBlockSize: 108,
+      }),
+      makeResizeEntry(scrollContent, {
+        contentBlockSize: 380,
+        borderBlockSize: 400,
+      }),
+    ]);
+    frames.runFrame();
+
+    const { readScrollHeight, readClientHeight } = installGeometryReadCounters(
+      scrollArea,
+      { scrollHeight: 500, clientHeight: 100 },
+    );
+    observer.trigger([
+      makeResizeEntry(scrollArea, {
+        contentBlockSize: 100,
+        borderBlockSize: 108,
+      }),
+      makeResizeEntry(scrollContent, {
+        contentBlockSize: 480,
+        borderBlockSize: 500,
+      }),
+    ]);
+
+    expect(scrollArea.scrollTop).toBe(400);
+    expect(readScrollHeight).not.toHaveBeenCalled();
+    expect(readClientHeight).not.toHaveBeenCalled();
+
+    frames.runFrame();
+    expect(readScrollHeight).not.toHaveBeenCalled();
+    expect(readClientHeight).not.toHaveBeenCalled();
+  });
+
+  it("keeps a live geometry fallback when a resize callback has no box sizes", () => {
+    const { scrollArea } = renderScrollBody();
+    setScrollMetrics(scrollArea, {
+      scrollHeight: 400,
+      clientHeight: 100,
+      scrollTop: 300,
+    });
+    const { readScrollHeight, readClientHeight } = installGeometryReadCounters(
+      scrollArea,
+      { scrollHeight: 500, clientHeight: 100 },
+    );
+
+    getLatestResizeObserver().trigger();
+
+    expect(scrollArea.scrollTop).toBe(400);
+    expect(readScrollHeight).toHaveBeenCalledTimes(1);
+    expect(readClientHeight).toHaveBeenCalledTimes(1);
+  });
+
   it("settles without re-reading geometry when the cached restore finds no drift", () => {
     const { scrollArea } = growContentWhilePinned();
     const { readScrollHeight, readClientHeight } = installGeometryReadCounters(

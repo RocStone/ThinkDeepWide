@@ -3,9 +3,12 @@ import type { ThreadTimelineViewRow } from "@bb/thread-view";
 import { supportsScrollAnchoring } from "@/lib/scroll-anchoring-support";
 
 export const TOP_LEVEL_TIMELINE_ROW_INTRINSIC_SIZE_CLASS_NAME =
-  "max-md:[contain-intrinsic-block-size:auto_1.25rem]";
-const CONTENT_VISIBILITY_CLASS_NAME = "max-md:[content-visibility:auto]";
-export const TOP_LEVEL_TIMELINE_ROW_CLASS_NAME = `${CONTENT_VISIBILITY_CLASS_NAME} ${TOP_LEVEL_TIMELINE_ROW_INTRINSIC_SIZE_CLASS_NAME}`;
+  "[contain-intrinsic-block-size:auto_1.25rem]";
+// Tables can break out to 1100px, centered on the prose column. Preserve
+// their horizontal paint area while skipping offscreen rows on desktop.
+const CONTENT_VISIBILITY_CLASS_NAME = "[content-visibility:auto]";
+const DESKTOP_PAINT_MARGIN_CLASS_NAME = "md:[overflow-clip-margin:550px]";
+export const TOP_LEVEL_TIMELINE_ROW_CLASS_NAME = `${CONTENT_VISIBILITY_CLASS_NAME} ${DESKTOP_PAINT_MARGIN_CLASS_NAME} ${TOP_LEVEL_TIMELINE_ROW_INTRINSIC_SIZE_CLASS_NAME}`;
 
 export function useArmTopLevelTimelineRowContainment(
   wrapperRef: RefObject<HTMLElement | null>,
@@ -24,7 +27,10 @@ export function useArmTopLevelTimelineRowContainment(
       }
       secondFrame = requestAnimationFrame(() => {
         if (!cancelled) {
-          wrapper.classList.add(CONTENT_VISIBILITY_CLASS_NAME);
+          wrapper.classList.add(
+            CONTENT_VISIBILITY_CLASS_NAME,
+            DESKTOP_PAINT_MARGIN_CLASS_NAME,
+          );
         }
       });
     });

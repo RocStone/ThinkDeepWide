@@ -4,10 +4,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ThreadEvent } from "@bb/domain";
+import { createAgentRuntime } from "./runtime.js";
 import { promptTextInput } from "./test/prompt-input.js";
 import { UNSOLICITED_TURN_THREAD_ID_ENV } from "./test/bridges/unsolicited-turn-bridge.js";
 import {
   createScriptedEchoLaunch,
+  createScriptedEchoProcessLog,
   createScriptedEchoRequestRecord,
   createScriptedEchoRuntime,
   fullRuntimeOptions,
@@ -46,6 +48,12 @@ const acpLaunchSpec = {
 };
 const unsolicitedTurnBridgeModulePath = fileURLToPath(
   new URL("./test/bridges/unsolicited-turn-bridge.ts", import.meta.url),
+);
+const scriptedEchoBridgeSourceModulePath = fileURLToPath(
+  new URL(
+    "../../../tests/scripted-echo-provider/src/provider-bridge.ts",
+    import.meta.url,
+  ),
 );
 const codexEmptyRolloutRenameError =
   "failed to set thread name: rollout at /tmp/new-rollout.jsonl is empty";
@@ -480,6 +488,101 @@ describe("createAgentRuntime command contracts", () => {
       providerThreadId: "provider-explicit",
     });
     await runtime.shutdown();
+  });
+
+  it("deletes a caller-provided provider thread through an explicit bridge launch", async () => {
+    const record = createScriptedEchoRequestRecord();
+    const runtime = createAgentRuntime({
+      workspacePath: tmpDir,
+      env: record.env,
+      onEvent: () => {},
+      onToolCall: async () => ({
+        contentItems: [{ type: "inputText", text: "ok" }],
+        success: true,
+      }),
+    });
+    const bridgeLaunch = createScriptedEchoLaunch();
+
+    try {
+      await expect(
+        runtime.deleteThread({
+          threadId: "t-delete-without-launch",
+          providerId: "fake",
+          providerThreadId: "provider-missing-launch",
+        }),
+      ).rejects.toThrow(
+        'Cannot thread/delete thread "t-delete-without-launch" on "fake": the thread has no live session and the request carried no bridge launch',
+      );
+
+      await expect(
+        runtime.deleteThread({
+          bridgeLaunch,
+          threadId: "t-delete",
+          providerId: "fake",
+          providerThreadId: "provider-explicit-delete",
+        }),
+      ).resolves.toBeUndefined();
+
+      expect(record.last("thread/delete")?.params).toEqual({
+        threadId: "t-delete",
+        providerThreadId: "provider-explicit-delete",
+      });
+      expect(
+        record.read().filter((entry) => entry.method === "turn/start"),
+      ).toEqual([]);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it("keeps concurrent caller-provided deletes alive until both replies settle", async () => {
+    const processLog = createScriptedEchoProcessLog();
+    const { record, runtime } = createContractRuntime({
+      env: {
+        ...processLog.env,
+        SCRIPTED_ECHO_OPTIONS: JSON.stringify({
+          threadDeleteResponseDelayMsByProviderThreadId: {
+            "provider-concurrent-a": 0,
+            "provider-concurrent-b": 300,
+          },
+        }),
+      },
+      launch: { modulePath: scriptedEchoBridgeSourceModulePath },
+    });
+    const bridgeLaunch = createScriptedEchoLaunch({
+      modulePath: scriptedEchoBridgeSourceModulePath,
+    });
+
+    try {
+      const results = await Promise.allSettled([
+        runtime.deleteThread({
+          bridgeLaunch,
+          threadId: "t-delete-concurrent-a",
+          providerId: "fake",
+          providerThreadId: "provider-concurrent-a",
+        }),
+        runtime.deleteThread({
+          bridgeLaunch,
+          threadId: "t-delete-concurrent-b",
+          providerId: "fake",
+          providerThreadId: "provider-concurrent-b",
+        }),
+      ]);
+
+      expect(results).toEqual([
+        { status: "fulfilled", value: undefined },
+        { status: "fulfilled", value: undefined },
+      ]);
+      expect(
+        record.read().filter((entry) => entry.method === "thread/delete"),
+      ).toHaveLength(2);
+      expect(
+        processLog.read().filter((entry) => entry.startsWith("spawn:")),
+      ).toHaveLength(1);
+      expect(runtime.listRunningProviders()).toEqual([]);
+    } finally {
+      await runtime.shutdown();
+    }
   });
 
   it("unarchives threads using caller-provided provider ids without runtime registry state", async () => {

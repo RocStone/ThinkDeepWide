@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { acpLaunchSpecSchema, normalizeAcpLaunchSpec } from "./launch-spec.js";
+import {
+  applyHostModifiedGrokCliPath,
+  applyHostModifiedGrokCliPathToLaunchSpec,
+  acpLaunchSpecSchema,
+  normalizeAcpLaunchSpec,
+} from "./launch-spec.js";
+
+const shippedGrokLaunch = acpLaunchSpecSchema.parse({
+  displayName: "Modified Grok",
+  command: "xai-grok-pager",
+  args: ["agent", "stdio"],
+  env: { GROK_CHAT_TREE_INHERIT_FORK_SESSION_ID: "1" },
+});
 
 describe("normalizeAcpLaunchSpec", () => {
   it("drops a model CLI that lists nothing, a mode-less permission CLI and every absent field", () => {
@@ -54,5 +66,42 @@ describe("normalizeAcpLaunchSpec", () => {
     const normalized = normalizeAcpLaunchSpec(spec);
     expect(normalized).toEqual(spec);
     expect(normalizeAcpLaunchSpec(normalized)).toEqual(normalized);
+  });
+});
+
+describe("applyHostModifiedGrokCliPath", () => {
+  it("replaces the shipped modified Grok command with BB_GROK_CLI_PATH", () => {
+    expect(
+      applyHostModifiedGrokCliPath("xai-grok-pager", {
+        BB_GROK_CLI_PATH: "/opt/bbe/xai-grok-pager",
+      }),
+    ).toBe("/opt/bbe/xai-grok-pager");
+    expect(
+      applyHostModifiedGrokCliPath("/usr/local/bin/xai-grok-pager", {
+        BB_GROK_CLI_PATH: "/opt/bbe/xai-grok-pager",
+      }),
+    ).toBe("/opt/bbe/xai-grok-pager");
+  });
+
+  it("leaves official Grok Build and custom agents on their own commands", () => {
+    const env = { BB_GROK_CLI_PATH: "/opt/bbe/xai-grok-pager" };
+    expect(applyHostModifiedGrokCliPath("grok", env)).toBe("grok");
+    expect(applyHostModifiedGrokCliPath("/opt/grok-private", env)).toBe(
+      "/opt/grok-private",
+    );
+    expect(applyHostModifiedGrokCliPath("xai-grok-pager", {})).toBe(
+      "xai-grok-pager",
+    );
+  });
+
+  it("rewrites only the command on a launch spec", () => {
+    expect(
+      applyHostModifiedGrokCliPathToLaunchSpec(shippedGrokLaunch, {
+        BB_GROK_CLI_PATH: "/opt/bbe/xai-grok-pager",
+      }),
+    ).toEqual({
+      ...shippedGrokLaunch,
+      command: "/opt/bbe/xai-grok-pager",
+    });
   });
 });

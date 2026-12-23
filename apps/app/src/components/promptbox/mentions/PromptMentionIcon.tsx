@@ -1,7 +1,10 @@
 import type { PromptMentionResource } from "@bb/domain";
 import { Icon } from "@bb/shared-ui/icon";
 import { PluginIcon } from "@/components/plugin/PluginIcon";
-import { promptMentionIconName } from "./prompt-mention-display";
+import {
+  isTreeNodePromptMention,
+  promptMentionIconName,
+} from "./prompt-mention-display";
 
 export function PromptMentionIcon({
   className,
@@ -10,6 +13,9 @@ export function PromptMentionIcon({
   className?: string;
   resource: PromptMentionResource;
 }) {
+  if (isTreeNodePromptMention(resource)) {
+    return <Icon name="GitBranch" className={className} aria-hidden />;
+  }
   if (resource.kind === "plugin") {
     return (
       <PluginIcon

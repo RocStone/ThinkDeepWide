@@ -21,6 +21,13 @@ export default defineWorkspaceTestConfig({
       {
         extends: true,
         test: {
+          name: "@bb/integration-tests:native-queue",
+          include: ["native-queue/**/*.test.ts"],
+        },
+      },
+      {
+        extends: true,
+        test: {
           name: "@bb/integration-tests",
           fileParallelism: true,
           isolate: false,

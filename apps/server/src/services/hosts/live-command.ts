@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { DbTransaction } from "@bb/db";
 import {
   type HostDaemonCommand,
   type HostDaemonCommandResult,
@@ -179,7 +180,7 @@ async function applyLiveHostCommandReport<
 ): Promise<void> {
   const notificationBuffer = new NotificationBuffer();
   const sideEffects = deps.db.transaction(
-    (tx) =>
+    (tx: DbTransaction) =>
       handleLiveCommandResultSideEffects(
         buildCommandResultSettlementDeps({
           db: tx,
@@ -210,8 +211,8 @@ export async function runLiveHostCommand<
   deps: CommandResultSideEffectsDeps,
   args: RunLiveHostCommandArgs<TType>,
 ): Promise<HostDaemonCommandResult<TType>> {
-  const execution =
-    args.execution ?? createLiveHostCommandExecution(args.hostId);
+  const command: HostDaemonCommand = args.command;
+  const execution = args.execution ?? createLiveHostCommandExecution(args.hostId);
   try {
     const result = await callHostOnlineRpc(deps, {
       command: args.command,
@@ -248,7 +249,7 @@ export async function runLiveHostCommand<
       deps.logger.error(
         {
           err: settlementError,
-          commandType: args.command.type,
+          commandType: command.type,
           originalError: normalized,
         },
         "Live command failure settlement failed",

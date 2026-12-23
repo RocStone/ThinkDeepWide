@@ -398,9 +398,10 @@ async function runDueScheduledDispatch(
 }
 
 async function runIdleThreadRecovery(deps: QueueDispatchDeps): Promise<void> {
-  for (const candidate of listIdleThreadsWithQueuedMessages(deps.db)) {
-    await runThreadReadyDispatch(deps, candidate.threadId);
-  }
+  const ids = new Set(
+    listIdleThreadsWithQueuedMessages(deps.db).map((row) => row.threadId),
+  );
+  for (const threadId of ids) await runThreadReadyDispatch(deps, threadId);
 }
 
 async function runOrphanedPluginWaitRecovery(

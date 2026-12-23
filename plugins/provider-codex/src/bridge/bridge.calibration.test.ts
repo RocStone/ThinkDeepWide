@@ -13,10 +13,10 @@ import {
 } from "@bb/provider-bridge-protocol";
 import {
   experimental_createBridgeDeltaEventCollector as createBridgeDeltaEventCollector,
-  experimental_createBridgeJsonRpcTestHarness as createBridgeJsonRpcTestHarness,
   experimental_describeCalibrationEvents as describeCalibrationEvents,
   experimental_normalizeCalibrationEvents as normalizeCalibrationEvents,
 } from "@get-bb/plugin-sdk/provider-bridge/testing";
+import { createBridgeJsonRpcTestHarness } from "./test-harness.js";
 import type {
   BridgeDeltaEventCollector,
   BridgeJsonRpcTestHarness,

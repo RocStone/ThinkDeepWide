@@ -1,5 +1,6 @@
 import type { ComponentPropsWithoutRef, ComponentType, ReactNode } from "react";
 import type {
+  AppLocale,
   PermissionMode,
   PromptInput,
   ProviderInfo,
@@ -78,6 +79,54 @@ export interface PluginThreadPanelProps {
    * action opened the panel without params.
    */
   params: JsonValue | null;
+  /**
+   * Closes this action's own fixed panel tab. It cannot close another plugin's
+   * tab or change the host panel's overall open state. Experimental: see
+   * docs/reference/plugin-api-audit.md.
+   */
+  experimental_closePanel(): void;
+}
+
+/** Workbench focus state exposed to a fixed Thread secondary panel. */
+export interface PluginThreadSecondaryPanelFocusView {
+  /** False in a compact drawer or while the host panel is closed. */
+  available: boolean;
+  /** Whether the fixed panel currently fills the workbench content area. */
+  isActive: boolean;
+  /** Explicitly enters or exits the host-owned focus view. */
+  setActive(next: boolean): void;
+}
+
+/** Props passed to an `experimental_threadSecondaryPanel` component. */
+export interface PluginThreadSecondaryPanelProps {
+  /** Current display title of the visible root Thread, owned by the App. */
+  experimental_threadTitle?: string;
+  /** The visible Thread currently bound to this panel. */
+  threadId: string;
+  /** The project that owns `threadId`. */
+  projectId: string;
+  /** True when the host presents the panel as a compact drawer. */
+  isCompactViewport: boolean;
+  /**
+   * App-owned product Node selected through
+   * `navigate.experimental_selectThreadConversation`, when the visible Thread
+   * remains the selection's root. Undefined when native Thread navigation is
+   * active. Experimental: see docs/reference/plugin-api-audit.md.
+   */
+  experimental_selectedConversationNodeId?: string;
+  /**
+   * Active Thread in the App-owned product conversation selection. Together
+   * with `experimental_selectedConversationNodeId`, a tree plugin can promote
+   * a historical selection when the first accepted Node of its newly created
+   * hidden branch becomes durable. Undefined when native Thread navigation is
+   * active. Experimental: see docs/reference/plugin-api-audit.md.
+   */
+  experimental_activeConversationThreadId?: string;
+  /**
+   * Host-owned workbench focus control for this fixed panel. Experimental: see
+   * docs/reference/plugin-api-audit.md.
+   */
+  experimental_focusView?: PluginThreadSecondaryPanelFocusView;
 }
 
 /** Props passed to a panel tab opened by `experimental_newThreadPanelAction`. */
@@ -531,7 +580,7 @@ export interface PluginNavPanelRegistration {
    * component mounts only while its tab is active in a visible pane and the
    * panel is open, and receives the same `subPath` as the page component.
    *
-   * Experimental: see docs/api_to_audit.md.
+   * Experimental: see docs/reference/plugin-api-audit.md.
    */
   fixedTabs?: readonly PluginFixedTabDeclaration[];
   /**
@@ -543,7 +592,7 @@ export interface PluginNavPanelRegistration {
    * action column, fading out for the host's options button on hover or focus;
    * do not render controls or rely on unbounded content here.
    *
-   * Experimental: see docs/api_to_audit.md.
+   * Experimental: see docs/reference/plugin-api-audit.md.
    */
   experimental_sidebarAccessory?: ComponentType;
   /**
@@ -665,7 +714,7 @@ export interface PluginPendingInteractionRegistration {
    * The renderer's plugin-local name. Two addresses resolve to it: the
    * `rendererId` a backend passes to `bb.ui.requestInput`, and the `<name>`
    * half of a provider bridge's `interaction/request` kind
-   * `"<pluginId>/<name>"` (docs/provider-plugin-api.md §4), which the client
+   * `"<pluginId>/<name>"` (docs/reference/provider-plugin-api.md §4), which the client
    * splits on the slash to find this registration under its plugin.
    * `bb.ui.requestInput` validates `rendererId` against `/^[a-zA-Z0-9_-]+$/`;
    * an extension kind must match `/^[a-z0-9-]+\/[a-z0-9-]+$/`
@@ -1189,6 +1238,11 @@ export interface PluginMessageDirectiveRegistration {
 export interface ThreadChatMessageReference {
   id: string;
   threadId: string;
+  /**
+   * Owning Turn id when the message belongs to a stored Turn. Null when
+   * the message is not part of a Turn (for example a synthetic system row).
+   */
+  turnId: string | null;
   role: "user" | "assistant";
   /** Visible text of the message. */
   text: string;
@@ -1210,6 +1264,12 @@ export interface PluginTargetedPanelActionOpenOptions extends PluginPanelActionO
 export interface PluginMessageActionContext {
   /** The thread whose timeline surfaced the action. */
   threadId: string;
+  /**
+   * The visible root Task for this conversation projection. It equals
+   * `threadId` for an ordinary one-Thread timeline. Experimental: see
+   * docs/reference/plugin-api-audit.md.
+   */
+  experimental_rootThreadId: string;
   message: ThreadChatMessageReference;
   /**
    * Present only when the action was invoked from the text-selection menu;
@@ -1236,18 +1296,110 @@ export interface PluginMessageActionContext {
  * text-selection menu. Host-rendered chrome — the plugin supplies title,
  * icon hint, and `run` behavior only.
  */
+/**
+ * Immutable message provenance used to query whether a host-rendered action
+ * can operate on this particular formal message.
+ */
+export interface PluginMessageActionAvailabilityContext {
+  /** The thread whose timeline surfaced the action. */
+  threadId: string;
+  /** Visible root Task for this conversation projection. Experimental. */
+  experimental_rootThreadId: string;
+  /** The formal message the host is about to render an action for. */
+  message: ThreadChatMessageReference;
+}
+
+/**
+ * A plugin-owned RPC lookup used by the host to decide whether a message
+ * action is enabled. The endpoint must return `{ available: boolean }`.
+ */
+export interface PluginMessageActionAvailabilityRegistration {
+  /** Plugin RPC method that returns `{ available: boolean }`. */
+  method: string;
+  /** Builds JSON input from the immutable message provenance. */
+  input(context: PluginMessageActionAvailabilityContext): JsonValue;
+  /** Fallback explanation shown while unavailable or verification fails. */
+  unavailableLabel: string;
+  /**
+   * App-locale explanations for host-rendered unavailable states. The host
+   * falls back to `unavailableLabel` when the active locale has no entry.
+   * Experimental: see docs/reference/plugin-api-audit.md.
+   */
+  experimental_unavailableLabelByLocale?: Readonly<
+    Partial<Record<AppLocale, string>>
+  >;
+}
+
 export interface PluginMessageActionRegistration {
   /** Unique within the plugin; letters, digits, `-`, `_`. */
   id: string;
   /** Tooltip / menu label for the action. */
   title: string;
+  /**
+   * Locale-specific labels for host-rendered action chrome. The host falls
+   * back to `title` when the active locale has no entry. Experimental: see
+   * docs/reference/plugin-api-audit.md.
+   */
+  experimental_titleByLocale?: Readonly<Partial<Record<AppLocale, string>>>;
   /** Icon hint (BB icon name); unknown names fall back to a generic icon. */
   icon?: string;
+  /**
+   * Host surfaces where this action belongs: the complete-message action row,
+   * the text-selection menu, or both. Omit for both surfaces so existing
+   * plugin bundles keep their established behavior.
+   * Experimental: see docs/reference/plugin-api-audit.md.
+   */
+  experimental_surfaces?: readonly ("message" | "selection")[];
+  /** Limit rendering to these formal-message roles. Omit for every role. */
+  experimental_roles?: readonly ThreadChatMessageReference["role"][];
+  /**
+   * Suppress the host's legacy Fork action on this timeline while this action
+   * is registered. Use only when this action provides the product's complete
+   * response-fork behavior.
+   */
+  experimental_replacesNativeFork?: true;
+  /**
+   * Ask the owning plugin whether this message has the durable identity the
+   * action needs. The host renders the disabled state and its tooltip; the
+   * plugin owns the lookup and policy. Experimental: see docs/reference/plugin-api-audit.md.
+   */
+  experimental_availability?: PluginMessageActionAvailabilityRegistration;
   /**
    * Runs when the user activates the action. Errors (sync or async) are
    * contained and logged; they never break the timeline.
    */
   run(context: PluginMessageActionContext): void | Promise<void>;
+}
+
+/**
+ * A fixed plugin view in bb's existing Thread secondary panel. Unlike a
+ * `threadPanelAction` tab, an open view follows the selected Thread instead
+ * of belonging to the Thread that first opened it.
+ */
+export interface PluginThreadSecondaryPanelRegistration {
+  /** Unique within the plugin; letters, digits, `-`, `_`. */
+  id: string;
+  /** Host-rendered panel-tab and Thread-header action label. */
+  title: string;
+  /**
+   * Locale-specific host chrome labels. The host uses this for its own panel
+   * tab and header action, falling back to `title` when the active locale is
+   * absent. Experimental: see docs/reference/plugin-api-audit.md.
+   */
+  experimental_titleByLocale?: Readonly<Partial<Record<AppLocale, string>>>;
+  /** Named bb icon; unknown names fall back to the plugin icon. */
+  icon?: string;
+  /** Whether a fresh profile opens this panel on ordinary desktop Threads. */
+  defaultOpen: boolean;
+  /**
+   * Plugin-owned one-shot signal channel with a `{ threadId: string }` payload.
+   * The App consumes each Thread signal once and opens only its currently
+   * focused Thread surface. The plugin must persist first-event handling
+   * before publication and never replay it during history or restart recovery.
+   */
+  experimental_autoOpenSignal?: string;
+  /** Rendered flush inside the existing resizable secondary-panel shell. */
+  component: ComponentType<PluginThreadSecondaryPanelProps>;
 }
 
 /** Context handed to a `commandPaletteAction`'s `isAvailable` and `run`. */
@@ -1412,7 +1564,7 @@ export interface PluginAppSlots {
   /**
    * Render one app-wide overlay component (see
    * {@link ExperimentalAppOverlayRegistration}). Experimental: see
-   * docs/api_to_audit.md.
+   * docs/reference/plugin-api-audit.md.
    */
   experimental_appOverlay(
     registration: ExperimentalAppOverlayRegistration,
@@ -1426,7 +1578,7 @@ export interface PluginAppSlots {
   /**
    * Add an action to the root New thread screen's panel launcher (see
    * {@link PluginNewThreadPanelActionRegistration}). Experimental: see
-   * docs/api_to_audit.md.
+   * docs/reference/plugin-api-audit.md.
    */
   experimental_newThreadPanelAction(
     registration: PluginNewThreadPanelActionRegistration,
@@ -1442,22 +1594,29 @@ export interface PluginAppSlots {
   /**
    * Replace the sidebar's thread list (see
    * {@link PluginThreadListRegistration}). Experimental: see
-   * docs/api_to_audit.md for what to audit before the prefix drops.
+   * docs/reference/plugin-api-audit.md for what to audit before the prefix drops.
    */
   experimental_threadList(registration: PluginThreadListRegistration): void;
   /**
    * Render a component in the thread header's action row (see
    * {@link PluginThreadHeaderActionRegistration}). Experimental: see
-   * docs/api_to_audit.md.
+   * docs/reference/plugin-api-audit.md.
    */
   experimental_threadHeaderAction(
     registration: PluginThreadHeaderActionRegistration,
+  ): void;
+  /**
+   * Register a fixed right-side Thread panel that follows the selected Thread.
+   * Experimental: see docs/reference/plugin-api-audit.md.
+   */
+  experimental_threadSecondaryPanel(
+    registration: PluginThreadSecondaryPanelRegistration,
   ): void;
   fileOpener(registration: PluginFileOpenerRegistration): void;
   /**
    * Replace BB's source-code renderer (see
    * {@link PluginSourceCodeRendererRegistration}). Experimental: see
-   * docs/api_to_audit.md.
+   * docs/reference/plugin-api-audit.md.
    */
   experimental_sourceCodeRenderer(
     registration: PluginSourceCodeRendererRegistration,
@@ -1465,7 +1624,7 @@ export interface PluginAppSlots {
   /**
    * Replace BB's diff renderer (see
    * {@link PluginDiffRendererRegistration}). Experimental: see
-   * docs/api_to_audit.md.
+   * docs/reference/plugin-api-audit.md.
    */
   experimental_diffRenderer(registration: PluginDiffRendererRegistration): void;
   messageDirective(registration: PluginMessageDirectiveRegistration): void;
@@ -1481,14 +1640,14 @@ export interface PluginAppSlots {
    * Draw one agent provider's icon with an inline React component instead of
    * its `<img>`-rendered logo file (see
    * {@link PluginProviderIconRegistration}). Experimental: see
-   * docs/api_to_audit.md.
+   * docs/reference/plugin-api-audit.md.
    */
   experimental_providerIcon(registration: PluginProviderIconRegistration): void;
   /**
    * Render the body of this plugin's own timeline rows: its extension kinds
    * and its providers' generic tool items (see
    * {@link PluginTimelineRendererRegistration}). Experimental: see
-   * docs/api_to_audit.md.
+   * docs/reference/plugin-api-audit.md.
    */
   experimental_timelineRenderer(
     registration: PluginTimelineRendererRegistration,
@@ -1641,6 +1800,11 @@ export interface ComposerCustomization {
     id: string;
     /** Host chrome around the banner. Defaults to `"card"`. */
     chrome?: "card" | "bare";
+    /**
+     * Where the host places this banner relative to the composer. Defaults to
+     * `"above-composer"`. Experimental: see docs/reference/plugin-api-audit.md.
+     */
+    experimental_placement?: "above-composer" | "below-composer";
     component: ComponentType;
   }[];
   plusMenu?: readonly ComposerPlusMenuItem[];
@@ -1665,6 +1829,12 @@ export interface ComposerPlusMenuItem {
 /** Reactive read-side of the composer a plugin surface is mounted in. */
 export interface ComposerView {
   scope: PluginComposerScope;
+  /**
+   * Product Node currently selected in an App-owned conversation selection.
+   * Undefined for ordinary native Thread navigation. Experimental: see
+   * docs/reference/plugin-api-audit.md.
+   */
+  experimental_selectedConversationNodeId?: string;
   layout: "expanded" | "compact" | "zen";
   draft: { text: string; isEmpty: boolean; attachmentCount: number };
   run: { isRunning: boolean; isSubmitting: boolean };
@@ -1801,7 +1971,7 @@ export interface PluginComposerApi {
    * Failures of the underlying request are reported by bb's own submit error
    * handling and restore the draft, exactly as an interactive failure does.
    *
-   * Experimental: see docs/api_to_audit.md.
+   * Experimental: see docs/reference/plugin-api-audit.md.
    */
   experimental_submit(
     options: ExperimentalComposerSubmitOptions,
@@ -2130,7 +2300,7 @@ export interface MarkdownProps {
  * retaining browser-owned anchor behavior for app routes, modifiers, explicit
  * targets, copying, and unsupported schemes. New top-level targets preserve
  * supplied `rel` tokens and receive safe defaults unless `opener` is explicit.
- * Experimental: see docs/api_to_audit.md.
+ * Experimental: see docs/reference/plugin-api-audit.md.
  */
 export interface UrlLinkProps extends Omit<
   ComponentPropsWithoutRef<"a">,
@@ -2203,8 +2373,100 @@ export interface BbContext {
   threadId: string | null;
 }
 
+/** A native directory selection on the machine displaying the app. */
+export interface ExperimentalLocalFolderPicker {
+  available: boolean;
+  /** Returns null when the user cancels. Does not create or write any files. */
+  pick(): Promise<{ hostId: string; path: string } | null>;
+}
+
+/** One inclusive, durable segment of a plugin-selected conversation. */
+export interface PluginThreadConversationSegment {
+  threadId: string;
+  /** Null only for the actively running selected Turn. */
+  throughSequence: number | null;
+}
+
+/**
+ * Plugin-owned instruction for a submit from a historical conversation
+ * selection. The host relays the submitted text to this plugin; the plugin
+ * creates and records the execution branch before the provider sees it.
+ */
+export interface PluginThreadConversationHistoricalBranch {
+  pluginId: string;
+  /** Plugin RPC method that creates the branch from the supplied text input. */
+  method: string;
+  parentNodeId: string;
+  sourceSeqEnd: number;
+}
+
+/**
+ * A product-owned node selection projected into bb's native conversation
+ * surface. The host receives plain Thread/event identities only; plugin
+ * storage and policy remain plugin-owned.
+ */
+export interface PluginThreadConversationSelection {
+  rootThreadId: string;
+  selectedNodeId: string | null;
+  activeThreadId: string;
+  segments: readonly PluginThreadConversationSegment[];
+  /**
+   * Present only when the selected product Node is a historical point in its
+   * owning execution Thread. The host must not append the next submit to that
+   * Thread; it relays it to this plugin to create the hidden branch.
+   */
+  experimental_branchOnSend?: PluginThreadConversationHistoricalBranch;
+}
+
+export interface PluginTreePlaybackFrame {
+  /** Presentation-only replacement text; omitted for the original recording. Never persisted. */
+  experimental_turnText?: Readonly<
+    Record<string, { userPrompt: string; assistantText: string }>
+  >;
+  generatingTurnId: string | null;
+  revealUntil: number;
+  streamedAssistantText: string | null;
+  collapseSidebar?: boolean;
+  displayElapsedMs?: number | null;
+  emptyTimeline?: boolean;
+  hideUnstableWarnings?: boolean;
+  visibleTurnIds?: readonly string[];
+}
+
 export interface BbNavigate {
   toThread(threadId: string): void;
+  /** Preserve the current draft identity for a recoverable operation without copying or sending its contents. */
+  experimental_preserveDraftForOperation(operationId: string): void;
+  /**
+   * Keep `rootThreadId` as the visible native Task while replacing the center
+   * conversation with a plugin-owned node projection. The promise resolves
+   * only after the App has verified the complete Thread/sequence projection
+   * and committed it; it rejects without replacing the current conversation
+   * when that projection cannot be read. Experimental: see docs/reference/plugin-api-audit.md.
+   */
+  experimental_selectThreadConversation(
+    selection: PluginThreadConversationSelection,
+    options?: {
+      experimental_removedMentionItemIds?: readonly string[];
+      experimental_restorePrompt?: {
+        operationId: string;
+        prompt: string;
+        separator: string;
+      };
+    },
+  ): Promise<void>;
+  /**
+   * Drive unpublished Conversation Tree replay of the center timeline.
+   * Pass `null` to leave replay. Experimental and ignored by packaged apps
+   * that do not implement it.
+   */
+  experimental_setTreePlayback(frame: PluginTreePlaybackFrame | null): void;
+  /**
+   * Reveal one fixed Thread secondary panel registered by this same plugin.
+   * The host rejects unknown panels and panels outside the current Thread
+   * surface. Experimental: see docs/reference/plugin-api-audit.md.
+   */
+  experimental_openThreadSecondaryPanel(options: { id: string }): boolean;
   toProject(projectId: string): void;
   /**
    * Navigate to one of this plugin's own nav panels by its `path`.
@@ -2232,7 +2494,7 @@ export interface BbNavigate {
   /**
    * Open an HTTP(S) URL using this client's BB browser preference. Returns
    * false for schemes the host does not own. Experimental: see
-   * docs/api_to_audit.md.
+   * docs/reference/plugin-api-audit.md.
    */
   openUrl(url: string): boolean;
   /** Open a live file in this surface's shared BB preview panel. */
@@ -2279,6 +2541,13 @@ export interface PluginSdkApp {
   useSettings(): PluginSettingsState;
   useBbContext(): BbContext;
   useBbNavigate(): BbNavigate;
+  /**
+   * Concrete product language selected in Settings. Experimental: see
+   * docs/reference/plugin-api-audit.md.
+   */
+  experimental_useAppLocale(): AppLocale;
+  /** Select a local export directory without guessing from the Thread's Host. */
+  experimental_useLocalFolderPicker(): ExperimentalLocalFolderPicker;
   /** Select one of this plugin's eligible fixed tabs on the current surface. */
   experimental_useAppPanel(): ExperimentalAppPanel;
   /** Read or clear the owning tab's validated, session-scoped target. */
@@ -2297,13 +2566,13 @@ export interface PluginSdkApp {
    * the array itself is new on every update. Window your rows (render only
    * what is on screen) as the built-in sidebar does — a list that mounts one
    * row per thread is slow on phones with many threads.
-   * Experimental: see docs/api_to_audit.md.
+   * Experimental: see docs/reference/plugin-api-audit.md.
    */
   experimental_useSidebarThreads(): PluginSidebarThreadsState;
   /**
    * Thread actions bound to the host's mutations (see
    * {@link PluginSidebarThreadActions}). Experimental: see
-   * docs/api_to_audit.md.
+   * docs/reference/plugin-api-audit.md.
    */
   experimental_useSidebarThreadActions(): PluginSidebarThreadActions;
   /**
@@ -2315,7 +2584,7 @@ export interface PluginSdkApp {
    * one query, and the host owns the polling and staleness rules — an open PR
    * with pending checks refreshes, a merged one does not.
    *
-   * Experimental: see docs/api_to_audit.md.
+   * Experimental: see docs/reference/plugin-api-audit.md.
    */
   experimental_useSidebarThreadPullRequest(
     threadId: string,
@@ -2323,7 +2592,7 @@ export interface PluginSdkApp {
   /**
    * Per-row drag-to-split support (see {@link PluginSidebarThreadSplit}).
    * Call it once per rendered row, like the built-in sidebar does.
-   * Experimental: see docs/api_to_audit.md.
+   * Experimental: see docs/reference/plugin-api-audit.md.
    */
   experimental_useSidebarThreadSplit(
     threadId: string,
@@ -2332,14 +2601,14 @@ export interface PluginSdkApp {
    * The provider directory (see {@link PluginProvidersState}). Reads the
    * host's own cached provider roster, so a plugin that shows a thread's
    * provider never re-vendors provider names, icons, or copy. Experimental:
-   * see docs/api_to_audit.md.
+   * see docs/reference/plugin-api-audit.md.
    */
   experimental_useProviders(): PluginProvidersState;
   /**
    * The active code theme as a VS Code theme file (see
    * {@link PluginCodeThemeState}), for a plugin that renders code with an
    * engine of its own and needs BB's palette to reach it. Experimental: see
-   * docs/api_to_audit.md.
+   * docs/reference/plugin-api-audit.md.
    */
   experimental_useCodeTheme(): PluginCodeThemeState;
   /**
@@ -2355,7 +2624,7 @@ export interface PluginSdkApp {
   Markdown: ComponentType<MarkdownProps>;
   /**
    * A real anchor whose ordinary HTTP(S) activation uses BB's URL preference.
-   * Experimental: see docs/api_to_audit.md.
+   * Experimental: see docs/reference/plugin-api-audit.md.
    */
   UrlLink: ComponentType<UrlLinkProps>;
   /** Host-rendered live-file link backed by the shared navigation controller. */
@@ -2363,27 +2632,27 @@ export interface PluginSdkApp {
   /**
    * The host-owned new-thread compose surface (see
    * {@link NewThreadComposerProps}). Experimental: see
-   * docs/api_to_audit.md for what to audit before the prefix drops.
+   * docs/reference/plugin-api-audit.md for what to audit before the prefix drops.
    */
   experimental_NewThreadComposer: ComponentType<NewThreadComposerProps>;
   /**
    * BB's controlled provider/model/reasoning picker. Provider changes emit
    * only after the new provider's verified defaults and capabilities resolve,
    * so `onChange` always receives one coherent value. Experimental: see
-   * docs/api_to_audit.md.
+   * docs/reference/plugin-api-audit.md.
    */
   experimental_ProviderModelPicker: ComponentType<ExperimentalProviderModelPickerProps>;
   /**
    * BB's controlled permission-mode picker. The host resolves provider
    * capabilities and the routed machine's permission ceiling. Experimental:
-   * see docs/api_to_audit.md.
+   * see docs/reference/plugin-api-audit.md.
    */
   experimental_PermissionModePicker: ComponentType<ExperimentalPermissionModePickerProps>;
   /**
    * The host-owned source viewer (see {@link SourceCodeProps}). Renders
    * supplied source text with BB's syntax highlighting, gutters, and live code
    * theme, and honours an active `experimental_sourceCodeRenderer`
-   * replacement. Experimental: see docs/api_to_audit.md.
+   * replacement. Experimental: see docs/reference/plugin-api-audit.md.
    */
   experimental_SourceCode: ComponentType<SourceCodeProps>;
   /**
@@ -2392,7 +2661,7 @@ export interface PluginSdkApp {
    * syntax highlighting, unified/split presentation, and live code theme, and
    * honours an active
    * `experimental_diffRenderer` replacement. Experimental: see
-   * docs/api_to_audit.md.
+   * docs/reference/plugin-api-audit.md.
    */
   experimental_Diff: ComponentType<DiffProps>;
   useComposerView(): ComposerView;

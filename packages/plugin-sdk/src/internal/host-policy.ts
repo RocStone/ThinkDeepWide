@@ -57,7 +57,7 @@ export function pluginCliCollisionWarning(
   commandName: string,
 ): string | null {
   if (!RESERVED_BB_CLI_COMMANDS.includes(commandName)) return null;
-  return `CLI command "${commandName}" collides with core command "bb ${commandName}"; core keeps the short form. Use "bb plugin run ${pluginId}" to invoke this plugin.`;
+  return `CLI command "${commandName}" collides with core command "tdw ${commandName}"; core keeps the short form. Use "tdw plugin run ${pluginId}" to invoke this plugin.`;
 }
 
 /**
@@ -163,6 +163,20 @@ export const SETTING_KEY_PATTERN = /^[a-zA-Z0-9_-]+$/;
 const settingsBaseFields = {
   label: z.string().min(1),
   description: z.string().min(1).optional(),
+  experimental_labelByLocale: z
+    .object({
+      en: z.string().min(1).optional(),
+      "zh-Hans": z.string().min(1).optional(),
+    })
+    .strict()
+    .optional(),
+  experimental_descriptionByLocale: z
+    .object({
+      en: z.string().min(1).optional(),
+      "zh-Hans": z.string().min(1).optional(),
+    })
+    .strict()
+    .optional(),
 };
 
 const stringSettingSchemaSchema = z.custom<StandardSchemaV1<string, string>>(

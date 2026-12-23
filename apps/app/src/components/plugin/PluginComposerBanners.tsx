@@ -13,18 +13,26 @@ export function ComposerBannersSlot({
   view,
   children,
   ownerPlacement = "after",
+  placement = "above-composer",
 }: {
   view?: ComposerView;
   children?: ReactNode;
   ownerPlacement?: "before" | "after";
+  placement?: "above-composer" | "below-composer";
 }) {
   return view === undefined ? (
-    <ComposerBannerRows ownerPlacement={ownerPlacement}>
+    <ComposerBannerRows
+      ownerPlacement={ownerPlacement}
+      placement={placement}
+    >
       {children}
     </ComposerBannerRows>
   ) : (
     <PluginComposerViewProvider value={view}>
-      <ComposerBannerRows ownerPlacement={ownerPlacement}>
+      <ComposerBannerRows
+        ownerPlacement={ownerPlacement}
+        placement={placement}
+      >
         {children}
       </ComposerBannerRows>
     </PluginComposerViewProvider>
@@ -34,12 +42,17 @@ export function ComposerBannersSlot({
 function ComposerBannerRows({
   children,
   ownerPlacement,
+  placement,
 }: {
   children?: ReactNode;
   ownerPlacement: "before" | "after";
+  placement: "above-composer" | "below-composer";
 }) {
   const view = useOptionalPluginComposerView();
-  const banners = useResolvedComposerBanners(view?.scope.kind ?? null);
+  const banners = useResolvedComposerBanners(view?.scope.kind ?? null).filter(
+    ({ banner }) =>
+      (banner.experimental_placement ?? "above-composer") === placement,
+  );
   const scopeKey =
     view === undefined ? null : composerScopeIdentity(view.scope);
   const pluginRows = banners.map(

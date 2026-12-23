@@ -20,6 +20,15 @@ describe("app settings data", () => {
     db.$client.close();
   });
 
+  it("persists the explicit product language", () => {
+    setAppSettings(db, { ...defaultAppSettings, language: "zh-Hans" });
+
+    expect(getAppSettings(db)).toEqual({
+      ...defaultAppSettings,
+      language: "zh-Hans",
+    });
+  });
+
   it("persists keyboard overrides without clobbering general settings", () => {
     const overrides = [
       { command: "thread.new" as const, shortcut: null },
@@ -67,5 +76,15 @@ describe("app settings data", () => {
       ...defaultAppSettings,
       steerActiveThreadOnEnter: true,
     });
+  });
+
+  it.each(["bb/", "chattree/"])("replaces a stored legacy %s prefix with the product default", (prefix) => {
+    setAppSettings(db, {
+      ...defaultAppSettings,
+      managedBranchPrefix: prefix,
+    });
+
+    expect(getAppSettings(db)).toEqual(defaultAppSettings);
+    expect(getAppSettings(db).managedBranchPrefix).toBe("thinkdeepwide/");
   });
 });

@@ -42,6 +42,10 @@ const MENTION_SOURCE = `
     bb.ui.registerMentionProvider({
       id: "issues",
       label: "Linear issues",
+      experimental_labelByLocale: {
+        en: "Linear issues",
+        "zh-Hans": "Linear 事项",
+      },
       triggers: ["@", "#"],
       async search(ctx: any) {
         if (ctx.query === "none") return [];
@@ -190,6 +194,10 @@ describe("plugin mention providers (bb.ui.registerMentionProvider)", () => {
         pluginId: "mentions",
         id: "issues",
         label: "Linear issues",
+        experimentalLabelByLocale: {
+          en: "Linear issues",
+          "zh-Hans": "Linear 事项",
+        },
         triggers: ["@", "#"],
       },
       { pluginId: "mentions", id: "docs", label: "Docs", triggers: ["@"] },
@@ -214,6 +222,10 @@ describe("plugin mention providers (bb.ui.registerMentionProvider)", () => {
         pluginId: "mentions",
         providerId: "issues",
         label: "Linear issues",
+        experimentalLabelByLocale: {
+          en: "Linear issues",
+          "zh-Hans": "Linear 事项",
+        },
         items: [
           {
             itemId: "issues:ISS-42",
@@ -261,6 +273,10 @@ describe("plugin mention providers (bb.ui.registerMentionProvider)", () => {
         pluginId: "mentions",
         providerId: "issues",
         label: "Linear issues",
+        experimentalLabelByLocale: {
+          en: "Linear issues",
+          "zh-Hans": "Linear 事项",
+        },
         items: [
           {
             itemId: "issues:ISS-42",
@@ -383,6 +399,79 @@ describe("plugin mention providers (bb.ui.registerMentionProvider)", () => {
       type: "text",
       text: "@Fix login bug then @Fix login bug then @Ship mention providers",
     });
+  });
+
+  it("uses an experimental grouped resolver once with the durable send context", async () => {
+    const rootDir = await writePlugin(
+      join(harness.config.dataDir, "fixtures"),
+      {
+        name: "bb-plugin-grouped-mentions",
+        serverSource: `
+          export default function plugin(bb: any) {
+            bb.ui.registerMentionProvider({
+              id: "nodes",
+              label: "Nodes",
+              search: () => [],
+              resolve: () => ({ context: "legacy" }),
+              experimental_resolveMany(itemIds: string[], context: any) {
+                return {
+                  context: JSON.stringify({ itemIds, context }),
+                };
+              },
+            });
+          }
+        `,
+      },
+    );
+    const entry = await harness.pluginService.installPath(rootDir);
+    expect(entry.status).toBe("running");
+    const { environment, thread } = seedColdIdleThreadFixture(harness, 14);
+
+    await sendThreadMessage(harness.deps, {
+      environment,
+      payload: {
+        input: pluginMentionInput({
+          text: "@A @A @B",
+          mentions: [
+            { label: "A", itemId: "nodes:a", pluginId: "grouped-mentions" },
+            { label: "A", itemId: "nodes:a", pluginId: "grouped-mentions" },
+            { label: "B", itemId: "nodes:b", pluginId: "grouped-mentions" },
+          ],
+        }),
+        mode: "start",
+        model: "gpt-5",
+        permissionMode: "full",
+        reasoningLevel: "medium",
+        serviceTier: "default",
+      },
+      thread,
+      trigger: "user",
+    });
+
+    const queued = await waitForQueuedCommand(
+      harness,
+      (candidate) =>
+        candidate.command.type === "thread.start" &&
+        candidate.command.threadId === thread.id,
+    );
+    if (queued.command.type !== "thread.start") {
+      throw new Error("Expected a thread.start command");
+    }
+    const agentOnly = queued.command.input.filter(
+      (item) => item.type === "text" && item.visibility === "agent-only",
+    );
+    expect(agentOnly).toHaveLength(1);
+    const payload = JSON.parse(
+      (agentOnly[0] as { text: string }).text.split("\n\n").at(-1) ?? "",
+    ) as {
+      context: { operationId: string; projectId: string; threadId: string };
+      itemIds: string[];
+    };
+    expect(payload).toMatchObject({
+      itemIds: ["a", "b"],
+      context: { projectId: thread.projectId, threadId: thread.id },
+    });
+    expect(payload.context.operationId.length).toBeGreaterThan(0);
   });
 
   it("resolves plugin mentions when a queued message dispatches on the idle-provider fast path", async () => {

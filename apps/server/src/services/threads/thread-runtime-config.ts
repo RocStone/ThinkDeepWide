@@ -1,4 +1,4 @@
-import { getEnvironment, getHost, getProject } from "@bb/db";
+import { getAppSettings, getEnvironment, getHost, getProject } from "@bb/db";
 import type {
   DynamicTool,
   InstructionMode,
@@ -37,6 +37,7 @@ import { discoverPluginSkillIds } from "../skills/injected-skills.js";
 import { resolveWorkspaceProjectSkills } from "../skills/workspace-skills.js";
 import { resolveSharedSkills } from "../skills/shared-skills.js";
 import { UPDATE_ENVIRONMENT_DIRECTORY_TOOL } from "./thread-environment-directory.js";
+import { COMPUTER_USE_SCROLL_TOOL } from "../computer-use/computer-use-tool.js";
 import {
   DATA_DIR_AGENT_INSTRUCTIONS_RELATIVE_PATH,
   WORKSPACE_AGENT_INSTRUCTIONS_RELATIVE_PATH,
@@ -50,6 +51,8 @@ const STANDARD_AGENT_INSTRUCTIONS = renderTemplate(
 );
 const UPDATE_ENVIRONMENT_DIRECTORY_INSTRUCTIONS =
   "If the user asks you to move this thread to another checkout, worktree, or directory, make sure the target directory exists, then call `update_environment_directory` with its absolute path. After it succeeds, stop work in the current turn; future turns will run in the updated environment.";
+const COMPUTER_USE_SCROLL_INSTRUCTIONS =
+  "Before calling `computer_use_scroll`, inspect the exact app with `mcp__bb_computer_use.get_app_state`. Copy the canonical app id and a current scrollable AX element into the proposal. Each scroll is limited to 0.25 page and requires a new user approval.";
 
 const PLUGIN_INSTRUCTION_CONTRIBUTION_MAX_CHARS = 4096;
 
@@ -112,6 +115,8 @@ interface DynamicToolContribution {
 
 function resolveDynamicTools(
   pluginTools: ReturnType<typeof listPluginAgentTools>,
+  providerId: string,
+  computerUseEnabled: boolean,
 ): DynamicToolContribution[] {
   return [
     {
@@ -119,6 +124,15 @@ function resolveDynamicTools(
       instructions: UPDATE_ENVIRONMENT_DIRECTORY_INSTRUCTIONS,
       pluginId: null,
     },
+    ...(providerId === "codex" && computerUseEnabled
+      ? [
+          {
+            tool: COMPUTER_USE_SCROLL_TOOL,
+            instructions: COMPUTER_USE_SCROLL_INSTRUCTIONS,
+            pluginId: null,
+          },
+        ]
+      : []),
     ...pluginTools.map((contribution) => ({
       tool: contribution.tool,
       instructions: contribution.instructions,
@@ -248,6 +262,8 @@ export async function resolveThreadRuntimeCommandConfig(
   );
   const dynamicToolContributions = resolveDynamicTools(
     conditionalConfiguration.tools,
+    args.thread.providerId,
+    getAppSettings(deps.db).computerUseEnabled,
   );
   const dynamicTools = dynamicToolContributions.map(
     (contribution) => contribution.tool,

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { EventEmitter } from "node:events";
+import { describe, expect, it, vi } from "vitest";
 import type {
   UpdateCheckResult,
   UpdateDownloadedEvent,
@@ -6,6 +7,7 @@ import type {
 } from "electron-updater";
 import {
   createDesktopAutoUpdateService,
+  prepareNativeMacUpdate,
   shouldEnableDesktopAutoUpdate,
   type DesktopAutoUpdateAvailableHandler,
   type DesktopAutoUpdateDownloadedHandler,
@@ -17,6 +19,7 @@ import {
 } from "../src/desktop-auto-update.js";
 import {
   DESKTOP_AUTO_UPDATE_FEED_CONFIG,
+  createDesktopReleaseInfo,
   type DesktopAutoUpdateFeedConfig,
 } from "../src/desktop-update-provider.js";
 
@@ -45,6 +48,10 @@ class DesktopAutoUpdaterAdapterStub implements DesktopAutoUpdaterAdapter {
   forceDevUpdateConfig: boolean | null = null;
   logger: DesktopAutoUpdateLogger | null = null;
   quitAndInstallCalls = 0;
+  prepareInstallError: Error | null = null;
+  async prepareInstall() {
+    if (this.prepareInstallError) throw this.prepareInstallError;
+  }
   updateCheckResult: UpdateCheckResult | null = null;
   updateCheckError: Error | null = null;
 
@@ -208,6 +215,52 @@ function createDeferredDownload(): DeferredDownload {
 }
 
 describe("desktop auto-update service", () => {
+  it("enables installed stable apps but never a packaged shell pointing to dev", () => {
+    expect(createDesktopReleaseInfo("latest").updatesEnabled).toBe(true);
+    expect(shouldEnableDesktopAutoUpdate({ env: {}, isPackaged: true })).toBe(
+      true,
+    );
+    expect(
+      shouldEnableDesktopAutoUpdate({
+        env: { BB_DESKTOP_APP_URL: "http://localhost:18634" },
+        isPackaged: true,
+      }),
+    ).toBe(false);
+  });
+  it.each(["nightly"] as const)(
+    "never checks, downloads or installs updates for the unsupported %s update channel",
+    async (channel) => {
+      const updater = new DesktopAutoUpdaterAdapterStub();
+      const service = createDesktopAutoUpdateService({
+        currentVersion: "0.42.0",
+        enabled:
+          createDesktopReleaseInfo(channel).updatesEnabled &&
+          shouldEnableDesktopAutoUpdate({
+            env: { BB_DESKTOP_AUTO_UPDATE: "1" },
+            isPackaged: true,
+          }),
+        forceDevUpdateConfig: false,
+        logger: createLogger(createLoggerMessages()),
+        platform: "macos",
+        updater,
+      });
+      try {
+        service.start();
+        await service.checkForUpdates();
+        await service.checkAfterActive();
+        updater.emitUpdateAvailable(createUpdateInfo("99.0.0"));
+        updater.emitUpdateDownloaded(createDownloadedEvent("99.0.0"));
+        service.installUpdate();
+        expect(updater.feedConfigs).toEqual([]);
+        expect(updater.checkForUpdatesCalls).toBe(0);
+        expect(updater.downloadUpdateCalls).toBe(0);
+        expect(updater.quitAndInstallCalls).toBe(0);
+        expect(service.getInfo().updateAvailable).toBe(false);
+      } finally {
+        service.stop();
+      }
+    },
+  );
   it("configures electron-updater for the desktop-latest GitHub release assets", () => {
     const updater = new DesktopAutoUpdaterAdapterStub();
     const messages = createLoggerMessages();
@@ -224,7 +277,7 @@ describe("desktop auto-update service", () => {
 
     expect(updater.feedConfigs).toEqual([DESKTOP_AUTO_UPDATE_FEED_CONFIG]);
     expect(updater.autoDownload).toBe(false);
-    expect(updater.autoInstallOnAppQuit).toBe(true);
+    expect(updater.autoInstallOnAppQuit).toBe(false);
     expect(updater.forceDevUpdateConfig).toBe(false);
     expect(updater.logger).not.toBeNull();
   });
@@ -272,7 +325,7 @@ describe("desktop auto-update service", () => {
       "Desktop auto-update available: 0.0.2; downloading in background.",
     );
     expect(messages.infos).toContain(
-      "Desktop auto-update downloaded: 0.0.2; it will install on restart or quit.",
+      "Desktop auto-update downloaded: 0.0.2; waiting for the user to restart and install.",
     );
   });
 
@@ -427,12 +480,75 @@ describe("desktop auto-update service", () => {
     expect(updater.autoDownload).toBeNull();
   });
 
-  it("allows the dev-mode auto-update override", () => {
+  it("keeps dev isolated even with the old auto-update override", () => {
     expect(
       shouldEnableDesktopAutoUpdate({
         env: { BB_DESKTOP_AUTO_UPDATE: "1" },
         isPackaged: false,
       }),
-    ).toBe(true);
+    ).toBe(false);
+  });
+});
+
+describe("native macOS preparation before stopping the runtime", () => {
+  it("waits for native verification and removes its listeners after success", async () => {
+    const updater = Object.assign(new EventEmitter(), {
+      checkForUpdates: vi.fn(),
+    });
+    const prepare = prepareNativeMacUpdate(updater);
+    expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
+    updater.emit("update-downloaded");
+    await prepare;
+    expect(updater.listenerCount("error")).toBe(0);
+    expect(updater.listenerCount("update-downloaded")).toBe(0);
+  });
+  it("rejects a signature failure without trying to quit", async () => {
+    const updater = Object.assign(new EventEmitter(), {
+      checkForUpdates: vi.fn(),
+    });
+    const prepare = prepareNativeMacUpdate(updater);
+    updater.emit("error", new Error("signature mismatch"));
+    await expect(prepare).rejects.toThrow("signature mismatch");
+    expect(updater.listenerCount("error")).toBe(0);
+    expect(updater.listenerCount("update-downloaded")).toBe(0);
+  });
+  it("bounds a stalled native check", async () => {
+    vi.useFakeTimers();
+    try {
+      const updater = Object.assign(new EventEmitter(), {
+        checkForUpdates: vi.fn(),
+      });
+      const prepare = prepareNativeMacUpdate(updater);
+      const assertion = expect(prepare).rejects.toThrow("timed out");
+      await vi.advanceTimersByTimeAsync(120_000);
+      await assertion;
+      expect(updater.listenerCount("error")).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("revokes the ready state and retains retry after a verification failure", async () => {
+    const updater = new DesktopAutoUpdaterAdapterStub();
+    const service = createDesktopAutoUpdateService({
+      currentVersion: "1.0.0",
+      enabled: true,
+      forceDevUpdateConfig: false,
+      logger: createLogger(createLoggerMessages()),
+      platform: "macos",
+      updater,
+    });
+    updater.emitUpdateDownloaded(createDownloadedEvent("1.0.1"));
+    updater.prepareInstallError = new Error("signature mismatch");
+    expect(await service.prepareInstall()).toBe(false);
+    expect(service.getInfo()).toMatchObject({
+      downloadState: "failed",
+      updateDownloaded: false,
+      pendingVersion: null,
+    });
+    service.installUpdate();
+    expect(updater.quitAndInstallCalls).toBe(0);
+    updater.prepareInstallError = null;
+    updater.emitUpdateDownloaded(createDownloadedEvent("1.0.1"));
+    expect(await service.prepareInstall()).toBe(true);
   });
 });

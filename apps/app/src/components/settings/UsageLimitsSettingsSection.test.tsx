@@ -83,6 +83,28 @@ function renderContent(
 }
 
 describe("UsageLimitsSettingsSectionContent", () => {
+  it("hides optional CLIs on the product usage surface", () => {
+    renderContent({
+      settingsSurface: "product",
+      usage: {
+        codex: { status: "unauthenticated" },
+        "acp-cursor": {
+          status: "ok",
+          accountEmail: "cursor@example.com",
+          planLabel: "Pro",
+          windows: [{ label: "Plan usage", usedPercent: 50, resetsAt: null }],
+        },
+      },
+      isLoading: false,
+      isError: false,
+      isFetching: false,
+      onRefresh: vi.fn(),
+    });
+
+    expect(screen.getByRole("heading", { name: "Codex" })).toBeDefined();
+    expect(screen.queryByRole("heading", { name: "Cursor" })).toBeNull();
+  });
+
   it("renders Cursor plan and on-demand limits", () => {
     renderContent({
       usage: {

@@ -10,6 +10,7 @@ import {
   createPluginPageFixedPanelTab,
   createThreadInfoFixedPanelTab,
   createWorkspaceFilePreviewFixedPanelTab,
+  createWorkspaceFilesFixedPanelTab,
   type SecondaryFileFixedPanelTab,
 } from "@/lib/fixed-panel-tabs-state";
 import {
@@ -28,6 +29,41 @@ afterEach(() => {
   cleanup();
   window.localStorage.clear();
 });
+
+function renderDiffPanelWithPlugin(isPluginActive: boolean) {
+  const { wrapper: Wrapper } = createQueryClientTestHarness();
+  return render(
+    <Wrapper>
+      <TooltipProvider>
+        <PanelGroup direction="horizontal">
+          <ThreadSecondaryPanel
+            activeTab={diffFixedTab}
+            canUseGitUi
+            fixedTabs={infoAndDiffFixedTabs}
+            tabs={[]}
+            isConversationCollapsed={false}
+            isOpen
+            metadataContent={<div>Thread metadata</div>}
+            onClose={noop}
+            onCollapse={noop}
+            onTabReorder={noop}
+            onOpenNewTab={noop}
+            onPanelFocus={noop}
+            onToggleConversationCollapse={noop}
+            pluginThreadPanel={{
+              content: <div>Conversation tree canvas</div>,
+              icon: null,
+              isActive: isPluginActive,
+              onSelect: noop,
+              title: "Conversation tree",
+            }}
+            renderAsDrawer={false}
+          />
+        </PanelGroup>
+      </TooltipProvider>
+    </Wrapper>,
+  );
+}
 
 const noop = () => {};
 const infoFixedTab = createThreadInfoFixedPanelTab();
@@ -247,6 +283,53 @@ describe("ThreadSecondaryPanel compact file content", () => {
         .getAttribute("aria-pressed"),
     ).toBe("true");
     expect(screen.getByLabelText("Plugin fixed content")).toBeTruthy();
+  });
+
+  it("fills the panel with the workspace files explorer", () => {
+    const { wrapper: Wrapper } = createQueryClientTestHarness();
+    const filesTab = createWorkspaceFilesFixedPanelTab();
+
+    render(
+      <Wrapper>
+        <TooltipProvider>
+          <ThreadSecondaryPanel
+            activeTab={filesTab}
+            canUseGitUi={false}
+            fixedTabs={[
+              {
+                ariaLabel: "Show workspace files",
+                contentFillsRegion: true,
+                label: "Files",
+                leadingVisual: null,
+                onSelect: noop,
+                renderContent: () => <div>Workspace explorer</div>,
+                tab: filesTab,
+                title: "Files",
+              },
+            ]}
+            tabs={[]}
+            isConversationCollapsed={false}
+            isOpen
+            metadataContent={null}
+            onClose={noop}
+            onCollapse={noop}
+            onTabReorder={noop}
+            onOpenNewTab={noop}
+            onPanelFocus={noop}
+            onToggleConversationCollapse={noop}
+            renderAsDrawer
+          />
+        </TooltipProvider>
+      </Wrapper>,
+    );
+
+    expect(screen.getByTestId("workspace-files-tab")).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: "Show workspace files" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(screen.getByText("Workspace explorer")).toBeTruthy();
   });
 
   it("renders plugin fixed tabs concurrently when they are split", () => {
@@ -689,6 +772,20 @@ describe("ThreadSecondaryPanel Diff eligibility", () => {
     ).toBeTruthy();
     expect(screen.getByText("Checking Git support…")).toBeTruthy();
     expect(screen.queryByText("This panel view is unavailable.")).toBeNull();
+  });
+});
+
+describe("Grok test: plugin Tree panel hides Diff chrome", () => {
+  it("keeps the Diff toolbar while Diff is the active fixed tab", () => {
+    renderDiffPanelWithPlugin(false);
+    expect(screen.getByRole("button", { name: "All changes" })).toBeTruthy();
+    expect(screen.queryByText("Conversation tree canvas")).toBeNull();
+  });
+
+  it("does not keep All changes above the Conversation tree", () => {
+    renderDiffPanelWithPlugin(true);
+    expect(screen.getByText("Conversation tree canvas")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "All changes" })).toBeNull();
   });
 });
 

@@ -33,11 +33,11 @@ BB_CLI                 The absolute BB CLI path, when available
 
 The plugin does not inject `BB_ENVIRONMENT_ID` or `BB_HOST_DAEMON_PORT`.
 
-The plugin resolves `bb` from `BB_CLI`, `BB_CLI_DIR`, `PATH`, and common macOS
+The plugin resolves `tdw` from `BB_CLI`, `BB_CLI_DIR`, `PATH`, and common macOS
 install paths. It adds the selected directory to `PATH`.
 
-If the plugin cannot find `bb`, the script still starts. Its output starts with
-a `[bb] warning:` line. A later `bb` call then fails normally.
+If the plugin cannot find `tdw`, the script still starts. Its output starts with
+a `[bb] warning:` line. A later `tdw` call then fails normally.
 
 ## Execution safety
 

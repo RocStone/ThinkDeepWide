@@ -17,6 +17,7 @@ const systemConfigResponseSchema = z
 export type ServerProbeResult =
   | CompatibleServerProbeResult
   | IncompatibleServerProbeResult
+  | UnresponsiveServerProbeResult
   | UnavailableServerProbeResult;
 
 export type ServerProbeFetch = (
@@ -38,6 +39,12 @@ interface IncompatibleServerProbeResult {
 
 interface UnavailableServerProbeResult {
   kind: "unavailable";
+  reason: string;
+  serverUrl: string;
+}
+
+interface UnresponsiveServerProbeResult {
+  kind: "unresponsive";
   reason: string;
   serverUrl: string;
 }
@@ -90,6 +97,7 @@ interface FetchJsonSchemaErrorResult {
 interface FetchJsonNetworkErrorResult {
   kind: "network-error";
   message: string;
+  timedOut: boolean;
 }
 
 interface SleepArgs {
@@ -142,6 +150,7 @@ async function fetchJson<TValue>(
     return {
       kind: "network-error",
       message,
+      timedOut: controller.signal.aborted,
     };
   } finally {
     clearTimeout(timeout);
@@ -168,7 +177,7 @@ export async function probeBbServer(
 
   if (healthResult.kind === "network-error") {
     return {
-      kind: "unavailable",
+      kind: healthResult.timedOut ? "unresponsive" : "unavailable",
       reason: healthResult.message,
       serverUrl: args.serverUrl,
     };
@@ -199,7 +208,10 @@ export async function probeBbServer(
 
   if (configResult.kind !== "success") {
     return {
-      kind: "incompatible",
+      kind:
+        configResult.kind === "network-error" && configResult.timedOut
+          ? "unresponsive"
+          : "incompatible",
       reason: `/api/v1/system/config returned ${formatFetchFailure(configResult)}`,
       serverUrl: args.serverUrl,
     };
@@ -240,8 +252,8 @@ export async function waitForCompatibleServer(
   }
 
   return {
-    kind: "unavailable",
-    reason: `Timed out after ${args.timeoutMs}ms waiting for bb server. Last probe: ${lastResult.reason}`,
+    kind: lastResult.kind === "unresponsive" ? "unresponsive" : "unavailable",
+    reason: `Timed out after ${args.timeoutMs}ms waiting for ThinkDeepWide server. Last probe: ${lastResult.reason}`,
     serverUrl: args.serverUrl,
   };
 }

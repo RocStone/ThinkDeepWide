@@ -11,5 +11,8 @@ export function cliFetch(
 }
 
 export function createCliBbSdk(baseUrl: string): BbSdk {
-  return createNodeBbSdk({ baseUrl, fetch: cliFetch });
+  return createNodeBbSdk({
+    baseUrl,
+    fetch: cliFetch,
+  });
 }

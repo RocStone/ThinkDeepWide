@@ -6,6 +6,22 @@ import { z } from "zod";
 import { createConnection, migrate, type DbConnection } from "@bb/db";
 import { encodeClientTurnRequestIdNumber } from "@bb/domain";
 import type { Logger } from "@bb/logger";
+
+function canonicalQueuedTurnJson(value: unknown): string {
+  const sort = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(sort);
+    if (v && typeof v === "object") {
+      const out: Record<string, unknown> = {};
+      for (const k of Object.keys(v).sort()) {
+        const entry = (v as Record<string, unknown>)[k];
+        if (entry !== undefined) out[k] = sort(entry);
+      }
+      return out;
+    }
+    return v;
+  };
+  return JSON.stringify(sort(value));
+}
 import { RESERVED_AGENT_TOOL_NAMES } from "../../../src/services/plugins/plugin-api.js";
 import { createAiServiceRegistry } from "../../../src/services/ai/ai-service-registry.js";
 import {
@@ -176,6 +192,8 @@ describe("bb.agents.registerTool", () => {
     const ctx = {
       threadId: "thr_1",
       projectId: "proj_1",
+      experimental_turnId: "turn_1",
+      experimental_toolCallId: "call_1",
       signal: new AbortController().signal,
     };
     const alpha = service.findAgentTool("alpha_tool")!;
@@ -218,9 +236,15 @@ describe("bb.agents.registerTool", () => {
       required: ["query"],
     });
 
+    expect(() =>
+      canonicalQueuedTurnJson(listed.map(({ tool }) => tool)),
+    ).not.toThrow();
+
     const ctx = {
       threadId: "thr_1",
       projectId: "proj_1",
+      experimental_turnId: "turn_1",
+      experimental_toolCallId: "call_1",
       signal: new AbortController().signal,
     };
     const found = service.findAgentTool("search_issues")!;

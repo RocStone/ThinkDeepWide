@@ -21,6 +21,7 @@ import { sdk } from "@/lib/sdk";
 import { createQueryClientTestHarness } from "@/test/queryClientTestHarness";
 import { makeSystemConfig } from "@/test/fixtures/system-config";
 import { makeProviderInfo } from "@bb/test-helpers/domain-fixtures";
+import { AppLocaleOverrideProvider } from "@/lib/app-locale";
 import { MachineSettingsView } from "./MachineSettingsView";
 
 vi.mock("@/lib/sdk", () => ({
@@ -34,6 +35,10 @@ vi.mock("@/lib/sdk", () => ({
     },
     providers: { list: vi.fn() },
     system: { config: vi.fn(), version: vi.fn() },
+    sshConnections: {
+      list: vi.fn(),
+      restart: vi.fn(),
+    },
   },
 }));
 
@@ -107,17 +112,19 @@ function providerCliStatusResponse(): ProviderCliStatusResponse {
   };
 }
 
-function renderView() {
+function renderView(locale: "en" | "zh-Hans" = "en") {
   const { wrapper } = createQueryClientTestHarness();
   return render(
-    <MemoryRouter initialEntries={[`/settings/machines/${HOST_ID}`]}>
-      <Routes>
-        <Route
-          path="/settings/machines/:hostId"
-          element={<MachineSettingsView />}
-        />
-      </Routes>
-    </MemoryRouter>,
+    <AppLocaleOverrideProvider locale={locale}>
+      <MemoryRouter initialEntries={[`/settings/machines/${HOST_ID}`]}>
+        <Routes>
+          <Route
+            path="/settings/machines/:hostId"
+            element={<MachineSettingsView />}
+          />
+        </Routes>
+      </MemoryRouter>
+    </AppLocaleOverrideProvider>,
     { wrapper },
   );
 }
@@ -146,6 +153,10 @@ function stubSupportingFetches(): void {
 beforeEach(() => {
   hostDaemon.localDaemonHostId = null;
   hostDaemon.platform = null;
+  vi.mocked(sdk.sshConnections.list).mockResolvedValue({
+    connections: [],
+    availableAliases: [],
+  });
 });
 
 afterEach(() => {
@@ -224,18 +235,26 @@ describe("MachineSettingsView", () => {
     ).toBe(true);
     expect(
       screen
-        .getByRole("heading", { name: "Provider CLIs" })
+        .getByRole("heading", { name: "Bundled engines" })
         .querySelector("[data-icon]"),
     ).toBeNull();
-    const installedLabel = screen.getByText("Installed");
-    expect(installedLabel.parentElement?.className).toContain("flex-col");
-    expect(installedLabel.parentElement?.className).toContain("sm:flex-row");
-    expect(installedLabel.nextElementSibling?.className).toContain(
-      "justify-start",
-    );
-    expect(installedLabel.nextElementSibling?.className).toContain(
-      "sm:justify-end",
-    );
+    expect(
+      screen
+        .getByRole("heading", { name: "Optional CLIs" })
+        .querySelector("[data-icon]"),
+    ).toBeNull();
+    const installedLabels = screen.getAllByText("Installed");
+    expect(installedLabels).toHaveLength(2);
+    for (const installedLabel of installedLabels) {
+      expect(installedLabel.parentElement?.className).toContain("flex-col");
+      expect(installedLabel.parentElement?.className).toContain("sm:flex-row");
+      expect(installedLabel.nextElementSibling?.className).toContain(
+        "justify-start",
+      );
+      expect(installedLabel.nextElementSibling?.className).toContain(
+        "sm:justify-end",
+      );
+    }
     expect(screen.getByText(/No sandbox and no approvals/u)).toBeDefined();
   });
 
@@ -254,6 +273,38 @@ describe("MachineSettingsView", () => {
       await screen.findByRole("menuitem", { name: "Rename" }),
     ).toBeDefined();
     expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
+  });
+
+  it("shows a spinner while remote engines are installing", async () => {
+    vi.mocked(sdk.system.config).mockResolvedValue(systemConfig());
+    vi.mocked(sdk.hosts.list).mockResolvedValue([
+      host({ status: "disconnected", lastSeenAt: null }),
+    ]);
+    vi.mocked(sdk.sshConnections.list).mockResolvedValue({
+      connections: [
+        {
+          id: "sshconn_remote",
+          alias: "dev-vm",
+          hostId: HOST_ID,
+          enabled: true,
+          remoteTunnelPort: 28634,
+          remoteStartCommand: null,
+          status: "connecting",
+          statusDetail: "codex-app-server",
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      availableAliases: [],
+    });
+    stubSupportingFetches();
+
+    renderView();
+
+    expect(
+      await screen.findByText(/^Installing Codex on dev-vm…/),
+    ).toBeDefined();
+    expect(document.querySelector('[data-icon="Loading"]')).not.toBeNull();
   });
 
   it("shows an offline machine's status as text", async () => {
@@ -355,7 +406,7 @@ describe("MachineSettingsView", () => {
     expect(screen.queryByText("This machine")).toBeNull();
     expect(screen.queryByText("Primary")).toBeNull();
     expect(
-      screen.getByText("bb's primary machine can't be removed."),
+      screen.getByText("ThinkDeepWide's primary machine can't be removed."),
     ).toBeDefined();
   });
 
@@ -398,5 +449,41 @@ describe("MachineSettingsView", () => {
     expect(
       await screen.findByText("Machine is no longer paired."),
     ).toBeDefined();
+  });
+
+  it("translates Settings chrome and Modified provider names in Simplified Chinese", async () => {
+    vi.mocked(sdk.system.config).mockResolvedValue(systemConfig());
+    vi.mocked(sdk.hosts.list).mockResolvedValue([host()]);
+    stubSupportingFetches();
+    vi.mocked(sdk.hosts.providerCliStatus).mockResolvedValue({
+      ...providerCliStatusResponse(),
+      grok: {
+        ...providerCliStatus("grok", "1.0.16"),
+        displayName: "Modified Grok",
+      },
+      codex: {
+        ...providerCliStatus("codex", "0.148.0"),
+        displayName: "Modified Codex",
+      },
+    });
+    vi.mocked(sdk.providers.list).mockResolvedValue([
+      makeProviderInfo({ id: "codex", displayName: "Modified Codex" }),
+      makeProviderInfo({ id: "grok", displayName: "Modified Grok" }),
+      makeProviderInfo({ id: "claude-code", displayName: "Claude Code" }),
+    ]);
+
+    renderView("zh-Hans");
+
+    expect(
+      await screen.findByRole("heading", { name: "内置引擎" }),
+    ).toBeDefined();
+    expect(screen.getByRole("heading", { name: "可选 CLI" })).toBeDefined();
+    expect(screen.getByRole("heading", { name: "权限上限" })).toBeDefined();
+    expect(screen.getByRole("heading", { name: "机器信息" })).toBeDefined();
+    expect(screen.getByText("Codex 魔改版")).toBeDefined();
+    expect(screen.getByText("Grok 魔改版")).toBeDefined();
+    expect(screen.getByText("Claude Code")).toBeDefined();
+    expect(screen.queryByText("Modified Codex")).toBeNull();
+    expect(screen.queryByText("Modified Grok")).toBeNull();
   });
 });

@@ -11,6 +11,7 @@ import {
   getSkillDetailRoutePath,
   getSkillsRoutePath,
   getThreadRoutePath,
+  isGlobalSettingsPath,
   isRoutePath,
   isProjectlessProjectId,
   LEGACY_AUTOMATION_DETAIL_ROUTE_PATH,
@@ -58,6 +59,10 @@ describe("route path helpers", () => {
 
   it("recognizes the global settings route", () => {
     expect(isRoutePath({ path: "/settings" })).toBe(true);
+    expect(isGlobalSettingsPath("/settings")).toBe(true);
+    expect(isGlobalSettingsPath("/settings/providers/codex")).toBe(true);
+    expect(isGlobalSettingsPath("/settingsfoo")).toBe(false);
+    expect(isGlobalSettingsPath("/projects/proj_one/settings")).toBe(false);
   });
 
   it("builds and recognizes the Extensions routes", () => {

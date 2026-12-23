@@ -15,8 +15,8 @@ maybeReexecViaBbCli();
 const program = new Command();
 
 program
-  .name("bb")
-  .description("BB CLI - manage your AI coding agents")
+  .name("tdw")
+  .description("ThinkDeepWide CLI - manage your AI coding agents")
   .enablePositionalOptions()
   .version(resolveBbCliVersion());
 
@@ -65,14 +65,18 @@ async function tryPluginCommandProxy(
     );
     if (disabled !== null) {
       console.error(
-        `bb ${candidate} is provided by the "${disabled.id}" plugin, which is disabled — ` +
-          `run \`bb plugin enable ${disabled.id}\` or enable it in Plugins.`,
+        `tdw ${candidate} is provided by the "${disabled.id}" plugin, which is disabled — ` +
+          `run \`tdw plugin enable ${disabled.id}\` or enable it in Plugins.`,
       );
       process.exit(1);
     }
     return;
   }
   const argv = process.argv.slice(3);
+  if (argv[0] === "--help" || argv[0] === "-h") {
+    console.log(proxy.formatPluginCliGroupHelp(match));
+    process.exit(0);
+  }
   const command = match.commands.find((entry) => entry.name === argv[0]);
   if (
     command !== undefined &&
@@ -111,10 +115,10 @@ Current context:
   BB_SERVER_URL: ${context.serverUrl}
 
 Quick start:
-  bb status
-  bb project list
-  bb thread show <id>
-  bb thread spawn --project <id> --provider codex --prompt "..."
+  tdw status
+  tdw project list
+  tdw thread show <id>
+  tdw thread spawn --project <id> --provider codex --prompt "..."
 `;
   });
 

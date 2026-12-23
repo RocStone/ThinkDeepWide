@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
+import { SidebarProvider } from "@/components/ui/sidebar";
+import { AppLocaleOverrideProvider } from "@/lib/app-locale";
 import { MemoryRouter } from "react-router-dom";
 import { TooltipProvider } from "@bb/shared-ui/tooltip";
 import type { Host } from "@bb/domain";
@@ -16,18 +18,9 @@ import { createQueryClientTestHarness } from "@/test/queryClientTestHarness";
 import { SidebarUpdatesBadge } from "./SidebarUpdatesBadge";
 
 const useUpdateInventoryMock = vi.hoisted(() => vi.fn());
-const providerCliInstallRunnerState = vi.hoisted(() => ({
-  runningJobKey: null as string | null,
-}));
 
 vi.mock("@/hooks/useUpdateInventory", () => ({
   useUpdateInventory: useUpdateInventoryMock,
-}));
-
-vi.mock("@/components/provider-cli/provider-cli-install", () => ({
-  useProviderCliInstallRunner: () => ({
-    runningJobKey: providerCliInstallRunnerState.runningJobKey,
-  }),
 }));
 
 vi.mock("@/lib/sdk", async () => {
@@ -51,7 +44,6 @@ vi.mock("@/lib/ws", () => ({
 
 afterEach(() => {
   cleanup();
-  providerCliInstallRunnerState.runningJobKey = null;
   useUpdateInventoryMock.mockReset();
 });
 
@@ -154,16 +146,40 @@ function BadgeHarness() {
   return (
     <MemoryRouter>
       <TooltipProvider>
-        <SidebarUpdatesBadge />
+        <SidebarProvider>
+          <SidebarUpdatesBadge />
+        </SidebarProvider>
       </TooltipProvider>
     </MemoryRouter>
   );
 }
 
 describe("SidebarUpdatesBadge", () => {
+  it("shows a ready icon only after the native download has completed", () => {
+    renderBadge({ desktopUpdateReady: true });
+    expect(
+      screen
+        .getByRole("link", { name: "Update ready. Restart to install." })
+        .getAttribute("href"),
+    ).toContain("updates");
+    cleanup();
+    renderBadge({ desktopUpdateReady: false });
+    expect(screen.queryByTestId("sidebar-updates-badge-bb")).toBeNull();
+  });
+  it("provides the ready explanation in Chinese", () => {
+    useUpdateInventoryMock.mockReturnValue({ desktopUpdateReady: true });
+    render(
+      <AppLocaleOverrideProvider locale="zh-Hans">
+        <BadgeHarness />
+      </AppLocaleOverrideProvider>,
+    );
+    expect(
+      screen.getByRole("link", { name: "更新已就绪，重启即可安装。" }),
+    ).toBeTruthy();
+  });
   it("renders nothing when no update needs attention", () => {
-    const result = renderBadge({});
-    expect(result.container.innerHTML).toBe("");
+    renderBadge({});
+    expect(screen.queryByTestId("sidebar-updates-badge-bb")).toBeNull();
   });
 
   it("shows only the bb chip for a bb-only update", () => {
@@ -173,63 +189,32 @@ describe("SidebarUpdatesBadge", () => {
     expect(screen.queryByTestId("sidebar-updates-badge-providers")).toBeNull();
   });
 
-  it("counts a daemon stuck on an old protocol as a bb update, not a provider one", () => {
-    renderBadge({ machines: [machine({ canRetryDaemonUpdate: true })] });
-
-    expect(screen.getByTestId("sidebar-updates-badge-bb")).toBeTruthy();
-    expect(screen.queryByTestId("sidebar-updates-badge-providers")).toBeNull();
-  });
-
-  it("shows only the provider chip when bb itself is current", () => {
-    renderBadge({
-      machines: [
-        machine({ issues: [providerIssue("claude-code", "Claude Code")] }),
-      ],
-    });
-
-    expect(screen.queryByTestId("sidebar-updates-badge-bb")).toBeNull();
-    expect(
-      screen
-        .getByTestId("sidebar-updates-badge-providers")
-        .getAttribute("aria-label"),
-    ).toBe("Claude Code update available");
-  });
-
-  it("shows loading while a provider update runs and restores the download icon when it settles", () => {
-    providerCliInstallRunnerState.runningJobKey = "host-1:claude-code";
-    const result = renderBadge({
-      machines: [
-        machine({ issues: [providerIssue("claude-code", "Claude Code")] }),
-      ],
-    });
-
-    const providerChip = screen.getByTestId("sidebar-updates-badge-providers");
-    const loadingIcon = providerChip.querySelector('[data-icon="Loading"]');
-    expect(loadingIcon).toBeTruthy();
-    expect(loadingIcon?.classList.contains("animate-spin")).toBe(true);
-    expect(providerChip.querySelector('[data-icon="Download"]')).toBeNull();
-
-    providerCliInstallRunnerState.runningJobKey = null;
-    result.rerender(<BadgeHarness />);
-
-    expect(providerChip.querySelector('[data-icon="Loading"]')).toBeNull();
-    expect(providerChip.querySelector('[data-icon="Download"]')).toBeTruthy();
-  });
-
-  it("renders no provider chip when a CLI is not installed", () => {
+  it("does not treat a stuck daemon or provider CLI as a product update chip", () => {
     renderBadge({
       machines: [
         machine({
-          issues: [missingInstallIssue("claude-code", "Claude Code")],
+          canRetryDaemonUpdate: true,
+          issues: [providerIssue("claude-code", "Claude Code")],
         }),
       ],
     });
 
-    expect(screen.queryByTestId("sidebar-updates-badge-providers")).toBeNull();
     expect(screen.queryByTestId("sidebar-updates-badge-bb")).toBeNull();
+    expect(screen.queryByTestId("sidebar-updates-badge-providers")).toBeNull();
   });
 
-  it("still shows the bb chip when the only provider issue is a missing CLI", () => {
+  it("hides provider CLI chips even when a CLI update is available", () => {
+    renderBadge({
+      machines: [
+        machine({ issues: [providerIssue("claude-code", "Claude Code")] }),
+      ],
+    });
+
+    expect(screen.queryByTestId("sidebar-updates-badge-bb")).toBeNull();
+    expect(screen.queryByTestId("sidebar-updates-badge-providers")).toBeNull();
+  });
+
+  it("still shows the product chip when a CLI is missing", () => {
     renderBadge({
       appUpdateAvailable: true,
       machines: [
@@ -241,47 +226,5 @@ describe("SidebarUpdatesBadge", () => {
 
     expect(screen.getByTestId("sidebar-updates-badge-bb")).toBeTruthy();
     expect(screen.queryByTestId("sidebar-updates-badge-providers")).toBeNull();
-  });
-
-  it("renders one mark per provider in a stable order when the same CLI is stale on several machines", async () => {
-    renderBadge({
-      appUpdateAvailable: true,
-      machines: [
-        machine({
-          host: host("host-1"),
-          issues: [providerIssue("claude-code", "Claude Code")],
-        }),
-        machine({
-          host: host("host-2"),
-          issues: [
-            providerIssue("claude-code", "Claude Code"),
-            providerIssue("codex", "Codex"),
-          ],
-        }),
-      ],
-    });
-
-    const providerChip = screen.getByTestId("sidebar-updates-badge-providers");
-    expect(providerChip.getAttribute("aria-label")).toBe(
-      "Claude Code and Codex updates available",
-    );
-    await waitFor(() =>
-      expect(
-        providerChip.querySelectorAll(
-          "[data-provider-icon] [data-provider-logo]",
-        ).length,
-      ).toBe(2),
-    );
-    expect(
-      [...providerChip.querySelectorAll("[data-provider-icon]")].map((node) =>
-        node.getAttribute("data-provider-icon"),
-      ),
-    ).toEqual(["claude-code", "codex"]);
-    expect(
-      [...providerChip.querySelectorAll("[data-provider-icon]")].every((node) =>
-        node.classList.contains("flex"),
-      ),
-    ).toBe(true);
-    expect(screen.getByTestId("sidebar-updates-badge-bb")).toBeTruthy();
   });
 });

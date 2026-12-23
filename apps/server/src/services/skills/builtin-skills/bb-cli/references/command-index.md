@@ -4,248 +4,279 @@ This index lists every command path that the core CLI registers. Read the task-s
 
 ## status
 
-- `bb status`
+- `tdw status`
 
 ## settings
 
-- `bb settings`
-- `bb settings show`
-- `bb settings ai-services`
-- `bb settings general`
-- `bb settings experiment`
-- `bb settings keyboard`
-- `bb settings keyboard hints`
-- `bb settings keyboard list`
-- `bb settings keyboard set`
-- `bb settings keyboard reset`
-- `bb settings usage`
-- `bb settings version`
-- `bb settings reload`
+- `tdw settings`
+- `tdw settings show`
+- `tdw settings ai-services`
+- `tdw settings general`
+- `tdw settings experiment`
+- `tdw settings keyboard`
+- `tdw settings keyboard hints`
+- `tdw settings keyboard list`
+- `tdw settings keyboard set`
+- `tdw settings keyboard reset`
+- `tdw settings usage`
+- `tdw settings version`
+- `tdw settings reload`
 
 ## project
 
-- `bb project`
-- `bb project source`
-- `bb project source add`
-- `bb project source update`
-- `bb project source delete`
-- `bb project attachment`
-- `bb project attachment upload`
-- `bb project attachment download`
-- `bb project list`
-- `bb project history`
-- `bb project reorder`
-- `bb project branches`
-- `bb project paths`
-- `bb project commands`
-- `bb project files`
-- `bb project content`
-- `bb project create`
-- `bb project show`
-- `bb project update`
-- `bb project delete`
+- `tdw project`
+- `tdw project source`
+- `tdw project source add`
+- `tdw project source update`
+- `tdw project source delete`
+- `tdw project attachment`
+- `tdw project attachment upload`
+- `tdw project attachment download`
+- `tdw project list`
+- `tdw project history`
+- `tdw project reorder`
+- `tdw project branches`
+- `tdw project paths`
+- `tdw project commands`
+- `tdw project files`
+- `tdw project content`
+- `tdw project create`
+- `tdw project show`
+- `tdw project update`
+- `tdw project delete`
 
 ## provider
 
-- `bb provider`
-- `bb provider list`
-- `bb provider models`
+- `tdw provider`
+- `tdw provider list`
+- `tdw provider models`
+
+## mcp
+
+- `tdw mcp`
+- `tdw mcp list`
+- `tdw mcp login`
+- `tdw mcp cancel`
+- `tdw mcp reload`
 
 ## manager
 
-- `bb manager`
-- `bb manager hire`
-- `bb manager list`
-- `bb manager status`
-- `bb manager delete`
+- `tdw manager`
+- `tdw manager hire`
+- `tdw manager list`
+- `tdw manager status`
+- `tdw manager delete`
 
 ## machine
 
-- `bb machine`
-- `bb machine list`
-- `bb machine show`
-- `bb machine join-code`
-- `bb machine rename`
-- `bb machine remove`
-- `bb machine retry-update`
-- `bb machine provider-cli`
-- `bb machine provider-cli status`
-- `bb machine provider-cli install`
+- `tdw machine`
+- `tdw machine list`
+- `tdw machine show`
+- `tdw machine join-code`
+- `tdw machine rename`
+- `tdw machine remove`
+- `tdw machine retry-update`
+- `tdw machine directory`
+- `tdw machine workspace-paths`
+- `tdw machine workspace-paths preflight`
+- `tdw machine provider-cli`
+- `tdw machine provider-cli status`
+- `tdw machine provider-cli install`
+
+## ssh-connection
+
+- `tdw ssh-connection`
+- `tdw ssh-connection list`
+- `tdw ssh-connection add`
+- `tdw ssh-connection enable`
+- `tdw ssh-connection disable`
+- `tdw ssh-connection restart`
+- `tdw ssh-connection remove`
 
 ## updates
 
-- `bb updates`
-- `bb updates status`
-- `bb updates apply`
+- `tdw updates`
+- `tdw updates status`
+- `tdw updates apply`
 
 ## terminal
 
-- `bb terminal`
-- `bb terminal list`
-- `bb terminal create`
-- `bb terminal start`
-- `bb terminal show`
-- `bb terminal attach`
-- `bb terminal send`
-- `bb terminal resize`
-- `bb terminal output`
-- `bb terminal wait`
-- `bb terminal rename`
-- `bb terminal restart`
-- `bb terminal close`
-- `bb terminal stop`
+- `tdw terminal`
+- `tdw terminal list`
+- `tdw terminal create`
+- `tdw terminal start`
+- `tdw terminal show`
+- `tdw terminal attach`
+- `tdw terminal send`
+- `tdw terminal resize`
+- `tdw terminal output`
+- `tdw terminal wait`
+- `tdw terminal rename`
+- `tdw terminal restart`
+- `tdw terminal close`
+- `tdw terminal stop`
 
 ## thread
 
-- `bb thread`
-- `bb thread wait`
-- `bb thread spawn`
-- `bb thread fork`
-- `bb thread list`
-- `bb thread show`
-- `bb thread log`
-- `bb thread output`
-- `bb thread open`
-- `bb thread pane`
-- `bb thread section`
-- `bb thread section list`
-- `bb thread section create`
-- `bb thread section rename`
-- `bb thread section delete`
-- `bb thread search`
-- `bb thread history`
-- `bb thread read`
-- `bb thread unread`
-- `bb thread reorder-pinned`
-- `bb thread count`
-- `bb thread queue`
-- `bb thread queue list`
-- `bb thread queue create`
-- `bb thread queue update`
-- `bb thread queue send`
-- `bb thread queue delete`
-- `bb thread queue reorder`
-- `bb thread queue group`
-- `bb thread tabs`
-- `bb thread tabs show`
-- `bb thread tabs set`
-- `bb thread update`
-- `bb thread archive`
-- `bb thread unarchive`
-- `bb thread pin`
-- `bb thread unpin`
-- `bb thread delete`
-- `bb thread edit-message`
-- `bb thread tell`
-- `bb thread retry`
-- `bb thread stop`
-- `bb thread compact`
-- `bb thread clear`
-- `bb thread cancel-plan`
-- `bb thread clear-goal`
-- `bb thread interactions`
-- `bb thread interactions list`
-- `bb thread interactions show`
-- `bb thread interactions approve`
-- `bb thread interactions grant`
-- `bb thread interactions answer`
-- `bb thread interactions respond`
-- `bb thread interactions deny`
+- `tdw thread`
+- `tdw thread wait`
+- `tdw thread workspace-directory`
+- `tdw thread spawn`
+- `tdw thread fork`
+- `tdw thread github-actions-details`
+- `tdw thread goal`
+- `tdw thread goal clear`
+- `tdw thread goal edit`
+- `tdw thread goal get`
+- `tdw thread goal pause`
+- `tdw thread goal resume`
+- `tdw thread goal set`
+- `tdw thread list`
+- `tdw thread show`
+- `tdw thread log`
+- `tdw thread output`
+- `tdw thread open`
+- `tdw thread pane`
+- `tdw thread section`
+- `tdw thread section list`
+- `tdw thread section create`
+- `tdw thread section rename`
+- `tdw thread section delete`
+- `tdw thread search`
+- `tdw thread history`
+- `tdw thread read`
+- `tdw thread unread`
+- `tdw thread reorder-pinned`
+- `tdw thread count`
+- `tdw thread queue`
+- `tdw thread queue list`
+- `tdw thread queue create`
+- `tdw thread queue update`
+- `tdw thread queue send`
+- `tdw thread queue delete`
+- `tdw thread queue reorder`
+- `tdw thread queue group`
+- `tdw thread tabs`
+- `tdw thread tabs show`
+- `tdw thread tabs set`
+- `tdw thread update`
+- `tdw thread archive`
+- `tdw thread unarchive`
+- `tdw thread pin`
+- `tdw thread push`
+- `tdw thread unpin`
+- `tdw thread delete`
+- `tdw thread edit-message`
+- `tdw thread tell`
+- `tdw thread retry`
+- `tdw thread stop`
+- `tdw thread compact`
+- `tdw thread clear`
+- `tdw thread cancel-plan`
+- `tdw thread clear-goal`
+- `tdw thread interactions`
+- `tdw thread interactions list`
+- `tdw thread interactions show`
+- `tdw thread interactions approve`
+- `tdw thread interactions grant`
+- `tdw thread interactions answer`
+- `tdw thread interactions respond`
+- `tdw thread interactions deny`
 
 ## environment
 
-- `bb environment`
-- `bb environment show`
-- `bb environment status`
-- `bb environment branches`
-- `bb environment paths`
-- `bb environment diff`
-- `bb environment diff-files`
-- `bb environment diff-file`
-- `bb environment diff-patch`
-- `bb environment update`
-- `bb environment commit`
-- `bb environment archive-threads`
-- `bb environment pull-request`
-- `bb environment pull-request show`
-- `bb environment pull-request ready`
-- `bb environment pull-request draft`
-- `bb environment pull-request merge`
+- `tdw environment`
+- `tdw environment show`
+- `tdw environment status`
+- `tdw environment branches`
+- `tdw environment paths`
+- `tdw environment diff`
+- `tdw environment diff-files`
+- `tdw environment diff-file`
+- `tdw environment diff-patch`
+- `tdw environment update`
+- `tdw environment commit`
+- `tdw environment archive-threads`
+- `tdw environment pull-request`
+- `tdw environment pull-request show`
+- `tdw environment pull-request ready`
+- `tdw environment pull-request draft`
+- `tdw environment pull-request merge`
 
 ## file
 
-- `bb file`
-- `bb file read`
-- `bb file write`
-- `bb file list`
-- `bb file paths`
-- `bb file mkdir`
-- `bb file move`
-- `bb file remove`
+- `tdw file`
+- `tdw file read`
+- `tdw file write`
+- `tdw file list`
+- `tdw file paths`
+- `tdw file mkdir`
+- `tdw file move`
+- `tdw file remove`
 
 ## theme
 
-- `bb theme`
-- `bb theme list`
-- `bb theme set`
-- `bb theme dir`
-- `bb theme favicon`
-- `bb theme favicon set`
-- `bb theme favicon reset`
-- `bb theme show`
-- `bb theme reset`
+- `tdw theme`
+- `tdw theme list`
+- `tdw theme set`
+- `tdw theme dir`
+- `tdw theme favicon`
+- `tdw theme favicon set`
+- `tdw theme favicon reset`
+- `tdw theme show`
+- `tdw theme reset`
 
 ## plugin
 
-- `bb plugin`
-- `bb plugin search`
-- `bb plugin list`
-- `bb plugin source`
-- `bb plugin install`
-- `bb plugin outdated`
-- `bb plugin update`
-- `bb plugin new`
-- `bb plugin types`
-- `bb plugin migrate`
-- `bb plugin build`
-- `bb plugin dev`
-- `bb plugin reload`
-- `bb plugin enable`
-- `bb plugin disable`
-- `bb plugin config`
-- `bb plugin token`
-- `bb plugin run`
-- `bb plugin logs`
-- `bb plugin remove`
+- `tdw plugin`
+- `tdw plugin search`
+- `tdw plugin list`
+- `tdw plugin source`
+- `tdw plugin install`
+- `tdw plugin outdated`
+- `tdw plugin update`
+- `tdw plugin new`
+- `tdw plugin types`
+- `tdw plugin migrate`
+- `tdw plugin build`
+- `tdw plugin dev`
+- `tdw plugin reload`
+- `tdw plugin enable`
+- `tdw plugin disable`
+- `tdw plugin config`
+- `tdw plugin token`
+- `tdw plugin run`
+- `tdw plugin logs`
+- `tdw plugin remove`
 
 ## marketplace
 
-- `bb marketplace`
-- `bb marketplace add`
-- `bb marketplace list`
-- `bb marketplace refresh`
-- `bb marketplace remove`
+- `tdw marketplace`
+- `tdw marketplace add`
+- `tdw marketplace list`
+- `tdw marketplace refresh`
+- `tdw marketplace remove`
 
 ## skill
 
-- `bb skill`
-- `bb skill list`
-- `bb skill show`
-- `bb skill files`
-- `bb skill update`
-- `bb skill delete`
-- `bb skill search`
-- `bb skill registry`
-- `bb skill registry detail`
-- `bb skill install`
-- `bb skill cli-skills-status`
-- `bb skill install-cli-skills`
+- `tdw skill`
+- `tdw skill list`
+- `tdw skill show`
+- `tdw skill files`
+- `tdw skill update`
+- `tdw skill delete`
+- `tdw skill search`
+- `tdw skill registry`
+- `tdw skill registry detail`
+- `tdw skill install`
+- `tdw skill cli-skills-status`
+- `tdw skill install-cli-skills`
 
 ## guide
 
-- `bb guide`
+- `tdw guide`
 
 ## voice
 
-- `bb voice`
-- `bb voice transcribe`
+- `tdw voice`
+- `tdw voice transcribe`

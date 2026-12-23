@@ -191,7 +191,7 @@ export class ConnectTunnel {
     if (credential === null) {
       throw new ConnectListError(
         "not_paired",
-        "this bb is not connected to getbb.app — run `bb connect` for how to pair",
+        "this tdw is not connected to getbb.app — run `tdw connect` for how to pair",
       );
     }
     return listAccountServers(credential);
@@ -199,7 +199,7 @@ export class ConnectTunnel {
 
   async createDesktopSession(): Promise<DesktopSession> {
     if (this.credential === null) {
-      throw new ConnectListError("not_paired", "this bb is not connected");
+      throw new ConnectListError("not_paired", "this tdw is not connected");
     }
     return fetchDesktopSession(this.credential);
   }

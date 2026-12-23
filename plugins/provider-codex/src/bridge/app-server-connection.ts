@@ -43,6 +43,7 @@ interface CodexAppServerRequestArgs<TResult> {
 
 export interface CodexAppServerConnection {
   request<TResult>(args: CodexAppServerRequestArgs<TResult>): Promise<TResult>;
+  isResponseLoss(error: unknown): boolean;
   notify(method: string, params?: unknown): void;
   kill(): Promise<void>;
   readonly exited: boolean;
@@ -55,6 +56,13 @@ export class CodexAppServerExitedError extends Error {
     super(message);
     this.name = "CodexAppServerExitedError";
     this.spawnFailed = options?.spawnFailed ?? false;
+  }
+}
+
+export class CodexAppServerRequestTimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CodexAppServerRequestTimeoutError";
   }
 }
 
@@ -300,7 +308,7 @@ export function createCodexAppServerConnection(
           entry.timeout = setTimeout(() => {
             pending.delete(id);
             reject(
-              new Error(
+              new CodexAppServerRequestTimeoutError(
                 `codex app-server did not answer ${method} within ${timeoutMs}ms`,
               ),
             );
@@ -310,6 +318,10 @@ export function createCodexAppServerConnection(
         pending.set(id, entry);
         writeLine({ jsonrpc: "2.0", id, method, params });
       });
+    },
+
+    isResponseLoss(error) {
+      return error instanceof CodexAppServerRequestTimeoutError;
     },
 
     notify(method, params) {

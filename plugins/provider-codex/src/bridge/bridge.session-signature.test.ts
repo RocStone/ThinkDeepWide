@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { experimental_createBridgeJsonRpcTestHarness as createBridgeJsonRpcTestHarness } from "@get-bb/plugin-sdk/provider-bridge/testing";
+import { createBridgeJsonRpcTestHarness } from "./test-harness.js";
 import { handleLine } from "./bridge.js";
 
 const THREAD_ID = "thr_signature_1";
@@ -33,6 +33,38 @@ const autoDenySessionOptions = {
 
 let harness: ReturnType<typeof createBridgeJsonRpcTestHarness>;
 let workspaceDir: string;
+
+it("rebuilds the child when Host observation runtime paths change", async () => {
+  harness.sendRequest(1, "thread/start", {
+    threadId: THREAD_ID,
+    cwd: workspaceDir,
+    instructionMode: "append",
+    options: sessionOptions,
+  });
+  const started = await harness.waitForResponse(1);
+  const providerThreadId = (started.result as { providerThreadId: string })
+    .providerThreadId;
+  harness.sendRequest(2, "turn/start", {
+    threadId: THREAD_ID,
+    providerThreadId,
+    clientRequestId: "creq_cuabcdefgh",
+    input: [{ type: "text", text: "hello", mentions: [] }],
+    options: {
+      ...sessionOptions,
+      providerOptions: {
+        computerUseObservation: {
+          clientPath: "/signed/client",
+          launcherPath: "/signed/codex",
+        },
+      },
+    },
+  });
+  const turn = await harness.waitForResponse(2);
+  expect(turn.error).toBeUndefined();
+  expect(
+    harness.messages.filter((message) => message.method === "session/replaced"),
+  ).toHaveLength(1);
+}, 30_000);
 
 beforeEach(() => {
   workspaceDir = mkdtempSync(join(tmpdir(), "bb-codex-signature-ws-"));

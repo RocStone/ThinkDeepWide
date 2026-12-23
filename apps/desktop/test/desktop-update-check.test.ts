@@ -7,6 +7,8 @@ import {
   parseDesktopVersionFeed,
 } from "../src/desktop-update-check.js";
 
+import { createDesktopReleaseInfo } from "../src/desktop-update-provider.js";
+
 const checkedAt = "2026-05-21T00:00:00.000Z";
 
 function createFeed(version: string): BbDesktopVersionFeed {
@@ -334,4 +336,30 @@ describe("desktop update service", () => {
 
     expect(service.getInfo().platform).toBe("linux");
   });
+});
+
+describe("private desktop release policy", () => {
+  it.each(["nightly"] as const)(
+    "does not fetch a version feed for the private %s build",
+    async (channel) => {
+      const fetchImpl = vi.fn(async () => createFeedResponse("99.0.0"));
+      const service = createDesktopUpdateService({
+        channel,
+        currentVersion: "0.42.0",
+        enabled: createDesktopReleaseInfo(channel).updatesEnabled,
+        feedUrl: "https://example.test/desktop-version.json",
+        fetchImpl,
+        platform: "macos",
+      });
+      try {
+        service.start();
+        await service.checkForUpdates();
+        await service.checkAfterActive();
+        expect(fetchImpl).not.toHaveBeenCalled();
+        expect(service.getInfo().updateAvailable).toBe(false);
+      } finally {
+        service.stop();
+      }
+    },
+  );
 });

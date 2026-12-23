@@ -1,5 +1,6 @@
-import type { Host } from "@bb/domain";
+import type { AppLocale, Host } from "@bb/domain";
 import { HOST_DAEMON_PROTOCOL_VERSION } from "@bb/host-daemon-contract/protocol";
+import { appSettingsMessage } from "@/lib/app-i18n";
 
 const HOST_UPDATE_STALL_THRESHOLD_MS = 2 * 60 * 1000;
 
@@ -26,9 +27,19 @@ export function hostUpdateIsStalled(host: Host, now: number): boolean {
   );
 }
 
-export function formatHostUpdateStatus(host: Host): string | null {
+export function formatHostUpdateStatus(
+  host: Host,
+  locale: AppLocale = "en",
+): string | null {
   if (!hostNeedsUpdate(host)) {
     return null;
   }
-  return `Needs update · daemon protocol ${host.lastRejectedProtocolVersion} · server protocol ${HOST_DAEMON_PROTOCOL_VERSION}`;
+  return appSettingsMessage(
+    locale,
+    "Needs update · daemon protocol {daemon} · server protocol {server}",
+    {
+      daemon: String(host.lastRejectedProtocolVersion),
+      server: String(HOST_DAEMON_PROTOCOL_VERSION),
+    },
+  );
 }

@@ -31,6 +31,28 @@ const CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
 const USAGE_FETCH_TIMEOUT_MS = 15_000;
 const CODEX_NPM_PACKAGE = "@openai/codex";
 
+interface CodexExecutableSelection {
+  command: string;
+  managed: boolean;
+}
+
+/**
+ * A packaged or explicitly configured App Server is the runtime being
+ * maintained by this provider.  It must be probed directly for version and
+ * readiness; the official `codex` CLI remains the command used for login and
+ * user-facing CLI actions.
+ */
+function codexExecutableSelection(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): CodexExecutableSelection {
+  const managed =
+    env.BB_CODEX_APP_SERVER_PATH?.trim() ||
+    env.BB_CODEX_BRIDGE_APP_SERVER_COMMAND?.trim();
+  return managed === undefined || managed === ""
+    ? { command: "codex", managed: false }
+    : { command: managed, managed: true };
+}
+
 function fetchCodexUsage(headers: Headers): Promise<Response> {
   return fetchChatGpt({
     url: CODEX_USAGE_URL,
@@ -85,6 +107,9 @@ function codexUpdateCommand(): {
 export async function getCodexProviderInstallationStatus(
   requirement?: "thread_rewind",
 ): Promise<ProviderInstallationStatus> {
+  if (codexExecutableSelection().managed) {
+    return getManagedCodexInstallationStatus(requirement);
+  }
   const minimumSupportedVersion =
     minimumSupportedVersionForRequirement(requirement);
   const [resolvedExecutable, versionOutput, latestVersion, npmGlobal] =
@@ -181,6 +206,7 @@ function healthResult(
     accountEmail?: string | null;
     installedVersion?: string | null;
     statusMessage?: string | null;
+    managedEngine?: boolean;
   } = {},
 ): ProviderHealthResult {
   return {
@@ -192,44 +218,54 @@ function healthResult(
       planLabel: null,
       installedVersion: args.installedVersion ?? null,
       minimumSupportedVersion: CODEX_MINIMUM_SUPPORTED_VERSION,
-      canInstall: true,
-      canUpdate: status !== "not_installed",
-      loginCommand: "codex login",
+      canInstall: args.managedEngine !== true,
+      canUpdate: args.managedEngine !== true && status !== "not_installed",
+      loginCommand: args.managedEngine === true ? null : "codex login",
     },
   };
 }
 
 export async function getCodexProviderHealth(): Promise<ProviderHealthResult> {
-  if ((await resolveExecutablePath("codex")) === null) {
-    return healthResult("not_installed");
+  const executable = codexExecutableSelection();
+  if ((await resolveExecutablePath(executable.command)) === null) {
+    return healthResult("not_installed", { managedEngine: executable.managed });
   }
-  const version = await readCliVersion("codex");
+  const version = await readCliVersion(executable.command);
   if (
     version !== null &&
     compareVersions(version, CODEX_MINIMUM_SUPPORTED_VERSION) < 0
   ) {
-    return healthResult("unsupported_version", { installedVersion: version });
+    return healthResult("unsupported_version", {
+      installedVersion: version,
+      managedEngine: executable.managed,
+    });
   }
   try {
     const credentials = await readCredentials();
     if (credentials === null) {
-      return healthResult("unauthenticated", { installedVersion: version });
+      return healthResult("unauthenticated", {
+        installedVersion: version,
+        managedEngine: executable.managed,
+      });
     }
     if (credentials.type === "chatgpt" && credentials.expired) {
       return healthResult("expired", {
         accountEmail: credentials.accountEmail,
         installedVersion: version,
+        managedEngine: executable.managed,
       });
     }
     return healthResult("ready", {
       accountEmail:
         credentials.type === "chatgpt" ? credentials.accountEmail : null,
       installedVersion: version,
+      managedEngine: executable.managed,
     });
   } catch (error) {
     return healthResult("unknown", {
       installedVersion: version,
       statusMessage: error instanceof Error ? error.message : String(error),
+      managedEngine: executable.managed,
     });
   }
 }
@@ -305,7 +341,8 @@ function normalizeUsage(raw: unknown, email: string | null): ProviderUsage {
 }
 
 export async function getCodexProviderUsage(): Promise<ProviderUsageResult> {
-  if ((await resolveExecutablePath("codex")) === null) {
+  const executable = codexExecutableSelection();
+  if ((await resolveExecutablePath(executable.command)) === null) {
     return { supported: true, usage: { status: "not_installed" } };
   }
   let credentials: CodexAuthCredentials | null;
@@ -379,6 +416,38 @@ export async function getCodexProviderUsage(): Promise<ProviderUsageResult> {
       },
     };
   }
+}
+
+async function getManagedCodexInstallationStatus(
+  requirement?: "thread_rewind",
+): Promise<ProviderInstallationStatus> {
+  const executable = codexExecutableSelection();
+  const resolvedExecutable = await resolveExecutablePath(executable.command);
+  const installed = resolvedExecutable !== null;
+  const currentVersion = installed
+    ? await readCliVersion(executable.command)
+    : null;
+  const minimumSupportedVersion =
+    minimumSupportedVersionForRequirement(requirement);
+  const versionUnsupported =
+    installed &&
+    (currentVersion === null
+      ? requirement === "thread_rewind"
+      : compareVersions(currentVersion, minimumSupportedVersion) < 0);
+  return {
+    executableName: "codex",
+    executablePath: resolvedExecutable,
+    installed,
+    installSource: installed ? "external" : "notInstalled",
+    currentVersion,
+    latestVersion: null,
+    minimumSupportedVersion,
+    npmPackageName: null,
+    npmGlobalPackageVersion: null,
+    installAction: null,
+    needsUpdate: false,
+    versionUnsupported,
+  };
 }
 
 export const __testing = {

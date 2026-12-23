@@ -15,6 +15,11 @@ import {
   transcribeCodexVoice,
 } from "./ai/chatgpt-client.js";
 import { toAiServiceFailure } from "./ai/failure.js";
+import {
+  codexAccountHostContract,
+  codexAccountHostSignals,
+} from "./account-contract.js";
+import { createCodexAccountHost } from "./account-host.js";
 import { resolveCodexNativeRoots } from "./native-roots.js";
 
 export { experimental_providerBridge } from "./bridge/bridge.js";
@@ -24,10 +29,14 @@ export const CODEX_AI_SERVICE_ID = "codex";
 const codexHostContract = defineRpcContract({
   ...experimental_aiServicesHostContract,
   ...experimental_nativeRootsHostContract,
+  ...codexAccountHostContract,
 });
+
+const accountHost = createCodexAccountHost();
 
 export default experimental_defineHostEntry({
   contract: codexHostContract,
+  experimental_signals: codexAccountHostSignals,
   handlers: {
     resolveNativeRoots: (): Promise<ExperimentalNativeRootsResolveAnswer> =>
       resolveCodexNativeRoots({ homeDir: os.homedir(), env: process.env }),
@@ -63,5 +72,7 @@ export default experimental_defineHostEntry({
         return toAiServiceFailure(error);
       }
     },
+    ...accountHost.handlers,
   },
+  dispose: accountHost.dispose,
 });

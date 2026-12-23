@@ -141,6 +141,8 @@ function createWorkspace(workspacePath = WORKSPACE_PATH): HostWorkspace {
     runPullRequestAction: unexpectedWorkspaceCall,
     listFiles: unexpectedWorkspaceCall,
     commit: unexpectedWorkspaceCall,
+    push: unexpectedWorkspaceCall,
+    squashMergeInto: unexpectedWorkspaceCall,
     reset: unexpectedWorkspaceCall,
     destroy: vi.fn(async () => undefined),
   };
@@ -156,6 +158,11 @@ function createRuntime(): FakeDispatchRuntime {
   const hostedThreadIds = new Set<string>();
   return {
     ensureProvider: vi.fn(async () => undefined),
+    providerMcpList: vi.fn(async () => ({ supported: false as const })),
+    providerMcpLogin: vi.fn(async () => ({ supported: false as const })),
+    providerMcpCancel: vi.fn(async () => ({ supported: false as const })),
+    providerMcpWait: vi.fn(async () => ({ supported: false as const })),
+    providerMcpReload: vi.fn(async () => ({ supported: false as const })),
     startThread: vi.fn(async (args: { threadId: string }) => {
       hostedThreadIds.add(args.threadId);
       return { providerThreadId: "provider-thread-1" };
@@ -176,8 +183,22 @@ function createRuntime(): FakeDispatchRuntime {
       return { providerCheckpointId: null };
     }),
     clearThreadGoal: vi.fn(async () => ({ cleared: true })),
+    setThreadGoal: vi.fn(async () => ({
+      goal: {
+        threadId: "provider-thread-1",
+        objective: "Finish the task",
+        status: "active" as const,
+        tokenBudget: null,
+        tokensUsed: 0,
+        timeUsedSeconds: 0,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      confirmed: true,
+    })),
     renameThread: vi.fn(async () => undefined),
     archiveThread: vi.fn(async () => undefined),
+    deleteThread: vi.fn(async () => undefined),
     unarchiveThread: vi.fn(async () => undefined),
     listModels: vi.fn(async () => ({
       models: [],

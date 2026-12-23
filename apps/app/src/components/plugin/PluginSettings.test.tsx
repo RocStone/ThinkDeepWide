@@ -15,6 +15,7 @@ import {
   resetPluginSlotStoreForTest,
   setPluginSlotRegistrations,
 } from "@/lib/plugin-slots";
+import { AppLocaleOverrideProvider } from "@/lib/app-locale";
 import {
   PluginSettingsDetail,
   PluginSettingsForm,
@@ -73,6 +74,43 @@ afterEach(() => {
 });
 
 describe("PluginSettingsForm", () => {
+  it("renders plugin setting labels for Simplified Chinese", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonOk({
+          ok: true,
+          schema: {
+            hideDiagnostics: {
+              type: "boolean",
+              label: "Hide diagnostics",
+              experimental_labelByLocale: {
+                en: "Hide diagnostics",
+                "zh-Hans": "隐藏诊断信息",
+              },
+            },
+          },
+          values: { hideDiagnostics: false },
+        }),
+      ),
+    );
+
+    const { wrapper } = createQueryClientTestHarness();
+    render(
+      <AppLocaleOverrideProvider locale="zh-Hans">
+        <PluginSettingsForm pluginId="chat-tree" />
+      </AppLocaleOverrideProvider>,
+      { wrapper },
+    );
+
+    expect(
+      await screen.findByRole("switch", { name: "隐藏诊断信息" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("switch", { name: "Hide diagnostics" }),
+    ).toBeNull();
+  });
+
   it("autosaves the latest text value on blur", async () => {
     const requests: RecordedRequest[] = [];
     vi.stubGlobal(
@@ -567,6 +605,75 @@ function installedPlugin(
 }
 
 describe("PluginSettingsPage", () => {
+  it.each([false, true])(
+    "separates the Grok page from generic ACP settings (unsupported: %s)",
+    async (unsupported) => {
+      setPluginSlotRegistrations(
+        "provider-acp",
+        makePluginRegistrationSet({
+          settingsSections: [
+            {
+              id: "grok-account",
+              component: () => <div>Grok account controls</div>,
+            },
+          ],
+        }),
+      );
+      const plugin = makeInstalledPlugin({
+        id: "provider-acp",
+        name: "ACP providers",
+        enabled: true,
+        status: "running",
+        hasSettings: true,
+        provenance: "builtin",
+      });
+      const fetchMock = vi.fn(async (url: string) =>
+        url.endsWith("/settings")
+          ? jsonOk({
+              ok: true,
+              schema: {
+                agents: {
+                  type: "string",
+                  label: "Custom agents",
+                  experimental_multiline: true,
+                },
+              },
+              values: { agents: "[]" },
+            })
+          : jsonOk({ plugins: [plugin] }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      const { wrapper: QueryClientWrapper } = createQueryClientTestHarness();
+      render(
+        <MemoryRouter
+          initialEntries={[
+            `/settings/plugins/provider-acp${unsupported ? "?bb=1" : ""}`,
+          ]}
+        >
+          <QueryClientWrapper>
+            <PluginSettingsPage pluginId="provider-acp" />
+          </QueryClientWrapper>
+        </MemoryRouter>,
+      );
+      await screen.findByRole("heading", {
+        name: unsupported ? "ACP providers" : "Grok provider",
+      });
+      if (unsupported) {
+        await screen.findByRole("textbox", { name: "Custom agents" });
+        expect(screen.queryByText("Grok account controls")).toBeNull();
+      } else {
+        expect(screen.getByText("Grok account controls")).toBeTruthy();
+        expect(
+          screen.queryByRole("textbox", { name: "Custom agents" }),
+        ).toBeNull();
+        expect(screen.queryByRole("switch")).toBeNull();
+        expect(
+          fetchMock.mock.calls.some(([url]) => url.endsWith("/settings")),
+        ).toBe(false);
+      }
+    },
+  );
+
   it("lets users disable and enable a plugin from the settings header", async () => {
     const requests: RecordedRequest[] = [];
     let enabled = true;

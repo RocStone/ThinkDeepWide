@@ -73,23 +73,46 @@ describe("daemon-to-server event payload sizes", () => {
       };
     });
 
-    expect(measurements).toEqual([
+    // Raw JSON byte counts are deterministic. Exact gzip byte counts are not:
+    // Node links different zlib releases across supported operating systems,
+    // and those releases can produce equally valid streams that differ by a
+    // few bytes. Keep gzip in the measurement, but assert the product-relevant
+    // relationship instead of a platform-specific byte snapshot.
+    expect(
+      measurements.map((measurement) => ({
+        eventCount: measurement.eventCount,
+        legacyEnvelopeJsonBytes: measurement.legacyEnvelope.jsonBytes,
+        groupedJsonBytes: measurement.grouped.jsonBytes,
+      })),
+    ).toEqual([
       {
         eventCount: 1,
-        legacyEnvelope: { gzipBytes: 194, jsonBytes: 413 },
-        grouped: { gzipBytes: 198, jsonBytes: 421 },
+        legacyEnvelopeJsonBytes: 413,
+        groupedJsonBytes: 421,
       },
       {
         eventCount: 10,
-        legacyEnvelope: { gzipBytes: 246, jsonBytes: 3_554 },
-        grouped: { gzipBytes: 247, jsonBytes: 3_049 },
+        legacyEnvelopeJsonBytes: 3_554,
+        groupedJsonBytes: 3_049,
       },
       {
         eventCount: 50,
-        legacyEnvelope: { gzipBytes: 406, jsonBytes: 17_554 },
-        grouped: { gzipBytes: 407, jsonBytes: 14_769 },
+        legacyEnvelopeJsonBytes: 17_554,
+        groupedJsonBytes: 14_769,
       },
     ]);
+
+    for (const measurement of measurements) {
+      expect(measurement.legacyEnvelope.gzipBytes).toBeLessThan(
+        measurement.legacyEnvelope.jsonBytes,
+      );
+      expect(measurement.grouped.gzipBytes).toBeLessThan(
+        measurement.grouped.jsonBytes,
+      );
+      expect(measurement.grouped.gzipBytes).toBeLessThanOrEqual(
+        measurement.legacyEnvelope.gzipBytes + 4,
+      );
+    }
 
     for (const measurement of measurements.slice(1)) {
       expect(measurement.grouped.jsonBytes).toBeLessThan(

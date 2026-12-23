@@ -13,9 +13,16 @@ import { ApiError, errorToResponse } from "./errors.js";
 import { registerEnvironmentRoutes } from "./routes/environments.js";
 import { registerFileRoutes } from "./routes/files.js";
 import { registerHostRoutes } from "./routes/hosts.js";
+import { registerSshConnectionRoutes } from "./routes/ssh-connections.js";
+import { createSshHostBinder } from "./services/ssh-connections/host-binding.js";
+import { createSshConnectionService } from "./services/ssh-connections/service.js";
+import { getNonDestroyedHostWithStatus } from "./services/lib/entity-lookup.js";
+import { resolvePrimaryHostId } from "./services/hosts/primary-host.js";
+import { issuePersistentHostEnrollKey } from "./services/hosts/host-enrollment.js";
 import { registerProjectRoutes } from "./routes/projects.js";
 import { registerThreadSectionRoutes } from "./routes/thread-sections.js";
 import { registerSystemRoutes } from "./routes/system.js";
+import { registerMcpRoutes } from "./routes/mcp.js";
 import { registerTerminalRoutes } from "./routes/terminals.js";
 import { registerThreadRoutes } from "./routes/threads/index.js";
 import { registerQueueRoutes } from "./routes/queue.js";
@@ -37,6 +44,15 @@ import { registerInternalPluginHostArtifactRoutes } from "./internal/plugin-host
 import { registerInternalSessionRoutes } from "./internal/session.js";
 import { registerInternalSkillRoutes } from "./internal/skills.js";
 import { registerInternalToolCallRoutes } from "./internal/tool-calls.js";
+import {
+  cancelQuickSummaryJobsForThread,
+  cancelPluginHelperJobsForNodes,
+  getFinalEnrichmentJob,
+  getQuickSummaryJob,
+  markUnfinishedPluginHelperJobsTimedOut,
+  startQuickSummaryJob,
+  startFinalEnrichmentJob,
+} from "./services/ai/plugin-helper-jobs.js";
 import {
   setAuthenticatedDaemon,
   verifyAuthenticatedDaemon,
@@ -68,6 +84,11 @@ import {
   createBbAppArtifactService,
   type BbAppArtifactService,
 } from "./services/install/bb-app-artifact.js";
+import { isRemoteEnginePlatform } from "./services/install/linux-engines.js";
+import {
+  isRemoteEngineInstallRequestName,
+  resolveRemoteEngineAsset,
+} from "./services/install/remote-engine-feed.js";
 import { HOST_DAEMON_PROTOCOL_VERSION } from "@bb/host-daemon-contract";
 import {
   createPluginCatalogService,
@@ -326,13 +347,33 @@ export function registerStaticAppRoutes(app: Hono, staticDir: string): void {
     if (urlPath.startsWith("/assets/")) {
       return context.notFound();
     }
-    return serveStaticAppFile({
-      acceptEncodingHeader: context.req.header("accept-encoding"),
-      contentType: "text/html",
-      filePath: join(root, "index.html"),
-      ifNoneMatchHeader: context.req.header("if-none-match"),
-      urlPath: "/index.html",
-    });
+    try {
+      return await serveStaticAppFile({
+        acceptEncodingHeader: context.req.header("accept-encoding"),
+        contentType: "text/html",
+        filePath: join(root, "index.html"),
+        ifNoneMatchHeader: context.req.header("if-none-match"),
+        urlPath: "/index.html",
+      });
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "ENOENT"
+      ) {
+        return new Response(
+          '<!doctype html><html><head><meta charset="utf-8"><title>ThinkDeepWide unavailable</title></head><body><h1>ThinkDeepWide application files are unavailable</h1><p>This running instance lost its application files. Quit it and reopen the installed ThinkDeepWide. Your conversation data is retained.</p></body></html>',
+          {
+            status: 503,
+            headers: {
+              "content-type": "text/html; charset=utf-8",
+              "cache-control": "no-store",
+            },
+          },
+        );
+      }
+      throw error;
+    }
   });
 }
 
@@ -409,6 +450,7 @@ export function createApp(
   deps: ServerAppDeps,
   options?: CreateAppOptions,
 ): ServerApp {
+  markUnfinishedPluginHelperJobsTimedOut(deps);
   const app = new Hono();
   const { injectWebSocket, upgradeWebSocket, wss } = createNodeWebSocket({
     app,
@@ -496,6 +538,31 @@ export function createApp(
       headers: { ...headers, "content-length": String(artifact.size) },
     });
   });
+  app.get("/install/engines/:platform/:name", async (context) => {
+    const platform = context.req.param("platform");
+    const name = context.req.param("name");
+    if (
+      !isRemoteEnginePlatform(platform) ||
+      !isRemoteEngineInstallRequestName(name)
+    ) {
+      return context.notFound();
+    }
+    const file = await resolveRemoteEngineAsset({
+      name,
+      platform,
+      env: process.env,
+    });
+    if (file === undefined) {
+      return context.notFound();
+    }
+    return new Response(file.body, {
+      headers: {
+        "cache-control": "public, max-age=300",
+        "content-type": "application/octet-stream",
+        "content-length": String(file.size),
+      },
+    });
+  });
   app.use("/api/v1/*", async (context, next) => {
     const startedAt = performance.now();
     await next();
@@ -553,6 +620,14 @@ export function createApp(
     logger: deps.logger,
     telemetry: deps.telemetry,
     pendingInteractions: deps.pendingInteractions,
+    startQuickSummaryJob: (args) => startQuickSummaryJob(deps, args),
+    startFinalEnrichmentJob: (args) => startFinalEnrichmentJob(deps, args),
+    cancelQuickSummaryJobsForThread: (args) =>
+      cancelQuickSummaryJobsForThread(deps, args),
+    cancelPluginHelperJobsForNodes: (args) =>
+      cancelPluginHelperJobsForNodes(deps, args),
+    getQuickSummaryJob: (args) => getQuickSummaryJob(deps, args),
+    getFinalEnrichmentJob: (args) => getFinalEnrichmentJob(deps, args),
     dataDir: deps.config.dataDir,
     appVersion: deps.config.appVersion,
     getAppUrl: () => deps.config.appUrl ?? null,
@@ -579,6 +654,14 @@ export function createApp(
         kind: "plugin-unregistered",
         pluginId,
       });
+    },
+    forkThread: async (request) => {
+      const { createThreadForkFromRequest } =
+        await import("./services/threads/thread-fork.js");
+      const { toThreadResponseFromThread } =
+        await import("./services/threads/thread-runtime-display.js");
+      const thread = await createThreadForkFromRequest(deps, request);
+      return toThreadResponseFromThread(deps, { thread });
     },
     // `bb.experimental_hooks.recheck()`: a plugin whose wait condition
     // may have changed asks core to re-attempt the plugin-queued rows. Core
@@ -627,12 +710,34 @@ export function createApp(
   registerProjectRoutes(publicApi, deps);
   registerThreadSectionRoutes(publicApi, deps);
   registerFileRoutes(publicApi, deps);
-  registerHostRoutes(publicApi, deps, pluginService);
+  const sshConnections = createSshConnectionService({
+    dataDir: deps.config.dataDir,
+    localServerPort: deps.config.serverPort,
+    logger: deps.logger,
+    ensureHost: createSshHostBinder({
+      db: deps.db,
+      hub: deps.hub,
+      primaryHostId: () => resolvePrimaryHostId(deps),
+    }),
+    issueEnrollKey: async (hostId) => {
+      const issued = await issuePersistentHostEnrollKey(deps, {
+        enrollSource: "loopback",
+        hostId,
+      });
+      return { enrollKey: issued.enrollKey.key };
+    },
+    isHostConnected: (hostId) =>
+      getNonDestroyedHostWithStatus(deps, hostId)?.status === "connected",
+  });
+  void sshConnections.restoreEnabled();
+  registerHostRoutes(publicApi, deps, pluginService, sshConnections);
+  registerSshConnectionRoutes(publicApi, deps, sshConnections);
   registerTerminalRoutes(publicApi, deps);
   registerEnvironmentRoutes(publicApi, deps);
   registerThreadRoutes(publicApi, deps);
   registerQueueRoutes(publicApi, deps);
   registerSystemRoutes(publicApi, deps, pluginService);
+  registerMcpRoutes(publicApi, deps);
   registerPluginCatalogRoutes(publicApi, pluginCatalogService);
   registerPluginRoutes(publicApi, deps, pluginService, upgradeWebSocket);
   registerSkillsRegistryRoutes(publicApi, deps);
@@ -750,7 +855,7 @@ export function createApp(
   );
 
   if (!options?.staticDir) {
-    app.get("/", (context) => context.text("bb server"));
+    app.get("/", (context) => context.text("ThinkDeepWide server"));
   }
 
   if (options?.staticDir) {
@@ -759,12 +864,14 @@ export function createApp(
 
   return {
     app,
-    closeWebSockets: () =>
-      closeWebSocketServer({
+    closeWebSockets: async () => {
+      await sshConnections.stopAll();
+      await closeWebSocketServer({
         forceCloseAfterMs: WEB_SOCKET_SHUTDOWN_FORCE_CLOSE_MS,
         reason: WEB_SOCKET_SHUTDOWN_REASON,
         server: wss,
-      }),
+      });
+    },
     injectWebSocket,
     pluginService,
     pluginCatalogService,

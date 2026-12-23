@@ -99,6 +99,7 @@ interface EnvironmentProvisionTransactionDeps extends EnvironmentProvisionWriteD
   db: DbTransaction;
   logger: AppDeps["logger"];
   pendingInteractions: AppDeps["pendingInteractions"];
+  providerRegistry: AppDeps["providerRegistry"];
 }
 
 interface CompletePathlessDestroyInTransactionArgs {

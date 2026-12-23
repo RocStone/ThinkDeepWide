@@ -4,10 +4,18 @@ import {
 } from "@/lib/plugin-slots";
 import { PluginSlotMount } from "./PluginSlotMount";
 
-export function PluginSettingsSections({ pluginId }: { pluginId: string }) {
+export function PluginSettingsSections({
+  pluginId,
+  sectionIds,
+}: {
+  pluginId: string;
+  sectionIds?: readonly string[];
+}) {
   const { settingsSections } = usePluginSlots();
   const sections = settingsSections.filter(
-    (section) => section.pluginId === pluginId,
+    (section) =>
+      section.pluginId === pluginId &&
+      (sectionIds === undefined || sectionIds.includes(section.id)),
   );
   if (sections.length === 0) return null;
   return <PluginSettingsSectionList sections={sections} />;

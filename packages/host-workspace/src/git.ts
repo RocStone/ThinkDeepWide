@@ -295,20 +295,20 @@ export async function runGit(
       isStdoutMaxBufferExceededError(error)
     ) {
       return {
-        stdout: execError?.stdout ?? "",
-        stderr: execError?.stderr ?? "",
+        stdout: execError?.stdout?.toString() ?? "",
+        stderr: execError?.stderr?.toString() ?? "",
         exitCode: 0,
       };
     }
     if (options.allowFailure) {
       return {
-        stdout: execError?.stdout ?? "",
-        stderr: execError?.stderr ?? "",
+        stdout: execError?.stdout?.toString() ?? "",
+        stderr: execError?.stderr?.toString() ?? "",
         exitCode: getExitCode(execError),
       };
     }
 
-    const stderr = trimOutput(execError?.stderr ?? "");
+    const stderr = trimOutput(execError?.stderr?.toString() ?? "");
     const detail = stderr ? `: ${stderr}` : "";
     throw new WorkspaceError(
       "git_command_failed",
@@ -541,12 +541,12 @@ export async function runShellPipeline(
     }
     if (options.allowFailure) {
       return {
-        stdout: execError?.stdout ?? "",
-        stderr: execError?.stderr ?? "",
+        stdout: execError?.stdout?.toString() ?? "",
+        stderr: execError?.stderr?.toString() ?? "",
         exitCode: getExitCode(execError),
       };
     }
-    const stderr = trimOutput(execError?.stderr ?? "");
+    const stderr = trimOutput(execError?.stderr?.toString() ?? "");
     const detail = stderr ? `: ${stderr}` : "";
     throw new WorkspaceError(
       "shell_pipeline_failed",
@@ -647,10 +647,13 @@ export async function readGitRepositoryState(
   if (!(await detectGitSource(cwd, options))) {
     return "not_git";
   }
-  const result = await runGit(["rev-list", "--all", "--max-count=1"], {
-    cwd,
-    ...options,
-  });
+  const result = await runGit(
+    ["rev-list", "--single-worktree", "--all", "--max-count=1"],
+    {
+      cwd,
+      ...options,
+    },
+  );
   return trimOutput(result.stdout).length > 0 ? "has_commits" : "no_commits";
 }
 

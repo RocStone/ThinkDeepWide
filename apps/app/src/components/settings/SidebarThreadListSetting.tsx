@@ -17,14 +17,21 @@ import {
   replacementProviderKey,
 } from "@/lib/plugin-replacement-preference";
 import { usePluginSlots } from "@/lib/plugin-slots";
+import { appSettingsMessage } from "@/lib/app-i18n";
+import { useAppLocale } from "@/lib/app-locale";
 
 const BUILT_IN_OPTION = {
   key: BUILT_IN_REPLACEMENT_PROVIDER,
-  title: "bb (built-in)",
+  title: "ThinkDeepWide (built-in)",
   description: "Projects, sections, and nested threads.",
-} as const;
+} as const satisfies {
+  key: string;
+  title: "ThinkDeepWide (built-in)";
+  description: "Projects, sections, and nested threads.";
+};
 
 export function SidebarThreadListSetting() {
+  const locale = useAppLocale();
   const { threadLists } = usePluginSlots();
   const [preference, setPreference] = useAtom(threadListProviderAtom);
 
@@ -32,25 +39,46 @@ export function SidebarThreadListSetting() {
   if (automaticProvider === undefined) return null;
   const automaticOption = {
     key: AUTOMATIC_REPLACEMENT_PROVIDER,
-    title: "Automatic",
-    description: `Currently using ${automaticProvider.title} from ${automaticProvider.pluginId}.`,
+    title: appSettingsMessage(locale, "Automatic"),
+    description: appSettingsMessage(
+      locale,
+      "Currently using {title} from {pluginId}.",
+      {
+        title: automaticProvider.title,
+        pluginId: automaticProvider.pluginId,
+      },
+    ),
   };
   const options = [
     automaticOption,
-    BUILT_IN_OPTION,
+    {
+      key: BUILT_IN_OPTION.key,
+      title: appSettingsMessage(locale, BUILT_IN_OPTION.title),
+      description: appSettingsMessage(locale, BUILT_IN_OPTION.description),
+    },
     ...threadLists.map((slot) => ({
       key: replacementProviderKey(slot),
       title: slot.title,
-      description: slot.description ?? `From the ${slot.pluginId} plugin.`,
+      description:
+        slot.description ??
+        appSettingsMessage(locale, "From the {pluginId} plugin.", {
+          pluginId: slot.pluginId,
+        }),
     })),
   ];
   const selected =
-    options.find((option) => option.key === preference) ?? BUILT_IN_OPTION;
+    options.find((option) => option.key === preference) ??
+    options.find((option) => option.key === BUILT_IN_REPLACEMENT_PROVIDER) ??
+    automaticOption;
 
   return (
     <SettingsWithControl
-      label="Sidebar"
-      description="Choose automatic activation, BB's list, or a specific plugin on this device."
+      itemId="appearance.sidebar"
+      label={appSettingsMessage(locale, "Sidebar")}
+      description={appSettingsMessage(
+        locale,
+        "Choose automatic activation, ThinkDeepWide's list, or a specific plugin on this device.",
+      )}
     >
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -58,7 +86,7 @@ export function SidebarThreadListSetting() {
             variant="outline"
             size="sm"
             className="min-w-40 justify-between"
-            aria-label="Sidebar thread list"
+            aria-label={appSettingsMessage(locale, "Sidebar thread list")}
           >
             <span className="min-w-0 truncate">{selected.title}</span>
             <Icon

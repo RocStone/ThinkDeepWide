@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 
@@ -82,7 +82,7 @@ describe("GitHub app navigation", () => {
   it("keeps removed pull-request files out of live workspace navigation", async () => {
     const slot = renderSlot(
       app.threadPanelActions[0]!,
-      { threadId: "thr-1", params: null },
+      { threadId: "thr-1", params: null, experimental_closePanel: vi.fn() },
       {
         rpc: {
           pullForThread: () => ({

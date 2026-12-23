@@ -7,8 +7,12 @@ import {
   rmdir,
   stat,
 } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import type { DevInstanceConfig } from "@bb/config/runtime";
+import { basename, dirname, join } from "node:path";
+import {
+  BB_DEV_DATA_ROOT_DIR,
+  LEGACY_BB_DEV_DATA_ROOT_DIRS,
+  type DevInstanceConfig,
+} from "@bb/config/runtime";
 
 export interface LegacyDevDataMigrationResult {
   migratedEntries: string[];
@@ -42,7 +46,6 @@ interface RollbackMigratedEntriesArgs {
   targetDataDir: string;
 }
 
-const LEGACY_DEV_DATA_DIR_NAME = ".bb-dev";
 const LEGACY_DEV_SUPERVISOR_DIR_NAME = "dev-supervisors";
 const LEGACY_DEV_SUPERVISOR_PID_FILE_NAMES = [
   "host-daemon.pid",
@@ -146,10 +149,11 @@ async function listMigratableLegacyEntries(
     .sort((left, right) => left.localeCompare(right));
 }
 
-function formatMigratedEntries(entries: string[]): string {
-  return entries
-    .map((entry) => `${LEGACY_DEV_DATA_DIR_NAME}/${entry}`)
-    .join(", ");
+function formatMigratedEntries(
+  entries: string[],
+  sourceDirName: string,
+): string {
+  return entries.map((entry) => `${sourceDirName}/${entry}`).join(", ");
 }
 
 async function rollbackMigratedEntries(
@@ -172,6 +176,128 @@ async function rollbackMigratedEntries(
   }
 }
 
+export type DevDataRootMigrationSkippedReason =
+  | "target-root-exists"
+  | "legacy-root-not-found"
+  | "legacy-dev-process-running";
+
+export interface DevDataRootMigrationResult {
+  renamedRoot: boolean;
+  movedInstance: boolean;
+  skippedReason?: DevDataRootMigrationSkippedReason;
+}
+
+interface MigrateDevDataRootArgs {
+  homeDir: string;
+  instanceId: string;
+  dependencies?: LegacyDevDataMigrationDependencies;
+  output?: MigrationOutput;
+}
+
+interface LegacyDevRoot {
+  name: string;
+  path: string;
+}
+
+async function resolveLegacyDevRoot(
+  homeDir: string,
+  instanceId: string,
+): Promise<LegacyDevRoot | null> {
+  let fallback: LegacyDevRoot | null = null;
+  for (const name of LEGACY_BB_DEV_DATA_ROOT_DIRS) {
+    const path = join(homeDir, name);
+    if (!(await pathExists(path))) continue;
+    if ((await readdir(path)).length === 0) continue;
+    if (await pathExists(join(path, instanceId))) return { name, path };
+    fallback ??= { name, path };
+  }
+  return fallback;
+}
+
+export async function migrateDevDataRoot(
+  args: MigrateDevDataRootArgs,
+): Promise<DevDataRootMigrationResult> {
+  const dependencies: LegacyDevDataMigrationDependencies =
+    args.dependencies ?? { rename };
+  const targetRoot = join(args.homeDir, BB_DEV_DATA_ROOT_DIR);
+  const targetInstance = join(targetRoot, args.instanceId);
+  const legacyRootInfo = await resolveLegacyDevRoot(
+    args.homeDir,
+    args.instanceId,
+  );
+
+  if (legacyRootInfo === null) {
+    return {
+      renamedRoot: false,
+      movedInstance: false,
+      skippedReason: "legacy-root-not-found",
+    };
+  }
+
+  const legacyRoot = legacyRootInfo.path;
+  const legacyRootName = legacyRootInfo.name;
+  const legacyInstance = join(legacyRoot, args.instanceId);
+
+  if (
+    (await isLegacyDevProcessRunning(legacyRoot)) ||
+    (await isLegacyDevProcessRunning(legacyInstance))
+  ) {
+    return {
+      renamedRoot: false,
+      movedInstance: false,
+      skippedReason: "legacy-dev-process-running",
+    };
+  }
+
+  const legacyEntries = await readdir(legacyRoot, { withFileTypes: true });
+  let anotherInstanceRunning = false;
+  for (const entry of legacyEntries) {
+    if (
+      entry.isDirectory() &&
+      entry.name !== args.instanceId &&
+      (await isLegacyDevProcessRunning(join(legacyRoot, entry.name)))
+    ) {
+      anotherInstanceRunning = true;
+      break;
+    }
+  }
+
+  if (!(await pathExists(targetRoot)) && !anotherInstanceRunning) {
+    await dependencies.rename(legacyRoot, targetRoot);
+    args.output?.write(
+      `[dev] Moved ${legacyRootName} to ${BB_DEV_DATA_ROOT_DIR}.\n`,
+    );
+    return { renamedRoot: true, movedInstance: false };
+  }
+
+  if (
+    (await pathExists(legacyInstance)) &&
+    (!(await pathExists(targetInstance)) ||
+      (await isDirectoryEmpty(targetInstance)))
+  ) {
+    await mkdir(targetRoot, { recursive: true });
+    if (
+      (await pathExists(targetInstance)) &&
+      (await isDirectoryEmpty(targetInstance))
+    ) {
+      await rmdir(targetInstance);
+    }
+    await dependencies.rename(legacyInstance, targetInstance);
+    args.output?.write(
+      `[dev] Moved ${legacyRootName}/${args.instanceId} to ${BB_DEV_DATA_ROOT_DIR}/${args.instanceId}.\n`,
+    );
+    return { renamedRoot: false, movedInstance: true };
+  }
+
+  return {
+    renamedRoot: false,
+    movedInstance: false,
+    skippedReason: anotherInstanceRunning
+      ? "legacy-dev-process-running"
+      : "target-root-exists",
+  };
+}
+
 export async function migrateLegacyDevData(
   args: MigrateLegacyDevDataArgs,
 ): Promise<LegacyDevDataMigrationResult> {
@@ -179,9 +305,10 @@ export async function migrateLegacyDevData(
     args.dependencies ?? {
       rename,
     };
-  const legacyDataDir = dirname(args.config.dataDir);
-  const targetExists = await pathExists(args.config.dataDir);
-  if (targetExists && !(await isDirectoryEmpty(args.config.dataDir))) {
+  const targetDataDir = args.config.instanceRoot;
+  const legacyDataDir = dirname(targetDataDir);
+  const targetExists = await pathExists(targetDataDir);
+  if (targetExists && !(await isDirectoryEmpty(targetDataDir))) {
     return {
       migratedEntries: [],
       skippedReason: "target-exists",
@@ -218,13 +345,13 @@ export async function migrateLegacyDevData(
   }
 
   const shouldRemoveTargetDataDirOnRollback = !targetExists;
-  await mkdir(args.config.dataDir, { recursive: true });
+  await mkdir(targetDataDir, { recursive: true });
   const migratedEntries: string[] = [];
   try {
     for (const entry of entries) {
       await dependencies.rename(
         join(legacyDataDir, entry),
-        join(args.config.dataDir, entry),
+        join(targetDataDir, entry),
       );
       migratedEntries.push(entry);
     }
@@ -233,13 +360,13 @@ export async function migrateLegacyDevData(
       entries: migratedEntries,
       legacyDataDir,
       removeTargetDataDir: shouldRemoveTargetDataDirOnRollback,
-      targetDataDir: args.config.dataDir,
+      targetDataDir,
     });
     throw error;
   }
 
   args.output?.write(
-    `[dev] Migrated legacy dev data into ${args.config.dataDir}: ${formatMigratedEntries(entries)}\n`,
+    `[dev] Migrated legacy dev data into ${targetDataDir}: ${formatMigratedEntries(entries, basename(legacyDataDir))}\n`,
   );
   return {
     migratedEntries: entries,

@@ -364,7 +364,7 @@ describe("resolveSystemExecutionOptions", () => {
     });
   });
 
-  it("includes installed Grok Build and sends its plugin launch spec when loading models", async () => {
+  it("includes only the installed modified Grok and sends its plugin launch spec when loading models", async () => {
     await withTestHarness({}, async (harness) => {
       const { host, session } = seedHostSession(harness.deps, {
         id: "host-execution-options-known-grok-installed",
@@ -380,7 +380,7 @@ describe("resolveSystemExecutionOptions", () => {
             return {
               ok: true,
               result: providerDiscoveryHealth(
-                request.command.providerId === "acp-grok",
+                request.command.providerId === "grok",
               ),
             };
           }
@@ -399,15 +399,18 @@ describe("resolveSystemExecutionOptions", () => {
 
       const response = await resolveSystemExecutionOptions(harness.deps, {
         hostId: host.id,
-        providerId: "acp-grok",
+        providerId: "grok",
       });
 
       expect(response.providers).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
-            id: "acp-grok",
-            displayName: "Grok Build",
+            id: "grok",
+            displayName: "Modified Grok",
             available: true,
+            capabilities: expect.objectContaining({
+              supportsFork: true,
+            }),
           }),
         ]),
       );
@@ -417,18 +420,19 @@ describe("resolveSystemExecutionOptions", () => {
       );
       expect(grokModelRequest?.command).toMatchObject({
         type: "provider.list_models",
-        providerId: "acp-grok",
+        providerId: "grok",
         bridgeLaunch: {
           providerOptions: {
             acpLaunchSpec: {
-              displayName: "Grok Build",
-              command: "grok",
+              displayName: "Modified Grok",
+              command: "xai-grok-pager",
               args: ["agent", "stdio"],
-              env: {},
+              env: {
+                GROK_CHAT_TREE_INHERIT_FORK_SESSION_ID: "1",
+              },
               modelCli: {
                 listArgs: ["models"],
-                selectFlag: "--model",
-                primaryModels: ["grok-4.5", "grok-composer-2.5-fast"],
+                primaryModels: ["grok-4.5", "grok-4.6"],
               },
               permissionCli: {
                 full: ["--always-approve"],
@@ -443,7 +447,7 @@ describe("resolveSystemExecutionOptions", () => {
                   ultracode: "high",
                   max: "high",
                 },
-                defaultLevel: "high",
+                defaultLevel: "low",
               },
             },
           },

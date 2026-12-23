@@ -1,0 +1,190 @@
+{
+  "source": "qa-action-original-control.trace.json",
+  "sha256": "9ca3a84e64e53fdb8209f280a3554694d29c6a6a93c2e0a4977f06a85ecf9c65",
+  "continuousWindow": "first to last EventDispatch pointermove between pointerdown and pointerup",
+  "presentationEvent": "Display::FrameDisplayed, unique timestamps",
+  "inputIntervals": {
+    "count": 190,
+    "p50Ms": 32.554,
+    "p95Ms": 34.314,
+    "maxMs": 38.282
+  },
+  "presentedIntervals": {
+    "count": 222,
+    "p50Ms": 33.332,
+    "p95Ms": 33.334,
+    "maxMs": 50.0
+  },
+  "drags": [
+    {
+      "moveCount": 20,
+      "continuousDurationMs": 600.156,
+      "presentedFrameCount": 24,
+      "inputIntervals": {
+        "count": 19,
+        "p50Ms": 32.031,
+        "p95Ms": 38.282,
+        "maxMs": 38.282
+      },
+      "presentedIntervals": {
+        "count": 23,
+        "p50Ms": 16.667,
+        "p95Ms": 49.999,
+        "maxMs": 50.0
+      }
+    },
+    {
+      "moveCount": 20,
+      "continuousDurationMs": 568.637,
+      "presentedFrameCount": 24,
+      "inputIntervals": {
+        "count": 19,
+        "p50Ms": 30.671,
+        "p95Ms": 34.336,
+        "maxMs": 34.336
+      },
+      "presentedIntervals": {
+        "count": 23,
+        "p50Ms": 16.667,
+        "p95Ms": 33.334,
+        "maxMs": 33.334
+      }
+    },
+    {
+      "moveCount": 20,
+      "continuousDurationMs": 591.766,
+      "presentedFrameCount": 23,
+      "inputIntervals": {
+        "count": 19,
+        "p50Ms": 33.028,
+        "p95Ms": 38.008,
+        "maxMs": 38.008
+      },
+      "presentedIntervals": {
+        "count": 22,
+        "p50Ms": 16.667,
+        "p95Ms": 33.334,
+        "maxMs": 33.334
+      }
+    },
+    {
+      "moveCount": 20,
+      "continuousDurationMs": 626.778,
+      "presentedFrameCount": 24,
+      "inputIntervals": {
+        "count": 19,
+        "p50Ms": 33.336,
+        "p95Ms": 34.375,
+        "maxMs": 34.375
+      },
+      "presentedIntervals": {
+        "count": 23,
+        "p50Ms": 33.333,
+        "p95Ms": 33.334,
+        "maxMs": 33.334
+      }
+    },
+    {
+      "moveCount": 20,
+      "continuousDurationMs": 562.516,
+      "presentedFrameCount": 24,
+      "inputIntervals": {
+        "count": 19,
+        "p50Ms": 29.956,
+        "p95Ms": 37.176,
+        "maxMs": 37.176
+      },
+      "presentedIntervals": {
+        "count": 23,
+        "p50Ms": 16.667,
+        "p95Ms": 33.333,
+        "maxMs": 33.334
+      }
+    },
+    {
+      "moveCount": 20,
+      "continuousDurationMs": 567.365,
+      "presentedFrameCount": 21,
+      "inputIntervals": {
+        "count": 19,
+        "p50Ms": 29.876,
+        "p95Ms": 34.314,
+        "maxMs": 34.314
+      },
+      "presentedIntervals": {
+        "count": 20,
+        "p50Ms": 33.333,
+        "p95Ms": 33.334,
+        "maxMs": 33.334
+      }
+    },
+    {
+      "moveCount": 20,
+      "continuousDurationMs": 561.641,
+      "presentedFrameCount": 23,
+      "inputIntervals": {
+        "count": 19,
+        "p50Ms": 32.798,
+        "p95Ms": 34.564,
+        "maxMs": 34.564
+      },
+      "presentedIntervals": {
+        "count": 22,
+        "p50Ms": 16.667,
+        "p95Ms": 33.333,
+        "maxMs": 33.334
+      }
+    },
+    {
+      "moveCount": 20,
+      "continuousDurationMs": 577.52,
+      "presentedFrameCount": 22,
+      "inputIntervals": {
+        "count": 19,
+        "p50Ms": 31.996,
+        "p95Ms": 34.296,
+        "maxMs": 34.296
+      },
+      "presentedIntervals": {
+        "count": 21,
+        "p50Ms": 33.333,
+        "p95Ms": 33.334,
+        "maxMs": 33.334
+      }
+    },
+    {
+      "moveCount": 20,
+      "continuousDurationMs": 577.939,
+      "presentedFrameCount": 24,
+      "inputIntervals": {
+        "count": 19,
+        "p50Ms": 30.149,
+        "p95Ms": 35.65,
+        "maxMs": 35.65
+      },
+      "presentedIntervals": {
+        "count": 23,
+        "p50Ms": 16.667,
+        "p95Ms": 33.333,
+        "maxMs": 33.334
+      }
+    },
+    {
+      "moveCount": 20,
+      "continuousDurationMs": 598.606,
+      "presentedFrameCount": 23,
+      "inputIntervals": {
+        "count": 19,
+        "p50Ms": 33.163,
+        "p95Ms": 34.219,
+        "maxMs": 34.219
+      },
+      "presentedIntervals": {
+        "count": 22,
+        "p50Ms": 33.333,
+        "p95Ms": 33.334,
+        "maxMs": 33.334
+      }
+    }
+  ]
+}

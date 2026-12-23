@@ -26,6 +26,7 @@ interface CreateThreadBodyOverrides {
   environment: unknown;
   origin?: string;
   originPluginId?: string;
+  originPluginOperationId?: string;
 }
 
 async function postCreateThread(
@@ -40,6 +41,9 @@ async function postCreateThread(
       origin: overrides.origin ?? "sdk",
       ...(overrides.originPluginId !== undefined
         ? { originPluginId: overrides.originPluginId }
+        : {}),
+      ...(overrides.originPluginOperationId !== undefined
+        ? { originPluginOperationId: overrides.originPluginOperationId }
         : {}),
       projectId,
       providerId: "codex",
@@ -245,6 +249,7 @@ describe("plugin thread attribution", () => {
       const response = await postCreateThread(harness, project.id, {
         origin: "plugin",
         originPluginId: "linear",
+        originPluginOperationId: "create-root-1",
         environment: {
           type: "host",
           hostId: host.id,
@@ -254,7 +259,11 @@ describe("plugin thread attribution", () => {
       expect(response.status).toBe(201);
       const created = threadSchema.parse(await readJson(response));
       expect(created.originPluginId).toBe("linear");
+      expect(created.originPluginOperationId).toBe("create-root-1");
       expect(getThread(harness.db, created.id)?.originPluginId).toBe("linear");
+      expect(getThread(harness.db, created.id)?.originPluginOperationId).toBe(
+        "create-root-1",
+      );
 
       const getResponse = await harness.app.request(
         `/api/v1/threads/${created.id}`,
@@ -262,6 +271,7 @@ describe("plugin thread attribution", () => {
       expect(getResponse.status).toBe(200);
       const fetched = threadSchema.parse(await readJson(getResponse));
       expect(fetched.originPluginId).toBe("linear");
+      expect(fetched.originPluginOperationId).toBe("create-root-1");
     });
   });
 
@@ -290,6 +300,13 @@ describe("plugin thread attribution", () => {
         environment,
       });
       expect(strayPluginId.status).toBe(400);
+
+      const strayOperationId = await postCreateThread(harness, project.id, {
+        origin: "sdk",
+        originPluginOperationId: "create-root-1",
+        environment,
+      });
+      expect(strayOperationId.status).toBe(400);
     });
   });
 });

@@ -14,6 +14,7 @@ import {
 } from "@/test/fixtures/thread-responses";
 import {
   threadDetailBootstrapQueryKey,
+  threadGoalQueryKey,
   threadQueryKey,
   threadTimelineQueryKey,
 } from "@/hooks/queries/query-keys";
@@ -182,6 +183,9 @@ function createStoryQueryClient(): QueryClient {
   ] as const) {
     queryClient.setQueryData(threadDetailBootstrapQueryKey(thread.id), thread);
     queryClient.setQueryData(threadQueryKey(thread.id), thread);
+    queryClient.setQueryData(threadGoalQueryKey(thread.id), {
+      goal: timeline.goal,
+    });
     queryClient.setQueryData(threadTimelineQueryKey(thread.id), timeline);
   }
   queryClient.setQueryData(threadQueryKey(mentionedThread.id), mentionedThread);

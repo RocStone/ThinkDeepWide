@@ -1,3 +1,4 @@
+import "./lib/film-mode-bootstrap";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -6,6 +7,7 @@ import { disableGlobalCursorStyles } from "react-resizable-panels";
 import { App } from "./App";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { AppToaster } from "./components/AppToaster";
+import { AppLocaleProvider } from "./lib/app-locale";
 import { registerProviderCliInstallQueryClient } from "./components/provider-cli/provider-cli-install-store";
 import { initializePreferredTheme } from "./hooks/useTheme";
 import { initializeFavicon } from "./lib/favicon-color-preference";
@@ -41,8 +43,10 @@ createRoot(document.getElementById("root")!, {
     <AppErrorBoundary>
       <QueryClientProvider client={appQueryClient}>
         <BrowserRouter>
-          <App />
-          <AppToaster position="bottom-right" />
+          <AppLocaleProvider>
+            <App />
+            <AppToaster position="bottom-right" />
+          </AppLocaleProvider>
         </BrowserRouter>
       </QueryClientProvider>
     </AppErrorBoundary>

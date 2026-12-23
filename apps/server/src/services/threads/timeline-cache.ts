@@ -57,6 +57,7 @@ export function createThreadTimelineCache(
 export interface ThreadTimelineCacheKeyArgs {
   threadId: string;
   maxSeq: number;
+  throughSequence?: number;
   status: ThreadStatus;
   environmentId: string | null;
   providerDisplayName?: string;
@@ -77,6 +78,9 @@ export function buildThreadTimelineParamsKey(
 ): string {
   return [
     args.threadId,
+    args.throughSequence === undefined
+      ? "live"
+      : `through:${args.throughSequence}`,
     args.status,
     args.environmentId ?? "-",
     args.providerDisplayName ?? "-",

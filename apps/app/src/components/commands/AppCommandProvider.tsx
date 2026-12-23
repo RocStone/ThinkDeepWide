@@ -10,6 +10,8 @@ import {
   type ReactNode,
 } from "react";
 import {
+  applyAppKeybindingOverrides,
+  DEFAULT_APP_KEYBINDINGS,
   defaultAppSettings,
   isAppKeybindingAvailableForClient,
   isMacKeyboardPlatform,
@@ -17,7 +19,6 @@ import {
   type AppCommandContext,
   type AppCommandContextKey,
   type AppCommandId,
-  type AppDefaultKeybindings,
   type AppKeybindings,
   type AppShortcut,
 } from "@bb/domain";
@@ -67,8 +68,10 @@ const AppCommandContextValue = createContext<AppCommandProviderValue | null>(
 );
 const AppCommandModifierHeldContext = createContext(false);
 
-const EMPTY_KEYBINDINGS: AppKeybindings = [];
-const EMPTY_DEFAULT_KEYBINDINGS: AppDefaultKeybindings = [];
+const BOOTSTRAP_KEYBINDINGS: AppKeybindings = applyAppKeybindingOverrides(
+  DEFAULT_APP_KEYBINDINGS,
+  [],
+);
 const SHORTCUT_HINT_HOLD_DELAY_MS = 700;
 
 const EMPTY_CONTEXT: AppCommandContext = {
@@ -100,9 +103,9 @@ function hasOpenModal(): boolean {
 
 export function AppCommandProvider({ children }: { children: ReactNode }) {
   const systemConfig = useSystemConfig();
-  const keybindings = systemConfig.data?.keybindings ?? EMPTY_KEYBINDINGS;
+  const keybindings = systemConfig.data?.keybindings ?? BOOTSTRAP_KEYBINDINGS;
   const defaultKeybindings =
-    systemConfig.data?.defaultKeybindings ?? EMPTY_DEFAULT_KEYBINDINGS;
+    systemConfig.data?.defaultKeybindings ?? DEFAULT_APP_KEYBINDINGS;
   const showKeyboardHints =
     systemConfig.data?.generalSettings?.showKeyboardHints ??
     defaultAppSettings.showKeyboardHints;
@@ -386,7 +389,7 @@ export function useAppCommandHandler(
   useLayoutEffect(() => {
     handlerRef.current = handler;
   }, [handler]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!registerHandler || !enabled) return;
     return registerHandler(command, {
       handler: (invocation) => handlerRef.current(invocation),

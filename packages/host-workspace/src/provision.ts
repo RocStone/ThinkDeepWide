@@ -4,6 +4,7 @@ import type { ProvisioningTranscriptEntry, WorkspaceStatus } from "@bb/domain";
 import type {
   CommitOptions,
   CommitResult,
+  WorkspacePushResult,
   DiffOptions,
   DiffResult,
   DiffFilesArgs,
@@ -11,6 +12,8 @@ import type {
   DiffPatchArgs,
   DiffPatchEntry,
   PullRequestActionOptions,
+  SquashMergeOptions,
+  SquashMergeResult,
   StatusOptions,
 } from "./workspace.js";
 import { Workspace } from "./workspace.js";
@@ -138,6 +141,8 @@ export interface HostWorkspace {
   listFiles(): Promise<string[]>;
 
   commit(options: CommitOptions): Promise<CommitResult>;
+  push(): Promise<WorkspacePushResult>;
+  squashMergeInto(options: SquashMergeOptions): Promise<SquashMergeResult>;
   reset(): Promise<void>;
 
   destroy(args: DestroyWorkspaceArgs): Promise<void>;
@@ -260,6 +265,14 @@ class ProvisionedHostWorkspace implements HostWorkspace {
 
   commit(options: CommitOptions): Promise<CommitResult> {
     return this.ws.commit(options);
+  }
+
+  push(): Promise<WorkspacePushResult> {
+    return this.ws.push();
+  }
+
+  squashMergeInto(options: SquashMergeOptions): Promise<SquashMergeResult> {
+    return this.ws.squashMergeInto(options);
   }
 
   reset(): Promise<void> {

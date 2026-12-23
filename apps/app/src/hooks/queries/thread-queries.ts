@@ -1,4 +1,5 @@
 import {
+  queryOptions,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
@@ -21,6 +22,7 @@ import type {
   ThreadStorageFileListResponse,
   ThreadStorageLocationResponse,
   ThreadStoragePathListResponse,
+  ThreadWorkspaceDirectoryResponse,
   ThreadTimelineResponse,
   TimelineTurnSummaryDetailsResponse,
 } from "@bb/server-contract";
@@ -75,10 +77,12 @@ import {
   threadStorageFilesQueryKey,
   threadStorageLocationQueryKey,
   threadStoragePathsQueryKey,
+  threadWorkspaceDirectoryQueryKey,
   threadStorageFilePreviewQueryKey,
   threadHostFilePreviewQueryKey,
   threadConversationOutlineQueryKey,
   threadTimelineQueryKey,
+  threadTimelineSnapshotQueryKey,
   threadTimelineTurnSummaryDetailsQueryKey,
   threadsQueryKey,
   type ThreadTimelineTurnSummaryDetailsQueryIdentity,
@@ -94,14 +98,20 @@ interface QueryOptions {
 
 const THREAD_LIST_STALE_TIME_MS = 10_000;
 const THREAD_SEARCH_STALE_TIME_MS = 10_000;
-const THREAD_DETAIL_STALE_TIME_MS = 5_000;
+export const THREAD_DETAIL_STALE_TIME_MS = 5_000;
 const THREAD_MENTION_CANDIDATE_LIMIT = 200;
 const THREAD_SEARCH_DEBOUNCE_MS = 150;
 export const THREAD_SEARCH_LIMIT_PER_GROUP = 20;
 const THREAD_SEARCH_MIN_NON_WHITESPACE_CHARS = 2;
 
-interface ThreadDetailBootstrapQueryOptions extends QueryOptions {
+export type ThreadDetailBootstrapReader = (args: {
+  threadId: string;
+  signal?: AbortSignal;
+}) => Promise<ThreadWithIncludesResponse>;
+
+export interface ThreadDetailBootstrapQueryOptions extends QueryOptions {
   timelinePrefetch?: boolean;
+  getThread?: ThreadDetailBootstrapReader;
 }
 
 export function didThreadDetailBootstrapRefreshAfterMount(query: {
@@ -115,6 +125,83 @@ export function didThreadDetailBootstrapRefreshAfterMount(query: {
       (query.dataUpdatedAt > 0 &&
         Date.now() - query.dataUpdatedAt <= THREAD_DETAIL_STALE_TIME_MS))
   );
+}
+
+function isThreadDetailBootstrapResponse(
+  thread: ThreadResponse | ThreadWithIncludesResponse,
+): thread is ThreadWithIncludesResponse {
+  return (
+    Object.prototype.hasOwnProperty.call(thread, "environment") &&
+    Object.prototype.hasOwnProperty.call(thread, "host")
+  );
+}
+
+function requireThreadDetailBootstrapResponse(
+  thread: ThreadResponse | ThreadWithIncludesResponse,
+): ThreadWithIncludesResponse {
+  if (!isThreadDetailBootstrapResponse(thread)) {
+    throw new Error(
+      "Thread detail bootstrap response did not include environment and host.",
+    );
+  }
+  return thread;
+}
+
+export function fetchThreadDetailBootstrap({
+  signal,
+  threadId,
+}: {
+  threadId: string;
+  signal?: AbortSignal;
+}): Promise<ThreadWithIncludesResponse> {
+  return sdk.threads
+    .get({
+      include: "environment,host",
+      threadId,
+      signal,
+    })
+    .then((thread) => requireThreadDetailBootstrapResponse(thread));
+}
+
+export function threadDetailBootstrapQueryOptions(
+  id: string,
+  queryClient: QueryClient,
+  options?: ThreadDetailBootstrapQueryOptions,
+) {
+  const enabled = (options?.enabled ?? true) && Boolean(id);
+  const getThread = options?.getThread ?? fetchThreadDetailBootstrap;
+
+  return queryOptions<ThreadWithIncludesResponse>({
+    queryKey: threadDetailBootstrapQueryKey(id),
+    queryFn: async ({ signal }) => {
+      const threadId = requireThreadId(id, "useThreadDetailBootstrap");
+      const timelinePrefetch = options?.timelinePrefetch ?? false;
+
+      if (timelinePrefetch) {
+        void queryClient.prefetchQuery({
+          queryKey: threadTimelineQueryKey(threadId),
+          queryFn: ({ signal: timelineSignal }) =>
+            fetchThreadTimeline({
+              queryClient,
+              signal: timelineSignal,
+              threadId,
+            }),
+        });
+      }
+
+      const thread = await getThread({ threadId, signal });
+      const completeThread = requireThreadDetailBootstrapResponse(thread);
+      ingestThreadDetailBootstrap({
+        queryClient,
+        thread: completeThread,
+      });
+      return completeThread;
+    },
+    enabled,
+    staleTime: options?.staleTime ?? Infinity,
+    retry: shouldRetryTransientReadQuery,
+    retryDelay: TRANSIENT_READ_RETRY_DELAY_MS,
+  });
 }
 
 type ThreadTimelineQueryOptions = QueryOptions;
@@ -656,43 +743,11 @@ export function useThreadDetailBootstrap(
   options?: ThreadDetailBootstrapQueryOptions,
 ) {
   const queryClient = useQueryClient();
-  const enabled = (options?.enabled ?? true) && Boolean(id);
-  useThreadDetailRealtimeSubscription(id, { enabled });
-
-  return useQuery<ThreadWithIncludesResponse>({
-    queryKey: threadDetailBootstrapQueryKey(id),
-    queryFn: async ({ signal }) => {
-      const threadId = requireThreadId(id, "useThreadDetailBootstrap");
-      const timelinePrefetch = options?.timelinePrefetch ?? false;
-
-      if (timelinePrefetch) {
-        void queryClient.prefetchQuery({
-          queryKey: threadTimelineQueryKey(threadId),
-          queryFn: ({ signal: timelineSignal }) =>
-            fetchThreadTimeline({
-              queryClient,
-              signal: timelineSignal,
-              threadId,
-            }),
-        });
-      }
-
-      const thread = await sdk.threads.get({
-        include: "environment,host",
-        threadId,
-        signal,
-      });
-      ingestThreadDetailBootstrap({
-        queryClient,
-        thread,
-      });
-      return thread;
-    },
-    enabled,
-    staleTime: Infinity,
-    retry: shouldRetryTransientReadQuery,
-    retryDelay: TRANSIENT_READ_RETRY_DELAY_MS,
+  const query = threadDetailBootstrapQueryOptions(id, queryClient, options);
+  useThreadDetailRealtimeSubscription(id, {
+    enabled: (options?.enabled ?? true) && Boolean(id),
   });
+  return useQuery(query);
 }
 
 export function useThreadQueuedMessages(
@@ -801,6 +856,29 @@ export function useThreadStorageLocation(id: string, options?: QueryOptions) {
   });
 }
 
+export function useThreadWorkspaceDirectory(
+  id: string,
+  environmentId: string | null | undefined,
+  directory: string,
+  options?: QueryOptions,
+) {
+  const enabled =
+    (options?.enabled ?? true) && Boolean(id) && Boolean(environmentId);
+  useThreadDetailRealtimeSubscription(id, { enabled });
+
+  return useQuery<ThreadWorkspaceDirectoryResponse>({
+    queryKey: threadWorkspaceDirectoryQueryKey(id, environmentId, directory),
+    queryFn: ({ signal }) =>
+      sdk.threads.workspaceDirectory({
+        threadId: requireThreadId(id, "useThreadWorkspaceDirectory"),
+        ...(directory.length > 0 ? { path: directory } : {}),
+        signal,
+      }),
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
 export function useThreadStoragePaths(
   id: string,
   listOptions: PathListOptions,
@@ -902,10 +980,57 @@ interface FetchThreadTimelineArgs {
 
 export const COMPACT_THREAD_TIMELINE_SEGMENT_LIMIT = 8;
 
+export interface ThreadTimelineSnapshotIdentity {
+  threadId: string;
+  throughSequence: number | null;
+}
+
 function resolveThreadTimelineSegmentLimit(): number | undefined {
   return getMediaQuerySnapshot(COMPACT_VIEWPORT_QUERY)
     ? COMPACT_THREAD_TIMELINE_SEGMENT_LIMIT
     : undefined;
+}
+
+export function buildThreadTimelineSnapshotRequest({
+  signal,
+  threadId,
+  throughSequence,
+}: ThreadTimelineSnapshotIdentity & {
+  signal?: AbortSignal;
+}) {
+  const segmentLimit = resolveThreadTimelineSegmentLimit();
+  return {
+    threadId,
+    ...(signal === undefined ? {} : { signal }),
+    ...(segmentLimit === undefined
+      ? {}
+      : { segmentLimit: String(segmentLimit) }),
+    ...(throughSequence === null
+      ? {}
+      : { throughSequence: String(throughSequence) }),
+  };
+}
+
+export function fetchThreadTimelineSnapshot(
+  identity: ThreadTimelineSnapshotIdentity & { signal?: AbortSignal },
+): Promise<ThreadTimelineResponse> {
+  return sdk.threads.timeline(buildThreadTimelineSnapshotRequest(identity));
+}
+
+export function threadTimelineSnapshotQueryOptions(
+  identity: ThreadTimelineSnapshotIdentity,
+) {
+  return queryOptions({
+    queryKey: threadTimelineSnapshotQueryKey(
+      identity.threadId,
+      identity.throughSequence,
+    ),
+    queryFn: ({ signal }) =>
+      fetchThreadTimelineSnapshot({ ...identity, signal }),
+    retry: shouldRetryTransientReadQuery,
+    retryDelay: TRANSIENT_READ_RETRY_DELAY_MS,
+    staleTime: THREAD_DETAIL_STALE_TIME_MS,
+  });
 }
 
 async function fetchThreadTimeline({

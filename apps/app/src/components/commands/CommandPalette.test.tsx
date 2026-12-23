@@ -259,7 +259,8 @@ describe("CommandPalette", () => {
     expect((searchField() as HTMLInputElement).value).toBe(">");
     const titles = optionTitles();
     expect(titles?.[0]).toContain("New thread");
-    expect(titles).toHaveLength(17);
+    expect(titles).toHaveLength(16);
+    expect(titles.some((title) => title.includes("MCP servers"))).toBe(true);
   });
 
   it("filters as the user types and keeps the selection on a live row", async () => {
@@ -537,24 +538,26 @@ describe("CommandPalette", () => {
       enabled: true,
       hasSettings: true,
       icon: null,
-      id: "linear",
-      name: "Linear",
+      id: "chat-tree",
+      name: "Conversation tree",
     });
     renderPalette();
     openThreadSearch();
     await waitFor(() => expect(searchField()).toBeTruthy());
 
     fireEvent.change(searchField(), {
-      target: { value: ">linear settings" },
+      target: { value: ">conversation tree settings" },
     });
     await waitFor(() =>
-      expect(selectedOption()?.textContent).toContain("Linear settings"),
+      expect(selectedOption()?.textContent).toContain(
+        "Conversation tree settings",
+      ),
     );
     fireEvent.keyDown(searchField(), { key: "Enter" });
 
     await waitFor(() =>
       expect(screen.getByTestId("location").textContent).toContain(
-        "/settings/plugins/linear",
+        "/settings/plugins/chat-tree",
       ),
     );
   });

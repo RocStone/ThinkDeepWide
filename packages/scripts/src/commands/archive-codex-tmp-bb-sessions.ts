@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { existsSync as pathExistsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import readline from "node:readline/promises";
@@ -29,11 +29,14 @@ interface JsonObject {
 }
 
 interface ArchiveTmpBbSessionsOptions {
-  codexBin: string;
+  codexAppServerPath?: string;
+  codexCliPath: string;
   codexHome: string;
   concurrency: number;
   dryRun: boolean;
   patterns: readonly string[];
+  remoteStageDir?: string;
+  sshHost?: string;
   yes: boolean;
 }
 
@@ -69,7 +72,8 @@ interface ArchiveProgress {
 }
 
 interface ArchiveThreadsViaAppServerArgs {
-  codexBin: string;
+  codexAppServerPath?: string;
+  codexCliPath: string;
   codexHome: string;
   concurrency: number;
   onProgress: (progress: ArchiveProgress) => void;
@@ -88,6 +92,27 @@ interface ArchiveThreadsViaAppServerResult {
   failed: number;
   failures: ArchiveFailure[];
   succeeded: number;
+}
+
+export interface BuildRemoteArchivePlanArgs {
+  localScriptPath: string;
+  options: ArchiveTmpBbSessionsOptions;
+}
+
+export interface CodexAppServerLaunchSpec {
+  args: string[];
+  command: string;
+}
+
+export interface RemoteArchiveCommandSpec {
+  args: string[];
+  command: string;
+}
+
+export interface RemoteArchivePlan {
+  copyScript: RemoteArchiveCommandSpec;
+  createStageDir: RemoteArchiveCommandSpec;
+  runScript: RemoteArchiveCommandSpec;
 }
 
 interface AppServerMessage {
@@ -125,13 +150,13 @@ function resolvePathOption(pathValue: string, homeDirectory: string): string {
   return resolve(expandHomePath(pathValue, homeDirectory));
 }
 
-function resolveDefaultCodexBin(
+function resolveDefaultCodexCliPath(
   env: NodeJS.ProcessEnv,
   homeDirectory: string,
 ): string {
-  const configuredBin = env.CODEX_BIN?.trim();
-  if (configuredBin && configuredBin.length > 0) {
-    return expandHomePath(configuredBin, homeDirectory);
+  const configuredPath = env.BB_CODEX_CLI_PATH?.trim();
+  if (configuredPath && configuredPath.length > 0) {
+    return expandHomePath(configuredPath, homeDirectory);
   }
 
   if (pathExistsSync(MACOS_CODEX_BIN)) {
@@ -139,6 +164,36 @@ function resolveDefaultCodexBin(
   }
 
   return "codex";
+}
+
+function resolveDefaultCodexAppServerPath(
+  env: NodeJS.ProcessEnv,
+  homeDirectory: string,
+): string | undefined {
+  const configuredPath = env.BB_CODEX_APP_SERVER_PATH?.trim();
+  if (!configuredPath) {
+    return undefined;
+  }
+
+  return expandHomePath(configuredPath, homeDirectory);
+}
+
+export function resolveCodexAppServerLaunchSpec(args: {
+  appServerArgs: readonly string[];
+  codexAppServerPath?: string;
+  codexCliPath: string;
+}): CodexAppServerLaunchSpec {
+  if (args.codexAppServerPath) {
+    return {
+      args: [...args.appServerArgs],
+      command: args.codexAppServerPath,
+    };
+  }
+
+  return {
+    args: ["app-server", ...args.appServerArgs],
+    command: args.codexCliPath,
+  };
 }
 
 function readOptionValue(
@@ -171,6 +226,30 @@ function parsePositiveInteger(value: string, optionName: string): number {
   }
 
   return parsedValue;
+}
+
+function assertSafeSshHost(value: string): void {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._:@-]*$/.test(value)) {
+    throw new Error(
+      "--ssh-host must be an SSH host alias or host name without shell metacharacters",
+    );
+  }
+}
+
+function assertAbsoluteRemotePath(value: string, optionName: string): void {
+  if (!isAbsolute(value) || !/^\/[A-Za-z0-9._/-]+$/.test(value)) {
+    throw new Error(
+      `${optionName} must be an absolute remote POSIX path containing only letters, digits, '.', '_', '-', and '/'`,
+    );
+  }
+}
+
+function quotePosixShellArg(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`;
+}
+
+function commandString(command: string, args: readonly string[]): string {
+  return [command, ...args].map(quotePosixShellArg).join(" ");
 }
 
 function parseCodexStateDbCandidate(
@@ -225,7 +304,8 @@ export function parseArchiveTmpBbSessionsArgs(
   homeDirectory: string = homedir(),
 ): ParseArchiveTmpBbSessionsArgsResult {
   const options: ArchiveTmpBbSessionsOptions = {
-    codexBin: resolveDefaultCodexBin(env, homeDirectory),
+    codexAppServerPath: resolveDefaultCodexAppServerPath(env, homeDirectory),
+    codexCliPath: resolveDefaultCodexCliPath(env, homeDirectory),
     codexHome: resolvePathOption(
       resolveCodexHome(homeDirectory, env),
       homeDirectory,
@@ -261,6 +341,22 @@ export function parseArchiveTmpBbSessionsArgs(
       continue;
     }
 
+    if (arg === "--ssh-host" || arg.startsWith("--ssh-host=")) {
+      const parsedOption = readOptionValue(argv, index, "--ssh-host");
+      assertSafeSshHost(parsedOption.value);
+      options.sshHost = parsedOption.value;
+      index = parsedOption.nextIndex;
+      continue;
+    }
+
+    if (arg === "--remote-stage-dir" || arg.startsWith("--remote-stage-dir=")) {
+      const parsedOption = readOptionValue(argv, index, "--remote-stage-dir");
+      assertAbsoluteRemotePath(parsedOption.value, "--remote-stage-dir");
+      options.remoteStageDir = parsedOption.value;
+      index = parsedOption.nextIndex;
+      continue;
+    }
+
     if (arg === "--pattern" || arg.startsWith("--pattern=")) {
       const parsedOption = readOptionValue(argv, index, "--pattern");
       userPatterns.push(parsedOption.value);
@@ -275,9 +371,26 @@ export function parseArchiveTmpBbSessionsArgs(
       continue;
     }
 
-    if (arg === "--codex-bin" || arg.startsWith("--codex-bin=")) {
-      const parsedOption = readOptionValue(argv, index, "--codex-bin");
-      options.codexBin = expandHomePath(parsedOption.value, homeDirectory);
+    if (arg === "--codex-cli-path" || arg.startsWith("--codex-cli-path=")) {
+      const parsedOption = readOptionValue(argv, index, "--codex-cli-path");
+      options.codexCliPath = expandHomePath(parsedOption.value, homeDirectory);
+      index = parsedOption.nextIndex;
+      continue;
+    }
+
+    if (
+      arg === "--codex-app-server-path" ||
+      arg.startsWith("--codex-app-server-path=")
+    ) {
+      const parsedOption = readOptionValue(
+        argv,
+        index,
+        "--codex-app-server-path",
+      );
+      options.codexAppServerPath = expandHomePath(
+        parsedOption.value,
+        homeDirectory,
+      );
       index = parsedOption.nextIndex;
       continue;
     }
@@ -299,6 +412,23 @@ export function parseArchiveTmpBbSessionsArgs(
     options.patterns = userPatterns;
   }
 
+  if (options.sshHost === undefined && options.remoteStageDir !== undefined) {
+    throw new Error("--remote-stage-dir requires --ssh-host");
+  }
+  if (options.sshHost !== undefined) {
+    if (options.remoteStageDir === undefined) {
+      throw new Error("--ssh-host requires --remote-stage-dir");
+    }
+    assertAbsoluteRemotePath(options.codexHome, "--codex-home");
+    assertAbsoluteRemotePath(options.codexCliPath, "--codex-cli-path");
+    if (options.codexAppServerPath !== undefined) {
+      assertAbsoluteRemotePath(
+        options.codexAppServerPath,
+        "--codex-app-server-path",
+      );
+    }
+  }
+
   return { help, options };
 }
 
@@ -314,8 +444,11 @@ export function renderHelpText(): string {
     --dry-run             Show matching sessions without archiving
     --yes, -y             Skip the interactive confirmation prompt
     --pattern <glob>      SQLite GLOB for session cwd values ${dim(`(repeatable; default: ${defaultPatterns})`)}
-    --codex-home <path>   Codex home directory ${dim("(default: $CODEX_HOME or ~/.codex)")}
-    --codex-bin <path>    Codex CLI binary ${dim("(default: $CODEX_BIN, Codex.app, or codex on PATH)")}
+    --codex-home <path>              Codex home directory ${dim("(default: $CODEX_HOME or ~/.codex)")}
+    --codex-cli-path <path>          Complete Codex CLI for the fallback launch ${dim("(default: $BB_CODEX_CLI_PATH, Codex.app, or codex on PATH)")}
+    --codex-app-server-path <path>   Optional standalone App Server, launched directly ${dim("(default: $BB_CODEX_APP_SERVER_PATH)")}
+    --ssh-host <host>                Run the same cleanup command on an SSH Host
+    --remote-stage-dir <path>        Absolute remote directory for the exact bundled cleanup script
     --concurrency <n>     App-server archive request concurrency ${dim("(default: 25)")}
 
   ${dim("Notes")}
@@ -324,6 +457,8 @@ export function renderHelpText(): string {
     Defaults cover the bb test temp dirs (QA standalone, integration, agent-runtime providers).
     Creates a backup of the active state_<n>.sqlite DB before modifying anything.
     Uses Codex app-server's thread/archive API so rollout files move to archived_sessions.
+    Remote mode copies only this bundled maintenance command, uses the remote Codex home,
+    and requires explicit absolute remote paths. It never copies auth.json.
 \n`;
 }
 
@@ -402,6 +537,89 @@ function execFileText(
       },
     );
   });
+}
+
+function remoteArchiveArgs(options: ArchiveTmpBbSessionsOptions): string[] {
+  return [
+    "--codex-home",
+    options.codexHome,
+    "--codex-cli-path",
+    options.codexCliPath,
+    ...(options.codexAppServerPath
+      ? ["--codex-app-server-path", options.codexAppServerPath]
+      : []),
+    "--concurrency",
+    String(options.concurrency),
+    ...options.patterns.flatMap((pattern) => ["--pattern", pattern]),
+    ...(options.dryRun ? ["--dry-run"] : []),
+    ...(options.yes ? ["--yes"] : []),
+  ];
+}
+
+export function buildRemoteArchivePlan({
+  localScriptPath,
+  options,
+}: BuildRemoteArchivePlanArgs): RemoteArchivePlan {
+  const sshHost = options.sshHost;
+  const remoteStageDir = options.remoteStageDir;
+  if (sshHost === undefined || remoteStageDir === undefined) {
+    throw new Error("Remote archive plan requires an SSH Host and stage dir");
+  }
+
+  const remoteScriptPath = join(remoteStageDir, basename(localScriptPath));
+  return {
+    createStageDir: {
+      command: "ssh",
+      args: [
+        "-T",
+        sshHost,
+        commandString("mkdir", ["-p", "--", remoteStageDir]),
+      ],
+    },
+    copyScript: {
+      command: "scp",
+      args: [localScriptPath, `${sshHost}:${remoteScriptPath}`],
+    },
+    runScript: {
+      command: "ssh",
+      args: [
+        "-T",
+        sshHost,
+        commandString("node", [
+          remoteScriptPath,
+          ...remoteArchiveArgs(options),
+        ]),
+      ],
+    },
+  };
+}
+
+function runInheritedCommand(spec: RemoteArchiveCommandSpec): Promise<void> {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const child = spawn(spec.command, spec.args, { stdio: "inherit" });
+    child.once("error", rejectPromise);
+    child.once("exit", (code, signal) => {
+      if (code === 0) {
+        resolvePromise();
+        return;
+      }
+      rejectPromise(
+        new Error(
+          `${spec.command} exited with code=${code ?? "null"} signal=${signal ?? "null"}`,
+        ),
+      );
+    });
+  });
+}
+
+async function runRemoteArchive(
+  options: ArchiveTmpBbSessionsOptions,
+): Promise<void> {
+  const localScriptPath = fileURLToPath(import.meta.url);
+  const plan = buildRemoteArchivePlan({ localScriptPath, options });
+  await runInheritedCommand(plan.createStageDir);
+  await runInheritedCommand(plan.copyScript);
+  await runInheritedCommand(plan.runScript);
 }
 
 function buildBackupPath(dbPath: string): string {
@@ -494,11 +712,16 @@ function settleArchivePromise(
   settle();
 }
 
-function archiveThreadsViaAppServer(
+export function archiveThreadsViaAppServer(
   args: ArchiveThreadsViaAppServerArgs,
 ): Promise<ArchiveThreadsViaAppServerResult> {
   return new Promise((resolvePromise, rejectPromise) => {
-    const child = spawn(args.codexBin, ["app-server", "--listen", "stdio://"], {
+    const launchSpec = resolveCodexAppServerLaunchSpec({
+      appServerArgs: ["--listen", "stdio://"],
+      codexAppServerPath: args.codexAppServerPath,
+      codexCliPath: args.codexCliPath,
+    });
+    const child = spawn(launchSpec.command, launchSpec.args, {
       env: {
         ...process.env,
         CODEX_HOME: args.codexHome,
@@ -716,7 +939,9 @@ function ensureCodexStateDbExists(dbPath: string): void {
   }
 }
 
-async function main(argv: string[] = process.argv.slice(2)): Promise<void> {
+export async function main(
+  argv: string[] = process.argv.slice(2),
+): Promise<void> {
   const parsedArgs = parseArchiveTmpBbSessionsArgs(argv);
   if (parsedArgs.help) {
     process.stdout.write(renderHelpText());
@@ -724,6 +949,10 @@ async function main(argv: string[] = process.argv.slice(2)): Promise<void> {
   }
 
   const options = parsedArgs.options;
+  if (options.sshHost !== undefined) {
+    await runRemoteArchive(options);
+    return;
+  }
   const dbPath = resolveCodexStateDbPath(options.codexHome);
   ensureCodexStateDbExists(dbPath);
 
@@ -771,7 +1000,8 @@ async function main(argv: string[] = process.argv.slice(2)): Promise<void> {
   log(green("✓"), `Backed up ${cyan(dbPath)} to ${cyan(backupPath)}`);
 
   const archiveResult = await archiveThreadsViaAppServer({
-    codexBin: options.codexBin,
+    codexAppServerPath: options.codexAppServerPath,
+    codexCliPath: options.codexCliPath,
     codexHome: options.codexHome,
     concurrency: options.concurrency,
     onProgress(progress) {

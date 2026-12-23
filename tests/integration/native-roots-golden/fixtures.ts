@@ -9,7 +9,7 @@ export const PROVIDER_IDS = [
   "acp-cursor",
   "acp-opencode",
   "acp-omp",
-  "acp-grok",
+  "grok",
   "acp-hermes-agent",
 ] as const;
 export type ProviderId = (typeof PROVIDER_IDS)[number];
@@ -1111,7 +1111,7 @@ function grokVariant(
     ...drop(effective.cursor, [...GROK_CURSOR_USER, ...GROK_CURSOR_PROJECT]),
   ];
   return {
-    providerId: "acp-grok",
+    providerId: "grok",
     variant,
     env,
     build: (paths) => buildGrok(paths, optionsFor(paths)),
@@ -1242,7 +1242,7 @@ function grokSymlinkVariant(
 ): FixtureVariant {
   const projectPresent = [...GROK_SYMLINK_CONTROL_PROJECT, ...linked.present];
   return {
-    providerId: "acp-grok",
+    providerId: "grok",
     variant,
     env: () => ({}),
     build,

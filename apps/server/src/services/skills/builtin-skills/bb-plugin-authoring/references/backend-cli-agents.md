@@ -1,27 +1,27 @@
 # CLI, input, agents, and AI services
 
-### bb.cli — an agent-facing `bb` subcommand
+### bb.cli — an agent-facing `tdw` subcommand
 
 One top-level command per plugin; a second `register` in one factory
 execution is rejected.
-Users and agents run `bb <name> …` like any core command; the bb CLI
+Users and agents run `tdw <name> …` like any core command; the ThinkDeepWide CLI
 proxies it to the server, where `run` executes. Core collisions log an
-activation warning and appear in `bb plugin list` as `bb plugin run <id>`.
+activation warning and appear in `tdw plugin list` as `tdw plugin run <id>`.
 
 ```ts
 bb.cli.register({
-  name: "weather", // lowercase [a-z0-9-]+; core collisions use bb plugin run <id>
+  name: "weather", // lowercase [a-z0-9-]+; core collisions use tdw plugin run <id>
   summary: "Weather lookups",
   commands: [
     // help/skill metadata only; parsing argv is yours
     {
       name: "today",
       summary: "Today's weather",
-      usage: "bb weather today <city>",
+      usage: "tdw weather today <city>",
     },
   ],
   async run(argv, ctx) {
-    // argv EXCLUDES the command name: `bb weather today sf` → argv = ["today", "sf"]
+    // argv EXCLUDES the command name: `tdw weather today sf` → argv = ["today", "sf"]
     // ctx: { cwd?, threadId?, projectId?, signal }
     return { exitCode: 0, stdout: "sunny" }; // { exitCode, stdout?, stderr? }
   },
@@ -36,7 +36,7 @@ The host rejects a larger result atomically as `plugin_cli_output_too_large`;
 it never clips it. Page growing collections, cap verbose fields, and use
 file/streaming commands for large content. Caveat: under the workspace
 sandbox (Accept Edits / Approve for me), Claude's macOS sandbox permits
-loopback, so `bb` CLI calls (including plugin commands) work sandboxed;
+loopback, so `tdw` CLI calls (including plugin commands) work sandboxed;
 Linux and other provider sandboxes may still block loopback, in which case
 those calls need escalation approval.
 
@@ -136,6 +136,13 @@ wording, as does omitting the field entirely.
 `turn.submit`, so keep it fast. Prefer `skills/` for standing knowledge. Use
 this callback only when the text must reflect live plugin state.
 
+`bb.experimental_helperJobs` is the Server-owned helper-inference service for
+ThinkDeepWide work. It starts only the supported quick-summary jobs and can cancel
+jobs for a Thread or selected Nodes with
+`experimental_cancelForNodes`; plugins receive identifiers and outcomes, never
+another provider's raw prompt or session state. Treat it as experimental and inspect
+the installed `PluginHelperJobs` declaration before use.
+
 Ordering is standard BB instructions, selected tools' static snippets,
 `contributeInstructions` output, `configure` dynamic instructions, data-dir
 user instructions, then workspace instructions. Tool snippets are rejected at
@@ -178,7 +185,7 @@ bb's own AI services — the server-side helper completions behind thread
 titles and commit messages, and voice transcription — are served by plugins.
 Register a service in `server.ts` and implement the shared contract in the
 plugin's `bb.host` entry; the user selects it with `BB_INFERENCE` /
-`BB_TRANSCRIPTION` set to `<id>/<model>` (`bb settings ai-services` lists
+`BB_TRANSCRIPTION` set to `<id>/<model>` (`tdw settings ai-services` lists
 the options). The server reserves `openai` and every direct inference provider
 id in its current provider registry. This includes `anthropic`, `google`,
 `openrouter`, and their regional or gateway variants. Registration rejects
@@ -230,5 +237,8 @@ Inference input includes `serviceId`, `model`, `reasoningEffort: "none"`,
 `prompt`, `outputSchema`, and `timeoutMs`. Plugin-served voice input has a
 5 MiB limit. The server rejects a larger file before a host call. Voice input
 includes `serviceId`, `model`, `audioBase64`, `mimeType`, `filename`, `prompt`,
-and `timeoutMs`. The inference success value must be a JSON object. Voice
-`prompt` can be `null`.
+and `timeoutMs`. The inference success value must be a JSON object. A successful inference may
+include optional `usage` with nullable `inputTokens`, `cachedInputTokens`,
+`outputTokens`, and `totalTokens`. Omit `usage` when the provider did not
+report accounting; the server stores that as unavailable, never a fake zero.
+Voice `prompt` can be `null`.

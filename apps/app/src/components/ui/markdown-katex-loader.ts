@@ -3,9 +3,15 @@ import { useEffect, useSyncExternalStore } from "react";
 export type RehypeKatex = typeof import("./markdown-katex.js").default;
 
 const MATH_DELIMITER = "$$";
+const TEX_PAREN_INLINE = "\\(";
+const TEX_BRACKET_DISPLAY = "\\[";
 
 export function markdownMayContainMath(content: string): boolean {
-  return content.includes(MATH_DELIMITER);
+  return (
+    content.includes(MATH_DELIMITER) ||
+    content.includes(TEX_PAREN_INLINE) ||
+    content.includes(TEX_BRACKET_DISPLAY)
+  );
 }
 
 let loadedRehypeKatex: RehypeKatex | null = null;

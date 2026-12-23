@@ -39,7 +39,7 @@ export const CURATED_MARKETPLACE_V2_URL =
 
 export const CURATED_MARKETPLACE_NAME = CURATED_PLUGIN_MARKETPLACE_NAME;
 
-export const BUILTIN_PUBLISHER_LABEL = "BB Official";
+export const BUILTIN_PUBLISHER_LABEL = "Included in ThinkDeepWide";
 
 const MARKETPLACE_MAX_ENTRIES = 256;
 

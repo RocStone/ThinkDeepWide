@@ -1,0 +1,1 @@
+ALTER TABLE `app_settings` ADD `language` text DEFAULT 'system' NOT NULL;

@@ -391,14 +391,10 @@ function rewindPrepareCommandFromStart(
   return { type: "thread.rewind.prepare", ...context, ...args };
 }
 
-export async function editThreadMessage(
+export function prepareThreadMessageEdit(
   deps: LoggedPendingInteractionWorkSessionDeps,
-  args: {
-    environment: Parameters<typeof requireReadyThreadEnvironment>[0];
-    payload: EditMessageRequest;
-    thread: Thread;
-  },
-): Promise<EditMessageResponse> {
+  args: { thread: Thread; payload: EditMessageRequest },
+) {
   if (!getExperiments(deps.db).editMessages) {
     conflict("Enable the Edit messages experiment before editing a message");
   }
@@ -415,8 +411,7 @@ export async function editThreadMessage(
       conflict("The edit operation id was already used for different input");
     }
     return {
-      ok: true,
-      operationId: args.payload.operationId,
+      kind: "committed" as const,
       requestSequence: committed.requestSequence,
     };
   }
@@ -432,13 +427,40 @@ export async function editThreadMessage(
     senderThreadId: args.payload.senderThreadId,
     targetThread: initialThread,
   });
-  const initiator = senderThreadId === null ? "user" : "agent";
+  const initiator: "user" | "agent" =
+    senderThreadId === null ? "user" : "agent";
 
   const initialTarget = resolveEditableTurn(
     deps.db,
     initialThread,
     args.payload.expectedRequestSequence,
   );
+  return {
+    kind: "editable" as const,
+    initialThread,
+    initialTarget,
+    fingerprint,
+    senderThreadId,
+    initiator,
+  };
+}
+
+export async function editThreadMessage(
+  deps: LoggedPendingInteractionWorkSessionDeps,
+  args: {
+    environment: Parameters<typeof requireReadyThreadEnvironment>[0];
+    payload: EditMessageRequest;
+    thread: Thread;
+  },
+): Promise<EditMessageResponse> {
+  const prepared = prepareThreadMessageEdit(deps, args);
+  if (prepared.kind === "committed")
+    return {
+      ok: true,
+      operationId: args.payload.operationId,
+      requestSequence: prepared.requestSequence,
+    };
+  const { initialThread, initialTarget, fingerprint, initiator } = prepared;
   const editableThread = await stopThreadBeforeMessageEdit(deps, {
     environment: args.environment,
     threadId: initialThread.id,

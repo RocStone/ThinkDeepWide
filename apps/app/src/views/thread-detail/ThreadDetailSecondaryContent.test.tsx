@@ -236,6 +236,7 @@ function makeThread(): ThreadDetailSecondaryContentProps["metadata"]["thread"] {
     sourceThreadId: null,
     originKind: null,
     originPluginId: null,
+    originPluginOperationId: null,
     visibility: "visible",
     status: "idle",
     stopRequestedAt: null,
@@ -251,6 +252,7 @@ function createProps(
   isConversationCollapsed = false,
 ): ThreadDetailSecondaryContentProps {
   return {
+    layoutThreadId: "thread-1",
     footer: <div data-testid="footer" />,
     header: <div data-testid="header" />,
     isBoundedPane: false,

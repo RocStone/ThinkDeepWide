@@ -478,7 +478,7 @@ describe("ThreadDetailHeader", () => {
     expect(container.querySelector('[data-prompt-mention="true"]')).toBeNull();
   });
 
-  it("edits the title inline after a double click and commits on Enter", () => {
+  it("edits the title inline after a click and commits on Enter", () => {
     render(
       <PaneContext.Provider value={PANE_CONTEXT}>
         <ThreadDetailHeader
@@ -494,7 +494,7 @@ describe("ThreadDetailHeader", () => {
       </PaneContext.Provider>,
     );
 
-    fireEvent.doubleClick(screen.getByText("Focused thread"));
+    fireEvent.click(screen.getByText("Focused thread"));
     const input = screen.getByRole("textbox", { name: "Thread name" });
     expect(input).toHaveProperty("value", "Focused thread");
 

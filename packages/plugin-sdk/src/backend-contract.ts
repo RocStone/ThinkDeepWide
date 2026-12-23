@@ -2,6 +2,7 @@ import type Database from "better-sqlite3";
 import type { Context } from "hono";
 import type * as z from "zod";
 import type {
+  AppLocale,
   Environment,
   Host,
   PermissionMode,
@@ -61,54 +62,63 @@ export interface PluginLogger {
 // Settings (design §4.2).
 // ---------------------------------------------------------------------------
 
-export type PluginSettingDescriptor =
-  | {
-      type: "string";
-      label: string;
-      description?: string;
-      /** Stored in a 0600 file under <dataDir>/plugins/<id>/secrets/, never in the db or sent to the frontend. */
-      secret?: true;
-      /**
-       * Render as a multi-line text field; for JSON or lists. Secrets cannot
-       * be multi-line.
-       */
-      experimental_multiline?: boolean;
-      /** Synchronously validate without transforming a proposed value. */
-      experimental_schema?: StandardSchemaV1<string, string>;
-      default?: string;
-    }
-  | {
-      type: "boolean";
-      label: string;
-      description?: string;
-      /** Synchronously validate without transforming a proposed value. */
-      experimental_schema?: StandardSchemaV1<boolean, boolean>;
-      default?: boolean;
-    }
-  | {
-      type: "number";
-      label: string;
-      description?: string;
-      experimental_schema?: StandardSchemaV1<number, number>;
-      default?: number;
-    }
-  | {
-      type: "select";
-      label: string;
-      description?: string;
-      options: string[];
-      /** Synchronously validate without transforming a proposed value. */
-      experimental_schema?: StandardSchemaV1<string, string>;
-      default?: string;
-    }
-  | {
-      type: "project";
-      label: string;
-      description?: string;
-      /** Synchronously validate without transforming a proposed value. */
-      experimental_schema?: StandardSchemaV1<string, string>;
-      default?: string;
-    };
+interface PluginSettingLocalizedCopy {
+  experimental_labelByLocale?: Readonly<Partial<Record<AppLocale, string>>>;
+  experimental_descriptionByLocale?: Readonly<
+    Partial<Record<AppLocale, string>>
+  >;
+}
+
+export type PluginSettingDescriptor = PluginSettingLocalizedCopy &
+  (
+    | {
+        type: "string";
+        label: string;
+        description?: string;
+        /** Stored in a 0600 file under <dataDir>/plugins/<id>/secrets/, never in the db or sent to the frontend. */
+        secret?: true;
+        /**
+         * Render as a multi-line text field; for JSON or lists. Secrets cannot
+         * be multi-line.
+         */
+        experimental_multiline?: boolean;
+        /** Synchronously validate without transforming a proposed value. */
+        experimental_schema?: StandardSchemaV1<string, string>;
+        default?: string;
+      }
+    | {
+        type: "boolean";
+        label: string;
+        description?: string;
+        /** Synchronously validate without transforming a proposed value. */
+        experimental_schema?: StandardSchemaV1<boolean, boolean>;
+        default?: boolean;
+      }
+    | {
+        type: "number";
+        label: string;
+        description?: string;
+        experimental_schema?: StandardSchemaV1<number, number>;
+        default?: number;
+      }
+    | {
+        type: "select";
+        label: string;
+        description?: string;
+        options: string[];
+        /** Synchronously validate without transforming a proposed value. */
+        experimental_schema?: StandardSchemaV1<string, string>;
+        default?: string;
+      }
+    | {
+        type: "project";
+        label: string;
+        description?: string;
+        /** Synchronously validate without transforming a proposed value. */
+        experimental_schema?: StandardSchemaV1<string, string>;
+        default?: string;
+      }
+  );
 
 export type PluginSettingDescriptors = Record<string, PluginSettingDescriptor>;
 
@@ -257,6 +267,31 @@ export interface PluginTurnFailedEvent {
  * queued row GET /threads/:id/queued-messages serves.
  */
 export interface PluginThreadEventPayloads {
+  /**
+   * Fired after a provider has durably accepted a turn input. Experimental
+   * identity event: it includes no prompt or response content.
+   */
+  "experimental_thread.turnAccepted": {
+    thread: ThreadResponse;
+    acceptedSequence: number;
+    acceptedAt: number;
+    requestSequence: number;
+    clientRequestId: string;
+    providerTurnId: string;
+    providerExecutionThreadId: string;
+    initiator: "user" | "agent" | "system";
+    senderThreadId: string | null;
+  };
+  /**
+   * Fired after a root provider Turn has durably reached its terminal event.
+   */
+  "experimental_thread.turnCompleted": {
+    thread: ThreadResponse;
+    turnId: string;
+    completedAt: number;
+    completedSequence: number;
+    status: "completed" | "failed" | "interrupted";
+  };
   /** Fired after a thread row is created. */
   "thread.created": { thread: ThreadResponse };
   /** Fired when a thread transitions into `active`. */
@@ -770,6 +805,11 @@ export type PluginAgentToolResult =
 export interface PluginAgentToolContext {
   threadId: string;
   projectId: string;
+  /** Provider Turn that issued this call. This is experimental because a
+   * plugin must not treat provider execution identity as product lineage. */
+  experimental_turnId: string;
+  /** Stable provider tool-call identity for idempotent product-side effects. */
+  experimental_toolCallId: string;
   /** The tool-call request's abort signal (aborts if the daemon round-trip
    * is torn down mid-call). */
   signal: AbortSignal;
@@ -827,7 +867,7 @@ export interface PluginAgentToolRegistrationBase {
    * How calls to this tool read as a timeline row (grammar v3). When omitted,
    * BB shows the standard tool name (`Running <name>` / `Ran <name>`) and the
    * plugin's branding glyph. Approval, error, and interruption states keep
-   * BB's standard rendering. See docs/api_to_audit.md.
+   * BB's standard rendering. See docs/reference/plugin-api-audit.md.
    */
   presentation?: PluginAgentToolPresentation;
 }
@@ -1170,7 +1210,7 @@ export interface PluginProviderDeclaration {
   experimental_visibility?: "always" | "installed";
   /**
    * The sessionless maintenance requests the provider's bridge implements
-   * (docs/provider-plugin-api.md §1). Each defaults to false when omitted.
+   * (docs/reference/provider-plugin-api.md §1). Each defaults to false when omitted.
    */
   maintenance?: PluginProviderMaintenance;
   /** Pre-session capability facts (see the declaration tests on
@@ -1180,10 +1220,10 @@ export interface PluginProviderDeclaration {
    * (the universal skills typeahead is implicit). */
   composerActions: readonly PluginProviderComposerAction[];
   // -------------------------------------------------------------------------
-  // Target-state declaration fields (docs/provider-plugin-api.md §1). Each is
+  // Target-state declaration fields (docs/reference/provider-plugin-api.md §1). Each is
   // validated and carried on the normalized declaration; WS2a projects them
   // onto `ProviderInfo` and the surfaces that read per-provider tables today.
-  // See docs/api_to_audit.md for what to audit before stabilizing.
+  // See docs/reference/plugin-api-audit.md for what to audit before stabilizing.
   // -------------------------------------------------------------------------
   /** Provider copy for core surfaces ({@link PluginProviderStrings}). */
   strings?: PluginProviderStrings;
@@ -1357,14 +1397,14 @@ export interface PluginAgents {
 }
 
 /**
- * Provider registration (docs/provider-plugin-api.md §1). Owns only
+ * Provider registration (docs/reference/provider-plugin-api.md §1). Owns only
  * registration; `bb.agents` keeps `configure`, `registerTool`, and
  * `contributeInstructions`.
  */
 export interface PluginProviders {
   /**
    * Register an agent provider this plugin contributes (see
-   * docs/api_to_audit.md before relying on it). The declaration is validated
+   * docs/reference/plugin-api-audit.md before relying on it). The declaration is validated
    * at call time; the provider joins the server's provider registry when the
    * plugin load commits and then appears in provider listings as exactly one
    * client shape, `ProviderInfo`. Ids are flat and collision-rejected: the
@@ -1434,6 +1474,12 @@ export interface PluginMentionSearchContext {
   threadId: string | null;
 }
 
+export interface PluginMentionResolveContext {
+  projectId: string;
+  threadId: string | null;
+  operationId: string;
+}
+
 /** One row a mention provider returns from `search`. `id` is the provider's
  * own item id — the host namespaces it before it reaches the wire. */
 export interface PluginMentionItem {
@@ -1449,6 +1495,8 @@ export interface PluginMentionProviderRegistration {
   id: string;
   /** Section label shown above this provider's rows in the mention menu. */
   label: string;
+  /** Experimental localized section labels for host-owned mention menus. */
+  experimental_labelByLocale?: Readonly<Partial<Record<AppLocale, string>>>;
   /**
    * Composer trigger characters this provider should answer. Omit to use the
    * default `@` mention trigger. Valid triggers are `@`, `#`, `$`, `!`, and `~`.
@@ -1470,6 +1518,17 @@ export interface PluginMentionProviderRegistration {
    * the send with a visible error.
    */
   resolve(itemId: string): { context: string } | Promise<{ context: string }>;
+  /**
+   * Optional grouped resolver for a single provider. It receives unique item
+   * ids in first-appearance order and may return one deduplicated context for
+   * the whole group. Existing providers keep `resolve`; this experimental
+   * hook is for products whose context depends on relationships among several
+   * selected items.
+   */
+  experimental_resolveMany?(
+    itemIds: readonly string[],
+    context: PluginMentionResolveContext,
+  ): { context: string } | Promise<{ context: string }>;
 }
 
 export interface PluginUi {
@@ -1498,6 +1557,80 @@ export interface PluginEvents {
     event: E,
     handler: PluginThreadEventHandler<E>,
   ): void;
+}
+
+export interface PluginHelperJobs {
+  startQuickSummary(input: {
+    acceptedSendId: string;
+    nodeId: string;
+    providerTurnId: string;
+    threadId: string;
+  }):
+    | "pending"
+    | "running"
+    | "succeeded"
+    | "failed"
+    | "timed-out"
+    | "skipped"
+    | "cancelled";
+  cancelForThread(input: { threadId: string }): number;
+  experimental_cancelForNodes?(input: {
+    nodeIds: readonly string[];
+    reason: string;
+  }): number;
+  getQuickSummary(input: { acceptedSendId: string; nodeId: string }): {
+    fallbackSummary: string | null;
+    model: string | null;
+    state:
+      | "pending"
+      | "running"
+      | "succeeded"
+      | "failed"
+      | "timed-out"
+      | "skipped"
+      | "cancelled";
+    summary: string | null;
+    usage: {
+      cachedInputTokens: number | null;
+      inputTokens: number | null;
+      outputTokens: number | null;
+      totalTokens: number | null;
+    };
+  } | null;
+  startFinalEnrichment(input: {
+    acceptedSendId: string;
+    completedSequence: number;
+    nodeId: string;
+    providerTurnId: string;
+    threadId: string;
+  }):
+    | "pending"
+    | "running"
+    | "succeeded"
+    | "failed"
+    | "timed-out"
+    | "skipped"
+    | "cancelled";
+  getFinalEnrichment(input: { acceptedSendId: string; nodeId: string }): {
+    detail: string | null;
+    labelCandidates: string[];
+    model: string | null;
+    state:
+      | "pending"
+      | "running"
+      | "succeeded"
+      | "failed"
+      | "timed-out"
+      | "skipped"
+      | "cancelled";
+    summary: string | null;
+    usage: {
+      cachedInputTokens: number | null;
+      inputTokens: number | null;
+      outputTokens: number | null;
+      totalTokens: number | null;
+    };
+  } | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1655,7 +1788,7 @@ export interface BbPluginApi {
   readonly cli: PluginCli;
   /** Per-turn agent context contributions (design §4.4). */
   readonly agents: PluginAgents;
-  /** Agent provider registration (docs/provider-plugin-api.md §1). */
+  /** Agent provider registration (docs/reference/provider-plugin-api.md §1). */
   readonly providers: PluginProviders;
   /** Host-rendered UI contributions (design §4.9). */
   readonly ui: PluginUi;
@@ -1664,6 +1797,11 @@ export interface BbPluginApi {
    * makes: a handler's return value is ignored.
    */
   readonly events: PluginEvents;
+  /**
+   * Server-owned helper inference jobs used by ThinkDeepWide node summaries.
+   * Experimental: see docs/reference/plugin-api-audit.md.
+   */
+  readonly experimental_helperJobs: PluginHelperJobs;
   /**
    * Questions core asks and acts on the answer to. Today: the dispatch
    * checkpoint messages pass through on their way to a provider (a user's

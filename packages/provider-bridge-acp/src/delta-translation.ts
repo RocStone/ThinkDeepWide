@@ -171,6 +171,7 @@ export function createAcpDeltaTranslator(
   const dialect = options.dialect ?? GENERIC_ACP_DIALECT;
   const pathOptions = { cwd: options.cwd };
   const mergedToolCalls = new Map<string, AcpOpenToolCall>();
+  let providerCheckpointId: string | undefined;
 
   let injectedToolsByName = new Map<string, AcpInjectedTool>();
   const injectedToolBindings = new Map<string, AcpInjectedTool>();
@@ -598,6 +599,11 @@ export function createAcpDeltaTranslator(
     context: AcpDeltaTranslationContext | undefined,
   ): ThreadDelta[] {
     const rawEvent = updateEnvelope(context, update);
+    const checkpoint = dialect.checkpointFromUpdate?.(update);
+    if (checkpoint !== undefined) {
+      providerCheckpointId = checkpoint;
+      return [];
+    }
 
     switch (update.sessionUpdate) {
       case "agent_message_chunk": {
@@ -828,11 +834,14 @@ export function createAcpDeltaTranslator(
     context: AcpDeltaTranslationContext | undefined,
   ): ThreadDelta[] {
     const status = turnStatusForStopReason(stopReason);
+    const checkpoint = providerCheckpointId;
+    providerCheckpointId = undefined;
     return [
       ...flushOpenTurnWork(context, itemStatusForTurnStatus(status)),
       {
         kind: "turn.boundary",
         status,
+        ...(checkpoint === undefined ? {} : { providerCheckpointId: checkpoint }),
         ...(status === "failed"
           ? { error: { message: `Agent stopped the turn: ${stopReason}` } }
           : {}),
@@ -865,6 +874,7 @@ export function createAcpDeltaTranslator(
 
     switch (envelope.data.method) {
       case ACP_TURN_STARTED_METHOD: {
+        providerCheckpointId = undefined;
         const params = acpTurnStartedNotificationParamsSchema.safeParse(
           envelope.data.params,
         );

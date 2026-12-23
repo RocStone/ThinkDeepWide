@@ -22,12 +22,21 @@ function blurComposerEditor(editor: Editor): void {
   window.getSelection()?.removeAllRanges();
 }
 
+function composerMaxHeight(
+  layout: ComposerEditorLayout,
+  frozenHeight: number | null,
+): string {
+  if (frozenHeight !== null) return `${frozenHeight}px`;
+  return COMPOSER_EDITOR_MAX_HEIGHT_BY_LAYOUT[layout];
+}
+
 export function ComposerEditorSlot({
   editor,
   scrollContainerRef,
   inputLocked,
   isCompactLayout,
   minHeight,
+  frozenHeight = null,
   layout,
   resolveMentionLink,
 }: {
@@ -36,13 +45,16 @@ export function ComposerEditorSlot({
   inputLocked: boolean;
   isCompactLayout: boolean;
   minHeight: number;
+  frozenHeight?: number | null;
   layout: ComposerEditorLayout;
   resolveMentionLink: PromptMentionLinkResolver | undefined;
 }) {
+  const expandedMinHeight = frozenHeight ?? minHeight;
   return (
     <div
       ref={scrollContainerRef}
       data-promptbox-editor-scroll=""
+      data-promptbox-height-frozen={frozenHeight === null ? undefined : ""}
       aria-busy={inputLocked || undefined}
       className={cn(
         "w-full overflow-y-auto bg-transparent px-4 pb-1 pr-14 pt-3 outline-none",
@@ -51,11 +63,15 @@ export function ComposerEditorSlot({
         isCompactLayout && "h-12 overflow-hidden pb-0 pr-14 pt-0",
       )}
       style={{
-        minHeight: isCompactLayout ? "48px" : `${minHeight}px`,
-        height: isCompactLayout ? "48px" : undefined,
+        minHeight: isCompactLayout ? "48px" : `${expandedMinHeight}px`,
+        height: isCompactLayout
+          ? "48px"
+          : frozenHeight === null
+            ? undefined
+            : `${frozenHeight}px`,
         maxHeight: isCompactLayout
           ? "48px"
-          : COMPOSER_EDITOR_MAX_HEIGHT_BY_LAYOUT[layout],
+          : composerMaxHeight(layout, frozenHeight),
       }}
     >
       <PromptMentionLinkContext.Provider value={resolveMentionLink ?? null}>

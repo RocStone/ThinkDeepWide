@@ -289,6 +289,11 @@
       "types": "./src/components/ui/table.tsx",
       "default": "./src/components/ui/table.tsx"
     },
+    "./token-value": {
+      "source": "./src/components/ui/token-value.tsx",
+      "types": "./src/components/ui/token-value.tsx",
+      "default": "./src/components/ui/token-value.tsx"
+    },
     "./tabs": {
       "source": "./src/components/ui/tabs.tsx",
       "types": "./src/components/ui/tabs.tsx",
@@ -398,7 +403,7 @@
     "@radix-ui/react-toggle": "^1.1.14",
     "@radix-ui/react-toggle-group": "^1.1.15",
     "@radix-ui/react-tooltip": "^1.2.12",
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "class-variance-authority": "^0.7.1",

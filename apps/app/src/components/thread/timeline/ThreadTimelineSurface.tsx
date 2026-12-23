@@ -38,6 +38,7 @@ export interface HostConnectionNotice {
 
 export interface ThreadTimelineSurfaceProps {
   activeThinking: ActiveThinking | null;
+  activeThinkingTurnId?: string | null;
   canSpawnChild?: boolean;
   threadOriginKind?: ThreadOriginKind | null;
   hasOlderTimelineRows?: boolean;
@@ -139,6 +140,7 @@ function useTimelineRowsWithPendingStop({
 
 export function ThreadTimelineSurface({
   activeThinking,
+  activeThinkingTurnId,
   canSpawnChild,
   threadOriginKind = null,
   hasOlderTimelineRows = false,
@@ -196,11 +198,63 @@ export function ThreadTimelineSurface({
     stoppingAnchorAt,
     threadId,
   });
+  const resolvedActiveThinkingTurnId = showActiveThinking
+    ? (activeThinkingTurnId ?? null)
+    : null;
   const showLoadOlderRows =
     hasOlderTimelineRows &&
     onLoadOlderRows !== undefined &&
     !isThreadTimelinePending &&
     !timelineError;
+
+  const workingIndicator = (
+    <HeightTransition visible={showOngoingIndicator}>
+      <TimelineWorkingIndicator
+        key={ongoingIndicatorKey}
+        details={activeThinkingDetails}
+        isThinking={showActiveThinking}
+        label={ongoingIndicatorLabel}
+      />
+    </HeightTransition>
+  );
+
+  const renderTimelineRows = () =>
+    timelineRowsWithPendingStop.length > 0 ? (
+      <ThreadTimelineRows
+        activeThinkingContent={
+          showActiveThinking ? workingIndicator : undefined
+        }
+        activeThinkingTurnId={resolvedActiveThinkingTurnId}
+        canSpawnChild={canSpawnChild}
+        threadOriginKind={threadOriginKind}
+        onForkMessage={onForkMessage}
+        onEditMessage={onEditMessage}
+        inlineMessageEditor={inlineMessageEditor}
+        onMessageAddToChat={onMessageAddToChat}
+        onSendToMainMessage={onSendToMainMessage}
+        onSelectionAddToChat={onSelectionAddToChat}
+        consumerMessageActions={consumerMessageActions}
+        includePluginMessageActions={includePluginMessageActions}
+        onOpenLink={onOpenLink}
+        onOpenLocalFileLink={onOpenLocalFileLink}
+        onOpenPluginPanel={onOpenPluginPanel}
+        onTitleAction={onTitleAction}
+        projectId={projectId}
+        resolveMentionLink={resolveMentionLink}
+        resolveUserAttachmentImageSrc={toUserAttachmentImageSrc}
+        hasOlderTimelineRows={hasOlderTimelineRows}
+        isLoadingOlderTimelineRows={isLoadingOlderTimelineRows}
+        onLoadOlderRows={onLoadOlderRows}
+        timelineRows={timelineRowsWithPendingStop}
+        timelineNavigationTargetRowId={timelineNavigationTargetRowId}
+        timelineWindowingEnabled={timelineWindowingEnabled}
+        threadId={threadId}
+        threadRuntimeDisplayStatus={threadRuntimeDisplayStatus}
+        unreadDividerAutoScroll={unreadDividerAutoScroll}
+        unreadDividerPlacement={unreadDividerPlacement}
+        workspaceRootPath={workspaceRootPath}
+      />
+    ) : null;
 
   return (
     <ConversationTimeline className="flex-1">
@@ -219,38 +273,17 @@ export function ThreadTimelineSurface({
           label="Failed to load timeline"
           className={timelineErrorClassName}
         />
-      ) : timelineRowsWithPendingStop.length > 0 ? (
-        <ThreadTimelineRows
-          canSpawnChild={canSpawnChild}
-          threadOriginKind={threadOriginKind}
-          onForkMessage={onForkMessage}
-          onEditMessage={onEditMessage}
-          inlineMessageEditor={inlineMessageEditor}
-          onMessageAddToChat={onMessageAddToChat}
-          onSendToMainMessage={onSendToMainMessage}
-          onSelectionAddToChat={onSelectionAddToChat}
-          consumerMessageActions={consumerMessageActions}
-          includePluginMessageActions={includePluginMessageActions}
-          onOpenLink={onOpenLink}
-          onOpenLocalFileLink={onOpenLocalFileLink}
-          onOpenPluginPanel={onOpenPluginPanel}
-          onTitleAction={onTitleAction}
-          projectId={projectId}
-          resolveMentionLink={resolveMentionLink}
-          resolveUserAttachmentImageSrc={toUserAttachmentImageSrc}
-          hasOlderTimelineRows={hasOlderTimelineRows}
-          isLoadingOlderTimelineRows={isLoadingOlderTimelineRows}
-          onLoadOlderRows={onLoadOlderRows}
-          timelineRows={timelineRowsWithPendingStop}
-          timelineNavigationTargetRowId={timelineNavigationTargetRowId}
-          timelineWindowingEnabled={timelineWindowingEnabled}
-          threadId={threadId}
-          threadRuntimeDisplayStatus={threadRuntimeDisplayStatus}
-          unreadDividerAutoScroll={unreadDividerAutoScroll}
-          unreadDividerPlacement={unreadDividerPlacement}
-          workspaceRootPath={workspaceRootPath}
-        />
-      ) : null}
+      ) : (
+        <>
+          {renderTimelineRows()}
+          {showActiveThinking && timelineRowsWithPendingStop.length === 0
+            ? workingIndicator
+            : null}
+        </>
+      )}
+      {showActiveThinking && (isThreadTimelinePending || timelineError)
+        ? workingIndicator
+        : null}
       {hostConnectionNotice ? (
         <TimelineStatusIndicator
           label={hostConnectionNotice.label}
@@ -261,14 +294,7 @@ export function ThreadTimelineSurface({
           }
         />
       ) : null}
-      <HeightTransition visible={showOngoingIndicator}>
-        <TimelineWorkingIndicator
-          key={ongoingIndicatorKey}
-          details={activeThinkingDetails}
-          isThinking={showActiveThinking}
-          label={ongoingIndicatorLabel}
-        />
-      </HeightTransition>
+      {showActiveThinking ? null : workingIndicator}
     </ConversationTimeline>
   );
 }

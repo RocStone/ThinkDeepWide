@@ -881,6 +881,14 @@ function entryApplies(
   );
 }
 
+function containsSessionIdentity(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  return Object.entries(value).some(
+    ([key, entry]) =>
+      key === "providerSessionId" || containsSessionIdentity(entry),
+  );
+}
+
 export function compareParity(
   oldRun: ParityInputs,
   newRun: ParityInputs,
@@ -894,6 +902,11 @@ export function compareParity(
     ],
     rows: [normalizeParityRows(oldRun.rows), normalizeParityRows(newRun.rows)],
   } as const;
+  for (const [oldSide, newSide] of Object.values(layers)) {
+    if (!containsSessionIdentity(oldSide)) {
+      maskPath(newSide, "/**/providerSessionId");
+    }
+  }
   const staleAllowlist: ParityAllowlistEntry[] = [];
   for (const entry of allowlist) {
     if (!entryApplies(entry, scope.provider, scope.cell)) continue;

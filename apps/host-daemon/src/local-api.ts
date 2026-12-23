@@ -34,6 +34,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { isFsErrorWithCode } from "./fs-errors.js";
+import { readBundledRuntimeIdentity } from "./bundled-runtime-identity.js";
 import type { HostDaemonLocalApiConfig } from "./local-api-config.js";
 import { resolveHostPlatform } from "./host-platform.js";
 import { userExecutableProcessOptions } from "./user-executable-env.js";
@@ -256,6 +257,7 @@ export async function startLocalApiServer(
 
   const { get, post } = typedRoutes<HostDaemonLocalSchema>(app);
   const platform = resolveHostPlatform();
+  const bundleRuntime = readBundledRuntimeIdentity();
 
   get("/status", (c) =>
     c.json({
@@ -265,6 +267,7 @@ export async function startLocalApiServer(
       serverUrl: options.serverUrl,
       supportsNativeFolderPicker: platform === "darwin",
       platform,
+      ...(bundleRuntime === undefined ? {} : { bundleRuntime }),
     }),
   );
 

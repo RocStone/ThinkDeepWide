@@ -173,6 +173,38 @@ const WORKSPACE_DIFF_AVAILABLE_RESULT: JsonObject = {
 };
 
 const ONLINE_RPC_RESPONSE_RESULT_FIXTURES: OnlineRpcResponseResultFixtures = {
+  "provider.mcp.list": {
+    supported: true,
+    servers: [],
+    nextCursor: null,
+    operations: [],
+  },
+  "provider.mcp.oauth.login": { supported: false },
+  "provider.mcp.oauth.cancel": { supported: false },
+  "provider.mcp.reload": { supported: true, reloadedThreadCount: 0 },
+  "github.actions_run_details": {
+    source: "github-actions",
+    trust: "untrusted",
+    content: '{"jobs":[{"name":"repository-controlled"}]}',
+  },
+  "computer_use.capability.read": {
+    state: "ready",
+    supportedActions: ["scroll"],
+    reasonCode: null,
+    checkedAt: 1_700_000_000_000,
+  },
+  "computer_use.action.cancel": { cancelled: true },
+  "github.actions_runs": {
+    runs: [
+      {
+        runId: "123456789",
+        attempt: 2,
+        status: "completed",
+        conclusion: "success",
+        runUrl: "https://github.com/acme/bb/actions/runs/123456789",
+      },
+    ],
+  },
   "plugin.host.call": { output: { ok: true } },
   "plugin.host.cancel": { cancelled: true },
   "plugin.host.dispose": { disposed: true },
@@ -217,6 +249,15 @@ const ONLINE_RPC_RESPONSE_RESULT_FIXTURES: OnlineRpcResponseResultFixtures = {
       "/home/me/project": true,
       "/home/me/missing": false,
     },
+  },
+  "host.preflight_workspace_paths": {
+    results: [
+      {
+        inputPath: "~/project",
+        resolvedPath: "/home/me/project",
+        error: null,
+      },
+    ],
   },
   "project.inspect": {
     path: "/home/me/project",
@@ -451,11 +492,43 @@ const SETTLED_RESPONSE_RESULT_FIXTURES: SettledResponseResultFixtures = {
   },
   "thread.stop": { providerCheckpointId: null },
   "thread.goal.clear": { cleared: true },
+  "thread.goal.set": {
+    goal: {
+      threadId: "provider-thread-1",
+      objective: "Finish the task",
+      status: "active",
+      tokenBudget: null,
+      tokensUsed: 0,
+      timeUsedSeconds: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    confirmed: true,
+  },
+  "thread.goal.status.set": {
+    goal: {
+      threadId: "provider-thread-1",
+      objective: "Finish the task",
+      status: "paused",
+      tokenBudget: null,
+      tokensUsed: 0,
+      timeUsedSeconds: 0,
+      createdAt: 1,
+      updatedAt: 2,
+    },
+    confirmed: true,
+  },
   "thread.plan.cancel": { cancelled: true },
   "thread.rename": {},
   "thread.archive": {},
+  "thread.delete_cleanup": { disposition: "deleted" },
   "thread.unarchive": {},
   "interactive.resolve": {},
+  "computer_use.action.execute": {
+    outcome: "verified",
+    verifiedAt: 1_700_000_000_000,
+    verificationSummary: "Scrolled one page",
+  },
   "environment.provision": {
     path: "/tmp/env",
     isGitRepo: true,
@@ -485,6 +558,17 @@ const SETTLED_RESPONSE_RESULT_FIXTURES: SettledResponseResultFixtures = {
     commitSha: "abcdef123456",
     commitSubject: "Checkpoint work",
   },
+  "workspace.push": {
+    repository: "acme/bb",
+    branch: "bb/ci-monitor",
+    commitSha: "abcdefabcdefabcdefabcdefabcdefabcdefabcd",
+  },
+  "workspace.squash_merge": {
+    commitSha: "abcdef123456",
+    commitSubject: "Merge feature",
+    merged: true,
+  },
+
   "workspace.pull_request_action": {},
 };
 
@@ -626,6 +710,14 @@ function terminalDataBase64(byteLength: number): string {
 }
 
 const INTENTIONAL_OPTIONAL_HOST_DAEMON_FIELDS: Record<string, string> = {
+  "hostDaemonOnlineRpcCommandSchema.cursor":
+    "provider.mcp.list omits cursor for the first page and forwards the Engine cursor for subsequent pages.",
+  "hostDaemonOnlineRpcCommandSchema.limit":
+    "provider.mcp.list may omit the requested page size to use the Engine default.",
+  "hostDaemonOnlineRpcCommandSchema.threadId":
+    "provider.mcp commands omit threadId for Host configuration scope; a selected thread must already be loaded.",
+  "hostDaemonOnlineRpcCommandSchema.environmentId":
+    "provider.mcp commands omit environmentId with threadId for Host configuration scope; thread-scoped commands supply both.",
   "hostDaemonCommandSchema.checkout":
     "environment.provision only includes checkout instructions for unmanaged workspaces that requested a branch mutation.",
   "hostDaemonCommandSchema.targetPath":
@@ -657,7 +749,9 @@ const INTENTIONAL_OPTIONAL_HOST_DAEMON_FIELDS: Record<string, string> = {
   "hostDaemonOnlineRpcCommandSchema.requirement":
     "provider installation status omits requirement for general compatibility and names one only when checking a specific operation.",
   "hostDaemonOnlineRpcCommandSchema.rootPath":
-    "host.read_file and host.file_metadata may omit rootPath only for explicit absolute disk reads; ref-based reads still require it.",
+    "host.read_file and host.file_metadata may omit rootPath only for explicit absolute disk reads; ref-based reads still require it. host.browse_directory omits it for the unrestricted remote-path picker and sets it for workspace-confined browsers.",
+  "hostDaemonCommandSchema.bridgeLaunch":
+    "thread.delete_cleanup omits bridgeLaunch when the Server no longer has a provider plugin; the Host then removes private storage without an Engine delete.",
   "hostDaemonOnlineRpcCommandSchema.selectedBranch":
     "host.list_branch_options may omit exact selected-branch classification when the caller only needs a branch option page.",
   "hostDaemonCommandSchema.threadStoragePath":
@@ -942,7 +1036,7 @@ const CONTRIBUTED_ENV = [
 
 describe("host-daemon command schemas", () => {
   it("uses the current host-daemon protocol version", () => {
-    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(180);
+    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(189);
     expect(HOST_ARTIFACT_MAX_BYTES).toBe(256 * 1024 * 1024);
   });
 
@@ -2226,6 +2320,35 @@ describe("host-daemon command schemas", () => {
         JSON.parse(JSON.stringify(goalClearCommand)),
       ),
     ).toEqual(goalClearCommand);
+
+    const goalSetCommand = {
+      type: "thread.goal.set",
+      environmentId: "env_123",
+      threadId: "thr_123",
+      objective: "Ship Goal controls",
+      status: "paused",
+      options: threadStartCommand.options,
+      bridgeLaunch,
+      resumeContext: goalClearCommand.resumeContext,
+    };
+    expect(
+      hostDaemonCommandSchema.parse(JSON.parse(JSON.stringify(goalSetCommand))),
+    ).toEqual(goalSetCommand);
+
+    const goalStatusSetCommand = {
+      type: "thread.goal.status.set",
+      environmentId: "env_123",
+      threadId: "thr_123",
+      status: "active",
+      options: threadStartCommand.options,
+      bridgeLaunch,
+      resumeContext: goalClearCommand.resumeContext,
+    };
+    expect(
+      hostDaemonCommandSchema.parse(
+        JSON.parse(JSON.stringify(goalStatusSetCommand)),
+      ),
+    ).toEqual(goalStatusSetCommand);
 
     for (const source of [
       { kind: "artifact", digest: "not-a-hash", byteLength: 4096 },

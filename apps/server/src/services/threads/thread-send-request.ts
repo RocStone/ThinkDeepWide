@@ -7,6 +7,29 @@ import type { LoggedPendingInteractionWorkSessionDeps } from "../../types.js";
 import { attemptDispatch } from "./dispatch-attempt.js";
 import { requireThreadCommandEnvironment } from "./thread-command-environment.js";
 import { sendThreadMessage } from "./thread-send.js";
+import { ensureThreadIsWritable } from "./thread-send.js";
+import { ApiError } from "../../errors.js";
+
+export function validateManualThreadCompaction(
+  deps: Pick<LoggedPendingInteractionWorkSessionDeps, "providerRegistry">,
+  thread: Thread,
+) {
+  ensureThreadIsWritable(thread);
+  if (!deps.providerRegistry.supportsManualCompaction(thread.providerId)) {
+    throw new ApiError(
+      409,
+      "invalid_request",
+      `Provider "${thread.providerId}" does not support manual context compaction`,
+    );
+  }
+  if (thread.status !== "idle" && thread.status !== "error") {
+    throw new ApiError(
+      409,
+      "invalid_request",
+      "Context can only be compacted while the thread is idle or errored",
+    );
+  }
+}
 
 interface AcceptThreadSendRequestArgs {
   payload: SendMessageRequest;

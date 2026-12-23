@@ -106,6 +106,42 @@ function resolveSpawnParentThreadId(args: {
   return explicitParentThreadId;
 }
 
+export function uniqueSourceHostIds(
+  sources: readonly { hostId: string }[],
+): string[] {
+  const hostIds: string[] = [];
+  const seen = new Set<string>();
+  for (const source of sources) {
+    if (seen.has(source.hostId)) continue;
+    seen.add(source.hostId);
+    hostIds.push(source.hostId);
+  }
+  return hostIds;
+}
+
+export function impliedSpawnHostIdFromSources(
+  sources: readonly { hostId: string }[],
+): string | null {
+  const hostIds = uniqueSourceHostIds(sources);
+  if (hostIds.length === 1) return hostIds[0];
+  if (hostIds.length === 0) return null;
+  throw new Error(
+    "Project has sources on multiple machines. Pass --machine <id-or-name>.",
+  );
+}
+
+async function resolveImpliedSpawnHostId(args: {
+  projectId: string;
+  serverUrl: string;
+}): Promise<string> {
+  const sdk = createCliBbSdk(args.serverUrl);
+  const project = await sdk.projects.get({ projectId: args.projectId });
+  return (
+    impliedSpawnHostIdFromSources(project.sources) ??
+    (await resolveLocalHostId())
+  );
+}
+
 export function buildSpawnEnvironment(args: {
   defaultPersonalWorkspace: boolean;
   environmentValue?: string;
@@ -198,7 +234,7 @@ export function registerSpawnCommand(
     )
     .option(
       "--machine <id-or-name>",
-      "Execution machine ID or unambiguous name",
+      "Execution machine ID or unambiguous name. Omit when the project has exactly one source machine",
     )
     .option("--host <id-or-name>", "Alias for --machine")
     .option("--parent-thread <id>", "Parent thread ID for worker thread links")
@@ -274,7 +310,10 @@ export function registerSpawnCommand(
               target: machineTarget,
             })
           : needsHostId
-            ? await resolveLocalHostId()
+            ? await resolveImpliedSpawnHostId({
+                projectId,
+                serverUrl: getUrl(),
+              })
             : null;
         const environment = buildSpawnEnvironment({
           defaultPersonalWorkspace,

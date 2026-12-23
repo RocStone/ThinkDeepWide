@@ -130,7 +130,8 @@
     },
     "thread.identity": {
       "kind": "required",
-      "providerThreadId": "required"
+      "providerThreadId": "required",
+      "providerSessionId": "optional"
     },
     "thread.name": {
       "kind": "required",
@@ -285,6 +286,8 @@
     "threadArchive": "default",
     "threadRename": "default",
     "threadGoalClear": "default",
+    "threadGoalSet": "default",
+    "mcpManagement": "optional",
     "fork": "default",
     "approvalEnforcedBy": "default",
     "grammarVersions": "default",
@@ -303,12 +306,19 @@
     "provider/health",
     "provider/installation/run",
     "provider/installation/status",
+    "provider/mcp/list",
+    "provider/mcp/oauth/cancel",
+    "provider/mcp/oauth/login",
+    "provider/mcp/oauth/wait",
+    "provider/mcp/reload",
     "provider/usage",
     "skills/configure",
     "thread/archive",
+    "thread/delete",
     "thread/discard",
     "thread/fork",
     "thread/goal/clear",
+    "thread/goal/set",
     "thread/name/set",
     "thread/resume",
     "thread/start",

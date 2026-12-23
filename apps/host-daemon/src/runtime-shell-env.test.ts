@@ -77,7 +77,7 @@ async function createFakeCliPackage(
   options: FakeCliPackageOptions = {},
 ): Promise<FakeCliPackage> {
   const cliPackageRoot = await makeTempDir("bb-cli-package-");
-  const executablePath = options.executablePath ?? "./dist/bin/bb";
+  const executablePath = options.executablePath ?? "./dist/bin/tdw";
   const cliEntryPath = path.resolve(cliPackageRoot, executablePath);
   const cliRuntimePath = path.resolve(cliPackageRoot, "dist/index.js");
 
@@ -180,7 +180,7 @@ describe("resolveLocalBbExecutablePath", () => {
         cliRuntimePath,
       }),
     ).rejects.toThrow(
-      `Missing built bb CLI runtime at ${cliRuntimePath}. Build @bb/cli before starting the host daemon.`,
+      `Missing built tdw CLI runtime at ${cliRuntimePath}. Build @bb/cli before starting the host daemon.`,
     );
   });
 
@@ -194,7 +194,7 @@ describe("resolveLocalBbExecutablePath", () => {
         cliExecutablePath: cliEntryPath,
       }),
     ).rejects.toThrow(
-      `Missing built bb CLI entry at ${cliEntryPath}. Build @bb/cli before starting the host daemon.`,
+      `Missing built tdw CLI entry at ${cliEntryPath}. Build @bb/cli before starting the host daemon.`,
     );
   });
 
@@ -208,7 +208,7 @@ describe("resolveLocalBbExecutablePath", () => {
         cliExecutablePath: cliEntryPath,
       }),
     ).rejects.toThrow(
-      `Resolved bb CLI entry is not executable: ${cliEntryPath}. Build @bb/cli before starting the host daemon.`,
+      `Resolved tdw CLI entry is not executable: ${cliEntryPath}. Build @bb/cli before starting the host daemon.`,
     );
   });
 
@@ -421,7 +421,7 @@ describe("prepareRuntimeShellEnv", () => {
     expect(env).not.toHaveProperty("BB_CONNECT_MACHINE_CREDENTIAL");
   });
 
-  it("prepends the configured bb executable directory to PATH and sets BB_CLI", () => {
+  it("prepends the configured tdw executable directory to PATH and sets BB_CLI", () => {
     expect(
       prepareRuntimeShellEnv({
         bbExecutableDirectory: "/tmp/bb-bin",
@@ -431,7 +431,7 @@ describe("prepareRuntimeShellEnv", () => {
       }),
     ).toEqual({
       PATH: `/tmp/bb-bin${delimiter}/usr/bin`,
-      BB_CLI: path.resolve("/tmp/bb-bin", "bb"),
+      BB_CLI: path.resolve("/tmp/bb-bin", "tdw"),
       BB_SERVER_URL: "http://127.0.0.1:3334",
       BB_HOST_DAEMON_PORT: "3002",
     });
@@ -451,6 +451,76 @@ describe("prepareRuntimeShellEnv", () => {
     });
   });
 
+  it("exposes the isolated Codex SQLite directory to child commands", () => {
+    expect(
+      prepareRuntimeShellEnv({
+        bbExecutableDirectory: "/tmp/bb-bin",
+        codexSqliteHome: "/scratch/bb/codex-sqlite",
+        inheritedPath: "/usr/bin",
+        serverUrl: "http://127.0.0.1:3334",
+      }),
+    ).toMatchObject({
+      CODEX_SQLITE_HOME: "/scratch/bb/codex-sqlite",
+    });
+  });
+
+  it("exposes the isolated BBE Codex Session directory to child commands", () => {
+    expect(
+      prepareRuntimeShellEnv({
+        bbExecutableDirectory: "/tmp/bb-bin",
+        codexSessionStateHome: "/scratch/bb/codex-session-state",
+        inheritedPath: "/usr/bin",
+        serverUrl: "http://127.0.0.1:3334",
+      }),
+    ).toMatchObject({
+      CODEX_SESSION_STATE_HOME: "/scratch/bb/codex-session-state",
+    });
+  });
+
+  it("exposes the standalone Codex App Server launch to the provider bridge", () => {
+    expect(
+      prepareRuntimeShellEnv({
+        bbExecutableDirectory: "/tmp/bb-bin",
+        codexAppServerCommand: "/opt/roc-engine/codex-app-server",
+        codexAppServerArgs: ["-c", 'sqlite_home="/scratch/bb/codex-sqlite"'],
+        inheritedPath: "/usr/bin",
+        serverUrl: "http://127.0.0.1:3334",
+      }),
+    ).toMatchObject({
+      BB_CODEX_BRIDGE_APP_SERVER_COMMAND: "/opt/roc-engine/codex-app-server",
+      BB_CODEX_BRIDGE_APP_SERVER_ARGS: JSON.stringify([
+        "-c",
+        'sqlite_home="/scratch/bb/codex-sqlite"',
+      ]),
+    });
+  });
+
+  it("exposes the modified Grok CLI path to child commands", () => {
+    expect(
+      prepareRuntimeShellEnv({
+        bbExecutableDirectory: "/tmp/bb-bin",
+        grokCliPath: "/opt/bbe/xai-grok-pager",
+        inheritedPath: "/usr/bin",
+        serverUrl: "http://127.0.0.1:3334",
+      }),
+    ).toMatchObject({
+      BB_GROK_CLI_PATH: "/opt/bbe/xai-grok-pager",
+    });
+  });
+
+  it("exposes the isolated BBE Grok Session directory to child commands", () => {
+    expect(
+      prepareRuntimeShellEnv({
+        bbExecutableDirectory: "/tmp/bb-bin",
+        grokSessionStateHome: "/scratch/bb/grok-session-state",
+        inheritedPath: "/usr/bin",
+        serverUrl: "http://127.0.0.1:3334",
+      }),
+    ).toMatchObject({
+      GROK_SESSION_STATE_HOME: "/scratch/bb/grok-session-state",
+    });
+  });
+
   it("falls back to process.env.PATH when inheritedPath is omitted", () => {
     vi.stubEnv("PATH", "/usr/local/bin:/usr/bin");
 
@@ -462,7 +532,7 @@ describe("prepareRuntimeShellEnv", () => {
       }),
     ).toEqual({
       PATH: `/tmp/bb-bin${delimiter}/usr/local/bin:/usr/bin`,
-      BB_CLI: path.resolve("/tmp/bb-bin", "bb"),
+      BB_CLI: path.resolve("/tmp/bb-bin", "tdw"),
       BB_SERVER_URL: "http://127.0.0.1:3334",
       BB_HOST_DAEMON_PORT: "3002",
     });
@@ -477,7 +547,7 @@ describe("prepareRuntimeShellEnv", () => {
       }),
     ).toEqual({
       PATH: `/tmp/bb-bin${delimiter}/usr/bin`,
-      BB_CLI: path.resolve("/tmp/bb-bin", "bb"),
+      BB_CLI: path.resolve("/tmp/bb-bin", "tdw"),
       BB_SERVER_URL: "http://127.0.0.1:3334",
     });
   });

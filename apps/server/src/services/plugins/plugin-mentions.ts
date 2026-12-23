@@ -1,6 +1,6 @@
 import type { PromptInput } from "@bb/domain";
 import { ApiError } from "../../errors.js";
-import { resolvePluginMention } from "./plugin-agent-contributions.js";
+import { resolvePluginMentions } from "./plugin-agent-contributions.js";
 
 type PluginMentionResource = Extract<
   Extract<PromptInput, { type: "text" }>["mentions"][number]["resource"],
@@ -28,28 +28,43 @@ function collectPluginMentionResources(
 
 export async function resolvePluginMentionContextInputs(
   input: readonly PromptInput[],
+  context: { operationId: string; projectId: string; threadId: string | null },
 ): Promise<PromptInput[]> {
   const resources = collectPluginMentionResources(input);
   if (resources.length === 0) return [];
   const contextInputs: PromptInput[] = [];
+  const groups = new Map<string, PluginMentionResource[]>();
   for (const resource of resources) {
-    const result = await resolvePluginMention({
-      pluginId: resource.pluginId,
-      itemId: resource.itemId,
+    const providerId = resource.itemId.split(":", 1)[0] ?? "";
+    const key = `${resource.pluginId}::${providerId}`;
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [resource]);
+    else group.push(resource);
+  }
+  for (const resourcesForProvider of groups.values()) {
+    const first = resourcesForProvider[0]!;
+    const results = await resolvePluginMentions({
+      pluginId: first.pluginId,
+      itemIds: resourcesForProvider.map((resource) => resource.itemId),
+      context,
     });
-    if (!result.ok) {
+    const failure = results.find((result) => !result.ok);
+    if (failure !== undefined && !failure.ok) {
       throw new ApiError(
         422,
         "plugin_mention_resolve_failed",
-        `Could not resolve @${resource.label} (plugin "${resource.pluginId}"): ${result.error}`,
+        `Could not resolve @${first.label} (plugin "${first.pluginId}"): ${failure.error}`,
       );
     }
-    contextInputs.push({
-      type: "text",
-      text: `Context for @${resource.label} (resolved by plugin "${resource.pluginId}"):\n\n${result.context}`,
-      mentions: [],
-      visibility: "agent-only",
-    });
+    for (const result of results) {
+      if (!result.ok) continue;
+      contextInputs.push({
+        type: "text",
+        text: `Context for @${resourcesForProvider.map((resource) => resource.label).join(", ")} (resolved by plugin "${first.pluginId}"):\n\n${result.context}`,
+        mentions: [],
+        visibility: "agent-only",
+      });
+    }
   }
   return contextInputs;
 }

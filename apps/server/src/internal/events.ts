@@ -3,6 +3,7 @@ import {
   appendDaemonEventsInTransaction,
   deriveStoredEventItemFields,
   getThread,
+  getStoredTurnRequestEventForTurn,
   listCompletedTurnsByThreadIds,
   listThreadEnvironmentAssignmentsOnHost,
   MissingStoredTurnStartedError,
@@ -49,6 +50,11 @@ import {
   runtimeErrorLogFields,
 } from "../services/lib/error-log-fields.js";
 import { applyLoggedThreadLifecycleEvent } from "../services/threads/lifecycle-outcome.js";
+import { parseStoredTurnRequestEvent } from "../services/threads/thread-events.js";
+import {
+  emitPluginThreadTurnAccepted,
+  emitPluginThreadTurnCompleted,
+} from "../services/plugins/plugin-thread-events.js";
 import { applyTurnCompletedEvent } from "./turn-completed-events.js";
 import {
   getInactiveSessionLogFields,
@@ -97,6 +103,129 @@ interface NotifyInsertedEventThreadsDeps {
 interface NotifyInsertedEventThreadsArgs {
   eventInputs: AppendDaemonEventInput[];
   insertedInputIndexes: number[];
+}
+
+interface EmitInsertedAcceptedTurnPluginEventsArgs {
+  acceptedEvents: AcceptedDaemonEvent[];
+  events: HostDaemonEventEnvelope[];
+  insertedInputIndexes: number[];
+}
+
+/**
+ * Emits the experimental plugin event only for accepted input rows that this
+ * batch inserted. The request row is resolved through the accepted turn's
+ * client request id, so plugins get durable identity metadata but never the
+ * prompt body stored on that request.
+ */
+function emitInsertedAcceptedTurnPluginEvents(
+  deps: Pick<AppDeps, "db" | "logger">,
+  args: EmitInsertedAcceptedTurnPluginEventsArgs,
+): void {
+  for (const [acceptedIndex, acceptedEvent] of args.acceptedEvents.entries()) {
+    const inputIndex = args.insertedInputIndexes[acceptedIndex];
+    if (inputIndex === undefined) {
+      deps.logger.warn(
+        "Missing inserted event index while emitting accepted Turn plugin event",
+      );
+      continue;
+    }
+    const envelope = args.events[inputIndex];
+    if (envelope?.event.type !== "turn/input/accepted") continue;
+
+    try {
+      const providerTurnId = requireThreadEventScopeTurnId({
+        type: envelope.event.type,
+        scope: envelope.event.scope,
+      });
+      const requestRow = getStoredTurnRequestEventForTurn(deps.db, {
+        threadId: acceptedEvent.threadId,
+        turnId: providerTurnId,
+      });
+      const thread = getThread(deps.db, acceptedEvent.threadId);
+      if (requestRow === null || thread === null) {
+        deps.logger.warn(
+          {
+            providerTurnId,
+            threadId: acceptedEvent.threadId,
+          },
+          "Could not resolve persisted accepted Turn plugin event identity",
+        );
+        continue;
+      }
+      const request = parseStoredTurnRequestEvent(requestRow);
+      emitPluginThreadTurnAccepted({
+        thread,
+        acceptedSequence: acceptedEvent.sequence,
+        acceptedAt: acceptedEvent.createdAt,
+        requestSequence: requestRow.sequence,
+        clientRequestId: envelope.event.clientRequestId,
+        providerTurnId,
+        providerExecutionThreadId: envelope.event.providerThreadId,
+        initiator: request.initiator,
+        senderThreadId: request.senderThreadId,
+      });
+    } catch (error) {
+      deps.logger.warn(
+        {
+          error: error instanceof Error ? error.message : String(error),
+          threadId: acceptedEvent.threadId,
+        },
+        "Failed to prepare accepted Turn plugin event",
+      );
+    }
+  }
+}
+
+/**
+ * Emits the exact durable cutoff for terminal provider Turns. The inserted
+ * event sequence is the only valid boundary for a node-scoped timeline: UI
+ * row order and provider output must not be used to infer it.
+ */
+function emitInsertedCompletedTurnPluginEvents(
+  deps: Pick<AppDeps, "db" | "logger">,
+  args: EmitInsertedAcceptedTurnPluginEventsArgs,
+): void {
+  for (const [eventIndex, inserted] of args.acceptedEvents.entries()) {
+    const inputIndex = args.insertedInputIndexes[eventIndex];
+    if (inputIndex === undefined) {
+      deps.logger.warn(
+        "Missing inserted event index while emitting completed Turn plugin event",
+      );
+      continue;
+    }
+    const envelope = args.events[inputIndex];
+    if (envelope?.event.type !== "turn/completed") continue;
+
+    try {
+      const turnId = requireThreadEventScopeTurnId({
+        type: envelope.event.type,
+        scope: envelope.event.scope,
+      });
+      const thread = getThread(deps.db, inserted.threadId);
+      if (thread === null) {
+        deps.logger.warn(
+          { threadId: inserted.threadId, turnId },
+          "Could not resolve persisted completed Turn plugin event Thread",
+        );
+        continue;
+      }
+      emitPluginThreadTurnCompleted({
+        thread,
+        turnId,
+        completedAt: inserted.createdAt,
+        completedSequence: inserted.sequence,
+        status: envelope.event.status,
+      });
+    } catch (error) {
+      deps.logger.warn(
+        {
+          error: error instanceof Error ? error.message : String(error),
+          threadId: inserted.threadId,
+        },
+        "Failed to prepare completed Turn plugin event",
+      );
+    }
+  }
 }
 
 function parseStoredBackgroundTaskItemStatus(data: string): string | undefined {
@@ -223,6 +352,7 @@ function resolveProviderIdentifiers(event: HostDaemonEventEnvelope["event"]): {
     case "system/manager/user_message":
     case "system/thread/interrupted":
     case "system/operation":
+    case "system/github-actions/attention":
     case "system/interaction/lifecycle":
     case "system/permissionGrant/lifecycle":
     case "system/userQuestion/lifecycle":
@@ -986,6 +1116,16 @@ export function registerInternalEventRoutes(app: Hono, deps: AppDeps): void {
       }
       notifyInsertedEventThreads(deps, {
         eventInputs,
+        insertedInputIndexes: appendResult.insertedInputIndexes,
+      });
+      emitInsertedAcceptedTurnPluginEvents(deps, {
+        acceptedEvents: appendResult.acceptedEvents,
+        events: postableEvents,
+        insertedInputIndexes: appendResult.insertedInputIndexes,
+      });
+      emitInsertedCompletedTurnPluginEvents(deps, {
+        acceptedEvents: appendResult.acceptedEvents,
+        events: postableEvents,
         insertedInputIndexes: appendResult.insertedInputIndexes,
       });
 

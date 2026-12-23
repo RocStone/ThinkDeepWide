@@ -56,7 +56,7 @@ const mixedTodos: ThreadTimelinePendingTodos = {
     },
     {
       id: "todo:4",
-      text: "Surface pendingTodos in `bb thread show` and `bb status`",
+      text: "Surface pendingTodos in `tdw thread show` and `tdw status`",
       status: "pending",
     },
     {

@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useEffect,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -61,9 +62,13 @@ import {
   WorktreePicker,
   type ReuseThreadOption,
 } from "@/components/pickers/WorktreePicker";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { invalidateHostListQueries } from "@/hooks/cache-owners/mutation-cache-effects";
 import { selectPrimaryHost, useHosts } from "@/hooks/queries/host-queries";
 import { useSystemConfig } from "@/hooks/queries/system-queries";
 import { useHostDaemon } from "@/hooks/useHostDaemon";
+import { sdk } from "@/lib/sdk";
+import { sshProgressRefetchIntervalMs } from "@/lib/ssh-host-progress";
 import {
   isPlanModePrompt,
   permissionDisplayForPromptMode,
@@ -127,6 +132,7 @@ export interface NewThreadProjectConfig {
   onChange: (projectId: string | null) => void;
   allowNoProject?: boolean;
   createProject?: ProjectSelectorCreateProjectConfig;
+  createRemoteProject?: ProjectSelectorCreateProjectConfig;
   disabled?: boolean;
   isLoading?: boolean;
   showChevronWhenDisabled?: boolean;
@@ -243,6 +249,8 @@ export const NewThreadPromptBoxUI = memo(function NewThreadPromptBoxUI({
     useState<ComposerView["layout"]>("expanded");
   const composerView = usePluginComposerViewModel({
     scope: pluginComposerHost?.scope ?? DEFAULT_NEW_THREAD_COMPOSER_SCOPE,
+    experimentalSelectedConversationNodeId:
+      pluginComposerHost?.experimentalSelectedConversationNodeId,
     layout: composerLayout,
     text: value,
     attachmentCount,
@@ -399,6 +407,7 @@ const DefaultNewThreadComposer = memo(function DefaultNewThreadComposer({
               onChange={project.onChange}
               allowNoProject={project.allowNoProject ?? false}
               createProject={project.createProject}
+              createRemoteProject={project.createRemoteProject}
               disabled={project.disabled}
               isLoading={project.isLoading}
               showChevronWhenDisabled={project.showChevronWhenDisabled}
@@ -534,6 +543,7 @@ export function ProjectlessMachineSlot({
       hosts={machines.hosts}
       localDaemonHostId={machines.localDaemonHostId}
       primaryHostId={machines.primaryHostId}
+      sshConnections={machines.sshConnections}
       selectedHostId={
         parsedEnvironment?.type === "host" ? parsedEnvironment.hostId : null
       }
@@ -578,7 +588,27 @@ export function NewThreadPromptBox({
   ...rest
 }: NewThreadPromptBoxProps) {
   const { data: hosts } = useHosts();
+  const queryClient = useQueryClient();
   const systemConfigQuery = useSystemConfig();
+  const sshConnectionsQuery = useQuery({
+    queryKey: ["sshConnections"],
+    queryFn: () => sdk.sshConnections.list(),
+    staleTime: 5_000,
+    refetchInterval: (query) =>
+      sshProgressRefetchIntervalMs(query.state.data?.connections),
+  });
+  useEffect(() => {
+    if (
+      sshProgressRefetchIntervalMs(sshConnectionsQuery.data?.connections) ===
+      false
+    ) {
+      return;
+    }
+    const timer = setInterval(() => {
+      invalidateHostListQueries({ queryClient });
+    }, 2_000);
+    return () => clearInterval(timer);
+  }, [queryClient, sshConnectionsQuery.data?.connections]);
   const primaryHostId = systemConfigQuery.data?.primaryHostId ?? null;
   const primaryHost = useMemo(
     () => selectPrimaryHost(hosts, primaryHostId),
@@ -596,8 +626,21 @@ export function NewThreadPromptBox({
       : primaryHost;
   const isLocalHost = selectedHost ? isLocalDaemonHost(selectedHost.id) : false;
   const machines = useMemo<EnvironmentPickerMachines | null>(
-    () => (hosts ? { hosts, localDaemonHostId, primaryHostId } : null),
-    [hosts, localDaemonHostId, primaryHostId],
+    () =>
+      hosts
+        ? {
+            hosts,
+            localDaemonHostId,
+            primaryHostId,
+            sshConnections: sshConnectionsQuery.data?.connections,
+          }
+        : null,
+    [
+      hosts,
+      localDaemonHostId,
+      primaryHostId,
+      sshConnectionsQuery.data?.connections,
+    ],
   );
 
   const isHostMode = parsedEnvironment?.type === "host";

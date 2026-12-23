@@ -1,5 +1,9 @@
+import {
+  resolveDefaultTerminalShell,
+  terminalSpawnArgsForStart,
+} from "./terminal-shell.js";
 import { accessSync, chmodSync, constants, existsSync } from "node:fs";
-import { access, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -314,36 +318,6 @@ export function ensureNodePtySpawnHelperExecutable(
   });
 }
 
-async function pathIsExecutable(filePath: string): Promise<boolean> {
-  try {
-    await access(filePath, constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function isNonEmptyString(value: string | undefined): value is string {
-  return value !== undefined && value.length > 0;
-}
-
-async function resolveDefaultTerminalShell(): Promise<string> {
-  const candidates = [
-    process.env.SHELL,
-    "/bin/zsh",
-    "/bin/bash",
-    "/bin/sh",
-  ].filter(isNonEmptyString);
-
-  for (const candidate of candidates) {
-    if (await pathIsExecutable(candidate)) {
-      return candidate;
-    }
-  }
-
-  return "/bin/sh";
-}
-
 function buildTerminalEnv(args: BuildTerminalEnvArgs): NodeJS.ProcessEnv {
   return {
     ...sanitizeInheritedChildProcessEnv({ env: process.env }),
@@ -367,15 +341,6 @@ function terminalTitleFromCommand(command: string): string {
     return normalized;
   }
   return `${normalized.slice(0, 77)}...`;
-}
-
-function terminalSpawnArgsForStart(message: TerminalOpenMessage): string[] {
-  switch (message.start.mode) {
-    case "shell":
-      return [];
-    case "command":
-      return ["-lc", message.start.command];
-  }
 }
 
 function terminalTitleForStart(
@@ -582,7 +547,7 @@ export class TerminalManager {
       const target = await this.resolveTerminalOpenTarget(message);
       const shell = await this.resolveShell();
       const pty = this.ptyAdapter.spawn({
-        args: terminalSpawnArgsForStart(message),
+        args: terminalSpawnArgsForStart({ shell, start: message.start }),
         cols: message.cols,
         cwd: target.cwd,
         env: buildTerminalEnv({

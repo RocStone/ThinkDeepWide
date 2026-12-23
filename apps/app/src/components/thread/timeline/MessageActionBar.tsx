@@ -408,7 +408,7 @@ export function MessageActionBar({
   const sharedColumnWidth = useContext(MessageColumnWidthContext);
   const { measureRef: measureColumnRef, width: ownColumnWidth } =
     useMeasuredWidth({
-      enabled: sharedColumnWidth === null,
+      enabled: useMobileOverflowPopover && sharedColumnWidth === null,
       resolveTarget: resolveMessageColumn,
     });
   const columnWidth =

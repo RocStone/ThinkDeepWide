@@ -1,6 +1,7 @@
 import type { DeltaItemShape } from "@bb/provider-bridge-protocol";
 import { basename } from "node:path";
 import { z } from "zod";
+import { GROK_ACP_MAINTENANCE } from "./bridge/grok-maintenance.js";
 import {
   CURSOR_ACP_MAINTENANCE,
   type AcpMaintenanceDialect,
@@ -28,6 +29,20 @@ export interface AcpDelegationReport {
   detail?: string;
 }
 
+export interface AcpVendorSessionForkRequest {
+  sourceSessionId: string;
+  sourceCheckpointId?: string;
+  cwd: string;
+}
+
+export interface AcpVendorSessionFork {
+  readonly jsonRpcMethod: string;
+  readonly method: string;
+  readonly supportsCheckpoints?: boolean;
+  buildParams(request: AcpVendorSessionForkRequest): Record<string, unknown>;
+  parseNewSessionId(result: unknown): string | undefined;
+}
+
 type AcpCompactionOutcome =
   | { status: "completed" }
   | { status: "skipped"; detail: string }
@@ -46,6 +61,8 @@ export interface AcpDialect {
     params: unknown,
   ): AcpClientRequestOutcome | undefined;
   maintenance?: AcpMaintenanceDialect;
+  vendorSessionFork?: AcpVendorSessionFork;
+  checkpointFromUpdate?(update: unknown): string | undefined;
 }
 
 export interface AcpClientRequestOutcome {
@@ -119,10 +136,83 @@ function grokClassifyToolCall(
   };
 }
 
+export const GROK_VENDOR_SESSION_FORK_METHOD = "x.ai/session/fork";
+
+const grokVendorForkResultSchema = z
+  .object({
+    newSessionId: z.string().min(1).optional(),
+    result: z
+      .object({
+        newSessionId: z.string().min(1).optional(),
+      })
+      .passthrough()
+      .optional(),
+  })
+  .passthrough();
+
+function grokVendorForkParams(
+  request: AcpVendorSessionForkRequest,
+): Record<string, unknown> {
+  const targetPromptIndex = request.sourceCheckpointId === undefined
+    ? undefined
+    : parseGrokPromptCheckpoint(request.sourceCheckpointId);
+  return {
+    sourceSessionId: request.sourceSessionId,
+    sourceCwd: request.cwd,
+    newCwd: request.cwd,
+    sessionKind: "fork",
+    ...(targetPromptIndex === undefined ? {} : { targetPromptIndex }),
+  };
+}
+
+const GROK_CHECKPOINT_PREFIX = "grok-prompt-index:";
+
+function parseGrokPromptCheckpoint(checkpoint: string): number {
+  const value = checkpoint.startsWith(GROK_CHECKPOINT_PREFIX)
+    ? checkpoint.slice(GROK_CHECKPOINT_PREFIX.length)
+    : "";
+  const index = Number(value);
+  if (!/^(0|[1-9]\d*)$/.test(value) || !Number.isSafeInteger(index)) {
+    throw new Error("Invalid Grok prompt checkpoint.");
+  }
+  return index;
+}
+
+const grokPromptCheckpointUpdateSchema = z.object({
+  sessionUpdate: z.literal("user_message_chunk"),
+  _meta: z.object({ promptIndex: z.number().int().nonnegative().safe() }),
+});
+
+function grokCheckpointFromUpdate(update: unknown): string | undefined {
+  const parsed = grokPromptCheckpointUpdateSchema.safeParse(update);
+  return parsed.success
+    ? `${GROK_CHECKPOINT_PREFIX}${parsed.data._meta.promptIndex}`
+    : undefined;
+}
+
+function grokVendorForkNewSessionId(result: unknown): string | undefined {
+  const parsed = grokVendorForkResultSchema.safeParse(result);
+  if (!parsed.success) {
+    return undefined;
+  }
+  return parsed.data.newSessionId ?? parsed.data.result?.newSessionId;
+}
+
+export const GROK_VENDOR_SESSION_FORK: AcpVendorSessionFork = {
+  supportsCheckpoints: true,
+  jsonRpcMethod: `_${GROK_VENDOR_SESSION_FORK_METHOD}`,
+  method: GROK_VENDOR_SESSION_FORK_METHOD,
+  buildParams: grokVendorForkParams,
+  parseNewSessionId: grokVendorForkNewSessionId,
+};
+
 export const GROK_ACP_DIALECT: AcpDialect = {
   id: "grok",
   toolIdentity: grokToolIdentity,
   classifyToolCall: grokClassifyToolCall,
+  vendorSessionFork: GROK_VENDOR_SESSION_FORK,
+  checkpointFromUpdate: grokCheckpointFromUpdate,
+  maintenance: GROK_ACP_MAINTENANCE,
 };
 
 const CURSOR_TASK_TOOL = "task";
@@ -386,6 +476,7 @@ const DIALECTS_BY_ID: ReadonlyMap<string, AcpDialect> = new Map([
 const DIALECT_IDS_BY_COMMAND: Readonly<Record<string, string>> = {
   "cursor-agent": CURSOR_ACP_DIALECT.id,
   grok: GROK_ACP_DIALECT.id,
+  "xai-grok-pager": GROK_ACP_DIALECT.id,
   omp: OMP_ACP_DIALECT.id,
   opencode: OPENCODE_ACP_DIALECT.id,
 };

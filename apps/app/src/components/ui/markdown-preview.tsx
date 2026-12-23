@@ -37,7 +37,12 @@ import rehypeSanitize from "rehype-sanitize";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
+import {
+  remarkTexParenMath,
+  remarkUnescapeMarkdownInMath,
+} from "./markdown-tex-paren-math.js";
 import { ImageLightbox } from "./image-lightbox.js";
+import { normalizeMarkdownMathDelimiters } from "./markdown-math-delimiters.js";
 import { normalizeMathFences } from "./markdown-math-fences.js";
 import {
   markdownMayContainMath,
@@ -48,8 +53,10 @@ import { CopyButton } from "./copy-button.js";
 import { Icon } from "@bb/shared-ui/icon";
 import { RouteAnchor } from "./app-route-anchor.js";
 import {
+  formatMarkdownCodeLanguageLabel,
   getMarkdownCodeLanguage,
   isMarkdownCodeBlock,
+  isMarkdownPlainFenceLanguage,
 } from "./markdown-code-block.js";
 import { highlightMarkdownCode } from "./markdown-code-highlight.js";
 import "./markdown-code-highlight.css";
@@ -220,11 +227,6 @@ interface AreMarkdownMessageDirectivesEqualArgs {
 
 type ExpandedImageUrlSetter = Dispatch<SetStateAction<string | null>>;
 
-interface SetMarkdownContentWidthVariableArgs {
-  element: HTMLElement;
-  width: number;
-}
-
 type MarkdownPreviewPropsEqual = (
   previous: MarkdownPreviewProps,
   next: MarkdownPreviewProps,
@@ -253,15 +255,16 @@ type MarkdownPreProps = ComponentPropsWithoutRef<"pre"> & ExtraProps;
 type MarkdownSourceMedia = ComponentPropsWithoutRef<"source">["media"];
 type MarkdownSourceProps = ComponentPropsWithoutRef<"source"> & ExtraProps;
 type MarkdownTableProps = ComponentPropsWithoutRef<"table"> & ExtraProps;
+type MarkdownTableBodyProps = ComponentPropsWithoutRef<"tbody"> & ExtraProps;
 type MarkdownTableCellProps = ComponentPropsWithoutRef<"td"> & ExtraProps;
 type MarkdownTableHeadProps = ComponentPropsWithoutRef<"thead"> & ExtraProps;
 type MarkdownTableHeaderProps = ComponentPropsWithoutRef<"th"> & ExtraProps;
+type MarkdownTableRowProps = ComponentPropsWithoutRef<"tr"> & ExtraProps;
 type MarkdownUnorderedListProps = ComponentPropsWithoutRef<"ul"> & ExtraProps;
 type MarkdownRehypePlugins = NonNullable<ReactMarkdownOptions["rehypePlugins"]>;
 
 const MARKDOWN_TABLE_BREAKOUT_LIMIT_VARIABLE = "--md-table-breakout-max";
 const MARKDOWN_TABLE_BREAKOUT_WIDTH = `max(100%, min(1100px, 100cqw - 2rem, var(${MARKDOWN_TABLE_BREAKOUT_LIMIT_VARIABLE}, 100cqw)))`;
-const MARKDOWN_CONTENT_WIDTH_VARIABLE = "--md-content-w";
 const MARKDOWN_SOURCE_COLOR_SCHEME_MEDIA_PATTERN =
   /^\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)$/iu;
 const MARKDOWN_HTML_REHYPE_PLUGINS: MarkdownRehypePlugins = [
@@ -691,13 +694,13 @@ function MarkdownCode({
   const codeText = String(children ?? "").replace(/\n$/, "");
   const language = getMarkdownCodeLanguage({ className: codeClassName });
   const isBlock = isMarkdownCodeBlock({ codeText, language });
-  const [softWrap, setSoftWrap] = useState(false);
+  const isPlainFence = isBlock && isMarkdownPlainFenceLanguage(language);
   const highlightedHtml = useMemo(
     () =>
-      isBlock && language !== "mermaid"
+      isBlock && !isPlainFence && language !== "mermaid"
         ? highlightMarkdownCode({ code: codeText, language })
         : null,
-    [isBlock, language, codeText],
+    [isBlock, isPlainFence, language, codeText],
   );
   if (isBlock) {
     if (language === "mermaid" && imagePolicy === "render") {
@@ -709,45 +712,52 @@ function MarkdownCode({
       );
     }
 
-    return (
-      <div className="my-2 overflow-hidden rounded-md border border-border bg-surface-recessed">
-        <div className="flex items-center justify-between pl-3 pr-1.5 pt-1.5">
-          <span className="font-mono text-xs uppercase text-muted-foreground">
-            {language ?? ""}
-          </span>
-          <div className="flex items-center gap-0.5">
-            <button
-              type="button"
-              aria-pressed={softWrap}
-              aria-label={softWrap ? "Disable line wrap" : "Wrap long lines"}
-              onClick={() => {
-                setSoftWrap((value) => !value);
-              }}
-              className="inline-flex size-5 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:text-foreground aria-pressed:text-foreground"
-            >
-              <Icon name="TextWrap" className="size-3" />
-            </button>
-            <CopyButton text={codeText} label="Copy code" />
+    if (isPlainFence) {
+      return (
+        <div
+          data-markdown-fence="plain"
+          className="my-4 overflow-hidden rounded-2xl bg-surface-recessed"
+        >
+          <div className="flex items-center justify-end px-5 pt-4">
+            <CopyButton text={codeText} label="Copy" />
           </div>
+          <pre
+            aria-label={codeText}
+            className="whitespace-pre-wrap px-5 pb-5 pt-1 font-sans text-sm text-foreground [overflow-wrap:anywhere]"
+          >
+            <code aria-hidden className="font-sans text-sm" {...props}>
+              {codeText}
+            </code>
+          </pre>
+        </div>
+      );
+    }
+
+    const languageLabel = formatMarkdownCodeLanguageLabel(language ?? "");
+    return (
+      <div
+        data-markdown-fence="code"
+        className="my-4 overflow-hidden rounded-2xl bg-surface-recessed"
+      >
+        <div className="flex items-center justify-between px-5 pt-4">
+          <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+            <Icon name="Code" aria-hidden className="size-3.5" />
+            {languageLabel}
+          </span>
+          <CopyButton text={codeText} label="Copy code" />
         </div>
         <pre
-          className={cn(
-            "bb-code-highlight px-3 pb-3 pt-1",
-            softWrap
-              ? "whitespace-pre-wrap [overflow-wrap:anywhere]"
-              : "overflow-x-auto",
-          )}
+          aria-label={codeText}
+          className="bb-code-highlight overflow-x-auto px-5 pb-5 pt-3"
         >
           {highlightedHtml === null ? (
-            <code className="font-mono text-xs" {...props}>
+            <code aria-hidden className="font-mono" {...props}>
               {codeText}
             </code>
           ) : (
             <code
-              className={cn(
-                "font-mono text-xs",
-                language ? `language-${language}` : "",
-              )}
+              aria-hidden
+              className={language ? `language-${language}` : ""}
               dangerouslySetInnerHTML={{ __html: highlightedHtml }}
               {...props}
             />
@@ -842,7 +852,7 @@ function MarkdownParagraph({
   ...paragraphProps
 }: MarkdownParagraphProps) {
   return (
-    <p {...paragraphProps} className="mb-2 text-foreground last:mb-0">
+    <p {...paragraphProps} className="mb-3 text-foreground last:mb-0">
       {children}
     </p>
   );
@@ -881,44 +891,53 @@ function MarkdownBlockquote({ children }: MarkdownBlockquoteProps) {
 }
 
 function MarkdownTable({ children }: MarkdownTableProps) {
-  const breakoutRef = useMarkdownTableContentWidthVariable();
+  const breakoutRef = useMarkdownTableGeometry();
 
   return (
-    <div
-      ref={breakoutRef}
-      className="my-2 flex justify-center"
-      style={{
-        width: MARKDOWN_TABLE_BREAKOUT_WIDTH,
-        marginInline: `calc((100% - ${MARKDOWN_TABLE_BREAKOUT_WIDTH}) / 2)`,
-      }}
-    >
-      {}
+    <div className="my-5">
       <div
-        className="w-max max-w-full overflow-x-auto"
+        ref={breakoutRef}
+        className="w-full overflow-x-auto"
         style={{
-          minWidth: `min(var(${MARKDOWN_CONTENT_WIDTH_VARIABLE}, 100%), 100%)`,
+          minWidth: "100%",
+          maxWidth: MARKDOWN_TABLE_BREAKOUT_WIDTH,
         }}
       >
-        <table className="border border-border">{children}</table>
+        <table
+          data-markdown-table=""
+          className="w-full table-fixed border-collapse text-sm"
+        >
+          {children}
+        </table>
       </div>
     </div>
   );
 }
 
 function MarkdownTableHead({ children }: MarkdownTableHeadProps) {
-  return <thead className="bg-surface-recessed">{children}</thead>;
+  return <thead className="[&>tr]:border-border">{children}</thead>;
+}
+
+function MarkdownTableBody({ children }: MarkdownTableBodyProps) {
+  return <tbody className="[&>tr:last-child]:border-b-0">{children}</tbody>;
+}
+
+function MarkdownTableRow({ children }: MarkdownTableRowProps) {
+  return <tr className="border-b border-border-hairline">{children}</tr>;
 }
 
 function MarkdownTableHeader({ children }: MarkdownTableHeaderProps) {
   return (
-    <th className="border border-border px-2 py-1 text-left font-medium">
+    <th className="break-words px-4 py-3.5 text-left font-medium text-foreground">
       {children}
     </th>
   );
 }
 
 function MarkdownTableCell({ children }: MarkdownTableCellProps) {
-  return <td className="border border-border px-2 py-1">{children}</td>;
+  return (
+    <td className="break-words px-4 py-3.5 text-foreground">{children}</td>
+  );
 }
 
 function renderMarkdownImage({
@@ -1248,9 +1267,11 @@ function buildMarkdownComponents({
     pre: MarkdownPre,
     source: MarkdownSource,
     table: MarkdownTable,
+    tbody: MarkdownTableBody,
     td: MarkdownTableCell,
     th: MarkdownTableHeader,
     thead: MarkdownTableHead,
+    tr: MarkdownTableRow,
     ul: MarkdownUnorderedList,
   };
 
@@ -1281,16 +1302,6 @@ function buildMarkdownComponents({
   return components;
 }
 
-function setMarkdownContentWidthVariable({
-  element,
-  width,
-}: SetMarkdownContentWidthVariableArgs): void {
-  if (width <= 0) {
-    return;
-  }
-  element.style.setProperty(MARKDOWN_CONTENT_WIDTH_VARIABLE, `${width}px`);
-}
-
 interface MarkdownTableGeometryRegistration {
   breakout: HTMLElement;
   clip: HTMLElement | null;
@@ -1307,7 +1318,6 @@ type MarkdownTableBreakoutLimitMeasurement =
 interface MarkdownTableGeometryMeasurement {
   breakout: HTMLElement;
   breakoutLimit: MarkdownTableBreakoutLimitMeasurement;
-  contentWidth: number;
 }
 
 const markdownTableRegistrationsByElement = new Map<
@@ -1316,12 +1326,22 @@ const markdownTableRegistrationsByElement = new Map<
 >();
 let sharedMarkdownTableResizeObserver: ResizeObserver | null = null;
 
+function isSkippedByContentVisibilityAuto(element: HTMLElement): boolean {
+  return (
+    typeof element.checkVisibility === "function" &&
+    !element.checkVisibility({ contentVisibilityAuto: true })
+  );
+}
+
 function measureMarkdownTableGeometry(
   registrations: Iterable<MarkdownTableGeometryRegistration>,
 ): void {
   const measurements: MarkdownTableGeometryMeasurement[] = [];
   for (const registration of registrations) {
     const { breakout, clip, content } = registration;
+    if (isSkippedByContentVisibilityAuto(content)) {
+      continue;
+    }
     const contentWidth = content.getBoundingClientRect().width;
     const clipWidth = clip?.clientWidth ?? -1;
     if (
@@ -1335,15 +1355,10 @@ function measureMarkdownTableGeometry(
     measurements.push({
       breakout,
       breakoutLimit: readMarkdownTableBreakoutLimit({ breakout, clip }),
-      contentWidth,
     });
   }
 
-  for (const { breakout, breakoutLimit, contentWidth } of measurements) {
-    setMarkdownContentWidthVariable({
-      element: breakout,
-      width: contentWidth,
-    });
+  for (const { breakout, breakoutLimit } of measurements) {
     applyMarkdownTableBreakoutLimit({ breakout, measurement: breakoutLimit });
   }
 }
@@ -1398,7 +1413,7 @@ function observeMarkdownTableGeometry(
   };
 }
 
-function useMarkdownTableContentWidthVariable() {
+function useMarkdownTableGeometry() {
   const breakoutRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -1604,7 +1619,7 @@ function MarkdownPreviewComponent({
     const split = splitMarkdownFrontmatter(promptMarkdownContent);
     return {
       frontmatter: split.frontmatter,
-      body: normalizeMathFences(split.body),
+      body: normalizeMarkdownMathDelimiters(normalizeMathFences(split.body)),
     };
   }, [promptMarkdownContent]);
   const messageDirectiveMounts = useMemo(() => {
@@ -1656,6 +1671,8 @@ function MarkdownPreviewComponent({
     const plugins: NonNullable<ReactMarkdownOptions["remarkPlugins"]> = [
       remarkGfm,
       [remarkMath, { singleDollarTextMath: false }],
+      remarkTexParenMath,
+      remarkUnescapeMarkdownInMath,
     ];
     if (
       threadMentions?.preserveSoftBreaks === true ||
@@ -1715,7 +1732,7 @@ function MarkdownPreviewComponent({
       <div
         data-markdown-preview=""
         className={cn(
-          "max-w-none break-words text-sm leading-relaxed text-foreground",
+          "max-w-none break-words text-sm text-foreground",
           className,
         )}
       >

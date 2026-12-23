@@ -3,6 +3,7 @@ import {
   getAppSettings,
   getLatestThreadSequence,
   getLatestStoredConversationOutlineSequence,
+  listAcceptedTurnProjectionPage,
   listQueuedThreadMessages,
 } from "@bb/db";
 import type { Hono } from "hono";
@@ -16,6 +17,7 @@ import {
   typedRoutes,
   type PublicApiSchema,
   type ThreadConversationOutlineResponse,
+  type AcceptedTurnProjectionResponse,
   type ThreadTimelineQuery,
 } from "@bb/server-contract";
 import type {
@@ -89,6 +91,55 @@ function resolveThreadProviderDisplayName(
   providerId: string,
 ): string | undefined {
   return deps.providerRegistry.get(providerId)?.info.displayName;
+}
+
+const ACCEPTED_TURNS_DEFAULT_LIMIT = 100;
+const ACCEPTED_TURNS_LIMIT_MAX = 250;
+const WORKSPACE_DIRECTORY_TIMEOUT_MS = 8_000;
+
+function toWorkspaceRelativePath(
+  rootPath: string,
+  absolutePath: string,
+): string {
+  const relativePath = path.relative(rootPath, absolutePath);
+  if (
+    relativePath === ".." ||
+    relativePath.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relativePath)
+  ) {
+    throw new ApiError(
+      502,
+      "invalid_host_response",
+      "Host returned a path outside the selected workspace",
+      true,
+    );
+  }
+  return relativePath.split(path.sep).join("/");
+}
+
+function parseAcceptedTurnsPage(query: {
+  afterSequence?: string;
+  limit?: string;
+}): { afterSequence: number; limit: number } {
+  const afterSequence =
+    parseOptionalInteger(query.afterSequence, "afterSequence") ?? 0;
+  const limit =
+    parseOptionalInteger(query.limit, "limit") ?? ACCEPTED_TURNS_DEFAULT_LIMIT;
+  if (limit <= 0) {
+    throw new ApiError(
+      400,
+      "invalid_request",
+      "limit must be a positive integer",
+    );
+  }
+  if (limit > ACCEPTED_TURNS_LIMIT_MAX) {
+    throw new ApiError(
+      400,
+      "invalid_request",
+      `limit must be less than or equal to ${ACCEPTED_TURNS_LIMIT_MAX}`,
+    );
+  }
+  return { afterSequence, limit };
 }
 
 function validateFilePath(filePath: string): void {
@@ -313,17 +364,28 @@ export function registerThreadDataRoutes(app: Hono, deps: AppDeps): void {
     const page = parseThreadTimelinePage(query);
     const includeNestedRows = query.includeNestedRows === "true";
     const summaryOnly = query.summaryOnly === "true";
-    const maxSeq = getLatestThreadSequence(deps.db, { threadId: thread.id });
+    const throughSequence = parseOptionalInteger(
+      query.throughSequence,
+      "throughSequence",
+    );
+    const latestSequence = getLatestThreadSequence(deps.db, {
+      threadId: thread.id,
+    });
+    const maxSeq =
+      throughSequence === undefined
+        ? latestSequence
+        : Math.min(latestSequence, throughSequence);
     const providerDisplayName = resolveThreadProviderDisplayName(
       deps,
       thread.providerId,
     );
-    const includeProviderUnhandledOperations =
-      deps.config.isDevelopment ||
-      getAppSettings(deps.db).showUnhandledProviderEvents;
+    const includeProviderUnhandledOperations = getAppSettings(
+      deps.db,
+    ).showUnhandledProviderEvents;
     const eventBudget = deps.config.featureFlags.timelineWindowEventBudget;
     const keyArgs = {
       threadId: thread.id,
+      throughSequence,
       status: thread.status,
       environmentId: thread.environmentId,
       providerDisplayName,
@@ -344,6 +406,7 @@ export function registerThreadDataRoutes(app: Hono, deps: AppDeps): void {
             includeNestedRows,
             maxInlineOutputChars: DEFAULT_MAX_INLINE_OUTPUT_CHARS,
             maxSeq,
+            throughSequence,
             page,
             providerDisplayName,
             planCommand: resolveProviderPlanCommand(
@@ -370,7 +433,7 @@ export function registerThreadDataRoutes(app: Hono, deps: AppDeps): void {
     );
     const paramsKey = buildThreadTimelineParamsKey(keyArgs);
     const previous =
-      afterSequence === undefined
+      afterSequence === undefined || afterSequence >= maxSeq
         ? undefined
         : timelineLatestRowsCache.get(paramsKey, afterSequence);
     const delta =
@@ -427,11 +490,26 @@ export function registerThreadDataRoutes(app: Hono, deps: AppDeps): void {
     return context.json(response);
   });
 
+  get(routes.acceptedTurns, (context, query) => {
+    const thread = requirePublicThread(deps.db, context.req.param("id"));
+    const page = listAcceptedTurnProjectionPage(deps.db, {
+      ...parseAcceptedTurnsPage(query),
+      threadId: thread.id,
+    });
+    const response: AcceptedTurnProjectionResponse = {
+      hasMore: page.hasMore,
+      items: page.items,
+      nextAfterSequence:
+        page.nextAfterSequence === null ? null : String(page.nextAfterSequence),
+    };
+    return context.json(response);
+  });
+
   get(routes.timelineTurnSummaryDetails, (context, query) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
-    const includeProviderUnhandledOperations =
-      deps.config.isDevelopment ||
-      getAppSettings(deps.db).showUnhandledProviderEvents;
+    const includeProviderUnhandledOperations = getAppSettings(
+      deps.db,
+    ).showUnhandledProviderEvents;
     return context.json(
       buildTimelineTurnSummaryDetails(deps.db, thread, {
         includeProviderUnhandledOperations,
@@ -554,6 +632,50 @@ export function registerThreadDataRoutes(app: Hono, deps: AppDeps): void {
       context.req.param("filePath"),
     ),
   );
+
+  get(routes.workspaceDirectory, async (context, query) => {
+    const thread = requirePublicThread(deps.db, context.req.param("id"));
+    if (!thread.environmentId) {
+      throwThreadEnvironmentUnavailable(
+        threadEnvironmentUnavailableDetails("never_attached", null),
+      );
+    }
+    const environment = requireReadyEnvironment(deps.db, thread.environmentId);
+    const relativeDirectory =
+      query.path === undefined
+        ? ""
+        : parseSafeRelativeRoutePath(query.path).relativePath;
+    const requestedPath =
+      relativeDirectory.length === 0
+        ? environment.path
+        : path.join(environment.path, relativeDirectory);
+
+    try {
+      const result = await callHostRetryableOnlineRpc(deps, {
+        hostId: environment.hostId,
+        timeoutMs: WORKSPACE_DIRECTORY_TIMEOUT_MS,
+        command: {
+          type: "host.browse_directory",
+          path: requestedPath,
+          rootPath: environment.path,
+        },
+      });
+      return context.json({
+        directory: toWorkspaceRelativePath(environment.path, result.directory),
+        parent:
+          result.parent === null
+            ? null
+            : toWorkspaceRelativePath(environment.path, result.parent),
+        entries: result.entries.map((entry) => ({
+          kind: entry.kind,
+          name: entry.name,
+          path: toWorkspaceRelativePath(environment.path, entry.path),
+        })),
+      });
+    } catch (error) {
+      return remapDaemonFileRouteError(error);
+    }
+  });
 
   get(routes.storageFiles, async (context, query) => {
     const target = await requireThreadStorageTarget(deps, {

@@ -5,6 +5,7 @@ import type {
   ResolvedThreadExecutionOptions,
   ThreadListEntry,
   ThreadQueuedMessage,
+  ThreadTimelineGoal,
   ThreadWithRuntime,
 } from "@bb/domain";
 import type {
@@ -47,6 +48,7 @@ import {
 import {
   projectPromptHistoryQueryKey,
   projectSourceBranchesQueryKeyPrefix,
+  threadGoalQueryKey,
   threadPromptHistoryQueryKey,
   threadQueryKey,
   threadQueuedMessagesQueryKey,
@@ -861,6 +863,16 @@ export function applyThreadPlanCancellationResult(
 
 export function applyThreadGoalClearResult(args: ThreadIdCacheArgs): void {
   applyAuthoritativeThreadBannerCancellation({ ...args, kind: "goal" });
+}
+
+export function applyThreadGoalResult(args: {
+  goal: ThreadTimelineGoal;
+  queryClient: QueryClient;
+  threadId: string;
+}): void {
+  args.queryClient.setQueryData(threadGoalQueryKey(args.threadId), {
+    goal: args.goal,
+  });
 }
 
 export async function beginCreateThreadTransaction({

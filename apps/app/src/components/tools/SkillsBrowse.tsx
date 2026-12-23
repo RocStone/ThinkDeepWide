@@ -8,16 +8,20 @@ import {
   ResourceCardStat,
   ResourceCollectionViewport,
   ResourceInstallControl,
+  ResourceInstalledControl,
   ResourceListState,
   ResourceOverflowMenu,
   ResourceToolbar,
 } from "@bb/shared-ui/resource-list";
+import { Button } from "@bb/shared-ui/button";
 import {
   formatInstallCount,
   formatRegistrySource,
   REGISTRY_PAGE_SIZE,
 } from "@/lib/skills-registry";
 import type { RegistrySkill, RegistrySkillDetail } from "@/lib/skills-registry";
+import { appMessage } from "@/lib/app-i18n";
+import { useAppLocale } from "@/lib/app-locale";
 import { cn } from "@bb/shared-ui/lib/utils";
 import { useLocalOpenTargets } from "@/hooks/useLocalOpenTargets";
 import { SkillDetailView } from "@/components/tools/SkillDetailView";
@@ -34,7 +38,7 @@ function RegistrySkillActions({
 }) {
   return (
     <ResourceInstallControl
-      accessibleLabel={`Fork ${skillName} into a new bb skill`}
+      accessibleLabel={`Fork ${skillName} into a new ThinkDeepWide skill`}
       label="Fork"
       icon="Fork"
       presentation={presentation}
@@ -241,6 +245,9 @@ export function RegistrySkillDetailView({
   detail,
   localSkill,
   localPath,
+  installError,
+  installPending,
+  onInstall,
   onRetry,
   onFork,
   onEditLocalSkill,
@@ -249,10 +256,14 @@ export function RegistrySkillDetailView({
   detail: RegistrySkillDetail;
   localSkill: SkillSummary | null;
   localPath: string | null;
+  installError: boolean;
+  installPending: boolean;
+  onInstall: (skill: RegistrySkill) => void;
   onRetry: () => void;
   onFork: (skill: RegistrySkill) => void;
   onEditLocalSkill: (skill: SkillSummary) => void;
 }) {
+  const locale = useAppLocale();
   const [selectedPath, setSelectedPath] = useState("SKILL.md");
   useEffect(() => setSelectedPath("SKILL.md"), [skill.id]);
   const { canOpenPreferredFileTarget, openPathInPreferredFileTarget } =
@@ -267,10 +278,38 @@ export function RegistrySkillDetailView({
       path={path}
       pathHref={localPath === null ? skill.url : undefined}
       headerActions={
-        <RegistrySkillActions
-          skillName={skill.name}
-          onFork={() => onFork(skill)}
-        />
+        <div className="flex items-center gap-2">
+          {localSkill === null ? (
+            <ResourceInstallControl
+              accessibleLabel={appMessage(
+                locale,
+                "skillRegistryInstallAccessibleLabel",
+                { name: skill.name },
+              )}
+              label={appMessage(locale, "skillRegistryInstall")}
+              pending={installPending}
+              pendingLabel={appMessage(locale, "skillRegistryInstalling")}
+              tooltip={appMessage(
+                locale,
+                "skillRegistryInstallAccessibleLabel",
+                { name: skill.name },
+              )}
+              onAction={() => onInstall(skill)}
+            />
+          ) : (
+            <ResourceInstalledControl
+              accessibleLabel={appMessage(
+                locale,
+                "skillRegistryInstalledAccessibleLabel",
+              )}
+              label={appMessage(locale, "skillRegistryInstalled")}
+            />
+          )}
+          <RegistrySkillActions
+            skillName={skill.name}
+            onFork={() => onFork(skill)}
+          />
+        </div>
       }
       overflowMenu={
         localSkill !== null && localPath !== null ? (
@@ -311,6 +350,28 @@ export function RegistrySkillDetailView({
               message: "The source does not include SKILL.md content.",
               onRetry,
             }
+      }
+      footer={
+        <div className="space-y-2 text-sm text-muted-foreground">
+          <p>
+            {localSkill === null
+              ? appMessage(locale, "skillRegistryInstallsDescription")
+              : appMessage(locale, "skillRegistryInstalledDescription")}
+          </p>
+          {installError && localSkill === null ? (
+            <div className="flex items-center gap-2" role="alert">
+              <span>{appMessage(locale, "skillRegistryInstallFailed")}</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => onInstall(skill)}
+              >
+                {appMessage(locale, "retry")}
+              </Button>
+            </div>
+          ) : null}
+        </div>
       }
     />
   );

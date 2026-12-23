@@ -228,7 +228,7 @@ describe("GET /threads/:id/timeline?afterSequence (row-patch delta)", () => {
     });
   });
 
-  it("a no-op delta (no new events) returns an empty patch and merges to the same rows", async () => {
+  it("returns a full window when the sequence has not advanced", async () => {
     await withTestHarness(async (harness) => {
       const { environment, thread } = seedThreadFixture(harness);
       seedEvent(harness.deps, {
@@ -242,12 +242,8 @@ describe("GET /threads/:id/timeline?afterSequence (row-patch delta)", () => {
 
       const before = await getTimeline(harness, thread.id);
       const delta = await getTimeline(harness, thread.id, before.maxSeq);
-      expect(delta.delta).toBeDefined();
-      expect(delta.delta!.upsertRows).toHaveLength(0);
-      expect(delta.delta!.rowOrder).toBeUndefined();
-      expect(applyTimelineDelta(before.rows, delta.delta!)).toEqual(
-        before.rows,
-      );
+      expect(delta.delta).toBeUndefined();
+      expect(delta.rows).toEqual(before.rows);
     });
   });
 });

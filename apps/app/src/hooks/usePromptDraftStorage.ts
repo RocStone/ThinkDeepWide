@@ -18,17 +18,31 @@ export type PromptDraftScope =
   | { kind: "automation-edit"; automationId: string }
   | { kind: "new-thread" }
   | { kind: "plugin-new-thread"; key: string }
+  | { kind: "tree"; projectId: string; rootThreadId: string }
+  | {
+      kind: "tree-node";
+      projectId: string;
+      rootThreadId: string;
+      nodeId: string | null;
+    }
   | { kind: "thread"; projectId: string; threadId: string };
 
 interface PromptDraftCacheEntry {
   rawValue: string | null;
   draft: PromptDraftState;
+  restoredOperationIds: readonly string[];
 }
 
-type PromptDraftListener = () => void;
+interface PromptDraftChange {
+  storageKey: string;
+  draft: PromptDraftState;
+}
+
+type PromptDraftListener = (change?: PromptDraftChange) => void;
 
 interface PromptDraftWriteOptions {
   persist: "immediate" | "deferred";
+  restoredOperationId?: string;
 }
 
 const EMPTY_PROMPT_DRAFT = emptyPromptDraftState();
@@ -40,6 +54,22 @@ let promptDraftStorageObserverInitialized = false;
 
 function normalizeStorageSegment(value: string): string {
   return encodeURIComponent(value.trim());
+}
+
+function restoredOperations(rawValue: string | null): string[] {
+  try {
+    const value: unknown = JSON.parse(rawValue ?? "null");
+    const ids: unknown =
+      typeof value === "object" && value !== null
+        ? (Reflect.get(value, "thinkdeepwideRestoredOperations") ??
+          Reflect.get(value, "chattreeRestoredOperations"))
+        : null;
+    return Array.isArray(ids)
+      ? ids.filter((id): id is string => typeof id === "string")
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 function readPromptDraft(storageKey: string | null): PromptDraftState {
@@ -61,16 +91,29 @@ function readPromptDraft(storageKey: string | null): PromptDraftState {
   promptDraftCache.set(storageKey, {
     rawValue,
     draft,
+    restoredOperationIds: restoredOperations(rawValue),
   });
   return draft;
 }
 
-function emitPromptDraftChange(storageKey: string): void {
+function emitPromptDraftChange(
+  storageKey: string,
+  change?: PromptDraftChange,
+): void {
+  if (storageKey.startsWith(`${PROMPT_DRAFT_STORAGE_PREFIX}-tree:`)) {
+    const [, project, root] = storageKey.split(":");
+    if (project !== undefined && root !== undefined) {
+      emitPromptDraftChange(
+        `${PROMPT_DRAFT_STORAGE_PREFIX}-${project}-${root}-${PROMPT_DRAFT_STORAGE_VERSION}`,
+        change,
+      );
+    }
+  }
   const listeners = promptDraftSubscribers.get(storageKey);
   if (!listeners || listeners.size === 0) return;
 
   for (const listener of listeners) {
-    listener();
+    listener(change);
   }
 }
 
@@ -94,7 +137,13 @@ function persistPromptDraftCache(storageKey: string): void {
     return;
   }
 
-  const serialized = serializePromptDraftStorage(cachedEntry.draft);
+  const serialized =
+    cachedEntry.restoredOperationIds.length > 0
+      ? JSON.stringify({
+          ...cachedEntry.draft,
+          thinkdeepwideRestoredOperations: cachedEntry.restoredOperationIds,
+        })
+      : serializePromptDraftStorage(cachedEntry.draft);
   cachedEntry.rawValue = serialized;
   if (serialized === null) {
     window.localStorage.removeItem(storageKey);
@@ -192,16 +241,24 @@ function writePromptDraft(
 ): void {
   if (!storageKey || typeof window === "undefined") return;
 
+  readPromptDraft(storageKey);
+  const restoredOperationIds = new Set(
+    promptDraftCache.get(storageKey)?.restoredOperationIds,
+  );
+  if (options.restoredOperationId !== undefined) {
+    restoredOperationIds.add(options.restoredOperationId);
+  }
   promptDraftCache.set(storageKey, {
     rawValue: null,
     draft: isPromptDraftEmpty(value) ? EMPTY_PROMPT_DRAFT : value,
+    restoredOperationIds: [...restoredOperationIds],
   });
   if (options.persist === "deferred") {
     schedulePromptDraftPersist(storageKey);
   } else {
     persistPromptDraftCache(storageKey);
   }
-  emitPromptDraftChange(storageKey);
+  emitPromptDraftChange(storageKey, { storageKey, draft: value });
 }
 
 function restorePromptDraftIfEmpty(
@@ -255,6 +312,16 @@ function getPromptDraftStorageKey(scope: PromptDraftScope): string {
     return `${PROMPT_DRAFT_STORAGE_PREFIX}-plugin-draft-${normalizedKey}-${PROMPT_DRAFT_STORAGE_VERSION}`;
   }
   const normalizedProjectId = normalizeStorageSegment(scope.projectId);
+  if (scope.kind === "tree" || scope.kind === "tree-node") {
+    const root = normalizeStorageSegment(scope.rootThreadId);
+    const node =
+      scope.kind === "tree"
+        ? "shared"
+        : scope.nodeId === null
+          ? "empty"
+          : `node-${normalizeStorageSegment(scope.nodeId)}`;
+    return `${PROMPT_DRAFT_STORAGE_PREFIX}-tree:${normalizedProjectId}:${root}:${node}:${PROMPT_DRAFT_STORAGE_VERSION}`;
+  }
   const normalizedThreadId = normalizeStorageSegment(scope.threadId);
   return `${PROMPT_DRAFT_STORAGE_PREFIX}-${normalizedProjectId}-${normalizedThreadId}-${PROMPT_DRAFT_STORAGE_VERSION}`;
 }
@@ -278,6 +345,160 @@ export function getPromptDraftAccessor(scope: PromptDraftScope): {
     addQuote: (text, attachments) =>
       addQuoteToPromptDraft(storageKey, text, attachments),
   };
+}
+
+export function restorePromptDraftAfterRewind(input: {
+  source: PromptDraftScope;
+  destination: PromptDraftScope;
+  operationId: string;
+  prompt: string;
+  separator: string;
+}): boolean {
+  const sourceKey = getPromptDraftStorageKey(input.source);
+  const destinationKey = getPromptDraftStorageKey(input.destination);
+  const destination = readPromptDraft(destinationKey);
+  for (const key of new Set([
+    ...Object.keys(window.localStorage),
+    ...promptDraftCache.keys(),
+  ])) {
+    if (!key.startsWith(PROMPT_DRAFT_STORAGE_PREFIX)) continue;
+    readPromptDraft(key);
+    if (
+      promptDraftCache
+        .get(key)
+        ?.restoredOperationIds.includes(input.operationId)
+    )
+      return false;
+  }
+  if (
+    promptDraftCache
+      .get(destinationKey)
+      ?.restoredOperationIds.includes(input.operationId)
+  )
+    return false;
+  const drafts =
+    sourceKey === destinationKey
+      ? [destination]
+      : [readPromptDraft(sourceKey), destination];
+  const existing = drafts.filter((draft) => !isPromptDraftEmpty(draft));
+  let text = input.prompt;
+  const mentions: PromptTextMention[] = [];
+  const attachments: PromptDraftAttachment[] = [];
+  const attachmentPaths = new Set<string>();
+  if (existing.length > 0) text += `\n${input.separator}`;
+  for (const draft of existing) {
+    if (draft.text.length > 0) {
+      text += "\n";
+      const offset = text.length;
+      mentions.push(
+        ...draft.mentions.map((mention) => ({
+          ...mention,
+          start: mention.start + offset,
+          end: mention.end + offset,
+        })),
+      );
+      text += draft.text;
+    }
+    for (const attachment of draft.attachments) {
+      if (attachmentPaths.has(attachment.path)) continue;
+      attachmentPaths.add(attachment.path);
+      attachments.push(attachment);
+    }
+  }
+  writePromptDraft(
+    destinationKey,
+    { text, mentions, attachments },
+    {
+      persist: "immediate",
+      restoredOperationId: input.operationId,
+    },
+  );
+  return true;
+}
+
+export function removePluginPromptDraftMentions(
+  pluginId: string,
+  itemIds: readonly string[],
+): void {
+  if (typeof window === "undefined" || itemIds.length === 0) return;
+  const removed = new Set(itemIds);
+  const keys = new Set([
+    ...Object.keys(window.localStorage),
+    ...promptDraftCache.keys(),
+  ]);
+  for (const key of keys) {
+    if (!key.startsWith(PROMPT_DRAFT_STORAGE_PREFIX)) continue;
+    const draft = readPromptDraft(key);
+    const mentions = draft.mentions.filter(
+      ({ resource }) =>
+        resource.kind !== "plugin" ||
+        resource.pluginId !== pluginId ||
+        !removed.has(resource.itemId),
+    );
+    if (mentions.length !== draft.mentions.length)
+      writePromptDraft(key, { ...draft, mentions });
+  }
+}
+
+function operationDraftKey(pluginId: string, operationId: string): string {
+  return `thinkdeepwide.draft-operation:${encodeURIComponent(pluginId)}:${encodeURIComponent(operationId)}`;
+}
+
+function legacyOperationDraftKey(
+  pluginId: string,
+  operationId: string,
+): string {
+  return `chattree.draft-operation:${encodeURIComponent(pluginId)}:${encodeURIComponent(operationId)}`;
+}
+
+export function preservePromptDraftForOperation(
+  pluginId: string,
+  operationId: string,
+  scope: PromptDraftScope,
+): void {
+  const key = operationDraftKey(pluginId, operationId);
+  if (
+    window.localStorage.getItem(key) !== null ||
+    window.localStorage.getItem(
+      legacyOperationDraftKey(pluginId, operationId),
+    ) !== null
+  )
+    return;
+  const accessor = getPromptDraftAccessor(scope);
+  accessor.setDraft(accessor.getCurrent());
+  window.localStorage.setItem(key, JSON.stringify(scope));
+}
+
+export function preservedPromptDraftScope(
+  pluginId: string,
+  operationId: string,
+  fallback: PromptDraftScope,
+): PromptDraftScope {
+  try {
+    const value: unknown = JSON.parse(
+      window.localStorage.getItem(operationDraftKey(pluginId, operationId)) ??
+        window.localStorage.getItem(
+          legacyOperationDraftKey(pluginId, operationId),
+        ) ??
+        "null",
+    );
+    if (typeof value !== "object" || value === null) return fallback;
+    const kind = Reflect.get(value, "kind");
+    const projectId = Reflect.get(value, "projectId");
+    if (typeof projectId !== "string") return fallback;
+    const rootThreadId = Reflect.get(value, "rootThreadId");
+    const nodeId = Reflect.get(value, "nodeId");
+    const threadId = Reflect.get(value, "threadId");
+    if (kind === "thread" && typeof threadId === "string")
+      return { kind, projectId, threadId };
+    if (typeof rootThreadId !== "string") return fallback;
+    if (kind === "tree") return { kind, projectId, rootThreadId };
+    if (kind === "tree-node" && (nodeId === null || typeof nodeId === "string"))
+      return { kind, projectId, rootThreadId, nodeId };
+    return fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 export function usePromptDraftStorage(scope: PromptDraftScope) {
@@ -438,6 +659,10 @@ export function usePromptDraftStorage(scope: PromptDraftScope) {
 
 export function usePromptDraftHasInput(scope: PromptDraftScope): boolean {
   const storageKey = getPromptDraftStorageKey(scope);
+  const treePrefix =
+    scope.kind === "thread"
+      ? getTreeDraftPrefix(scope.projectId, scope.threadId)
+      : undefined;
 
   return useSyncExternalStore(
     useCallback(
@@ -445,8 +670,8 @@ export function usePromptDraftHasInput(scope: PromptDraftScope): boolean {
       [storageKey],
     ),
     useCallback(
-      () => !isPromptDraftEmpty(readPromptDraft(storageKey)),
-      [storageKey],
+      () => readPromptDraftPresenceBit(storageKey, treePrefix) === "1",
+      [storageKey, treePrefix],
     ),
     () => false,
   );
@@ -460,14 +685,38 @@ interface PromptDraftThreadRef {
 interface PromptDraftThreadSubscription {
   storageKey: string;
   threadId: string;
+  treePrefix: string;
 }
 
 function getEmptyPresenceSnapshot(): string {
   return "";
 }
 
-function readPromptDraftPresenceBit(storageKey: string): "0" | "1" {
-  return isPromptDraftEmpty(readPromptDraft(storageKey)) ? "0" : "1";
+function getTreeDraftPrefix(projectId: string, threadId: string): string {
+  return `${PROMPT_DRAFT_STORAGE_PREFIX}-tree:${normalizeStorageSegment(projectId)}:${normalizeStorageSegment(threadId)}:`;
+}
+
+function readPromptDraftPresenceBit(
+  storageKey: string,
+  treePrefix?: string,
+  change?: PromptDraftChange,
+): "0" | "1" {
+  const read = (key: string) =>
+    change?.storageKey === key &&
+    promptDraftCache.get(key)?.draft === change.draft
+      ? change.draft
+      : readPromptDraft(key);
+  if (!isPromptDraftEmpty(read(storageKey))) return "1";
+  if (treePrefix === undefined || typeof window === "undefined") return "0";
+  const keys = new Set([
+    ...Object.keys(window.localStorage),
+    ...promptDraftCache.keys(),
+  ]);
+  for (const key of keys) {
+    if (key.startsWith(treePrefix) && !isPromptDraftEmpty(read(key)))
+      return "1";
+  }
+  return "0";
 }
 
 function createPromptDraftPresenceStore(
@@ -479,8 +728,8 @@ function createPromptDraftPresenceStore(
   let bits: ("0" | "1")[] | null = null;
   let snapshot: string | null = null;
   const refresh = (): string => {
-    bits = subscriptions.map(({ storageKey }) =>
-      readPromptDraftPresenceBit(storageKey),
+    bits = subscriptions.map(({ storageKey, treePrefix }) =>
+      readPromptDraftPresenceBit(storageKey, treePrefix),
     );
     snapshot = bits.join("");
     return snapshot;
@@ -490,18 +739,23 @@ function createPromptDraftPresenceStore(
     subscribe: (listener) => {
       snapshot = null;
       bits = null;
-      const unsubscribe = subscriptions.map(({ storageKey }, index) =>
-        subscribePromptDraft(storageKey, () => {
-          const bit = readPromptDraftPresenceBit(storageKey);
-          if (bits !== null && bits[index] === bit) return;
-          if (bits === null) {
-            refresh();
-          } else {
-            bits[index] = bit;
-            snapshot = bits.join("");
-          }
-          listener();
-        }),
+      const unsubscribe = subscriptions.map(
+        ({ storageKey, treePrefix }, index) =>
+          subscribePromptDraft(storageKey, (change) => {
+            const bit = readPromptDraftPresenceBit(
+              storageKey,
+              treePrefix,
+              change,
+            );
+            if (bits !== null && bits[index] === bit) return;
+            if (bits === null) {
+              refresh();
+            } else {
+              bits[index] = bit;
+              snapshot = bits.join("");
+            }
+            listener();
+          }),
       );
       return () => {
         for (const stopListening of unsubscribe) {
@@ -527,7 +781,11 @@ export function usePromptDraftInputThreadIds(
       if (!storageKey || seenStorageKeys.has(storageKey)) continue;
 
       seenStorageKeys.add(storageKey);
-      next.push({ storageKey, threadId: thread.id });
+      next.push({
+        storageKey,
+        threadId: thread.id,
+        treePrefix: getTreeDraftPrefix(thread.projectId, thread.id),
+      });
     }
     return next;
   }, [threads]);

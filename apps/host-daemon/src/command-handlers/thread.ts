@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { withComputerUseObservation } from "../computer-use/observation-options.js";
 import type { PromptInput } from "@bb/domain";
 import type { HostDaemonCommandResult } from "@bb/host-daemon-contract";
 import { resolveContainedPath } from "@bb/process-utils";
@@ -20,6 +21,8 @@ import { requireResolvedWorkspaceForCommand } from "../workspace-resolution.js";
 type TurnSubmitCommand = CommandOf<"turn.submit">;
 type ExistingThreadRuntimeCommand =
   | TurnSubmitCommand
+  | CommandOf<"thread.goal.set">
+  | CommandOf<"thread.goal.status.set">
   | CommandOf<"thread.goal.clear">;
 
 const TURN_SUBMIT_ACTIVE_TURN_WAIT_MS = 5_000;
@@ -197,7 +200,12 @@ async function resumeThreadRuntimeIfMissing(
     providerThreadId: resumeContext.providerThreadId,
     providerId: resumeContext.providerId,
     contributedEnv: resumeContext.contributedEnv,
-    options: command.options,
+    options: await withComputerUseObservation(
+      command.options,
+      resumeContext.providerId,
+      resumeContext.dynamicTools,
+      options,
+    ),
     instructions: resumeContext.instructions,
     dynamicTools: resumeContext.dynamicTools,
     disallowedTools: resumeContext.disallowedTools,
@@ -208,6 +216,7 @@ async function resumeThreadRuntimeIfMissing(
 export async function startThread(
   command: CommandOf<"thread.start">,
   options: CommandDispatchOptions,
+  assertLive: () => void = () => undefined,
 ): Promise<HostDaemonCommandResult<"thread.start">> {
   await requireSupportedProviderCliForThreadStart({ command, options });
   if (command.threadStoragePath) {
@@ -236,6 +245,13 @@ export async function startThread(
       targetThreadId: command.threadId,
       workspaceContext: command.workspaceContext,
     });
+    const executionOptions = await withComputerUseObservation(
+      command.options,
+      command.providerId,
+      command.dynamicTools,
+      options,
+    );
+    assertLive();
     const result = await entry.runtime.startThread({
       bridgeLaunch,
       environmentId: command.environmentId,
@@ -248,7 +264,7 @@ export async function startThread(
       ...(staged.inputGroups !== undefined
         ? { inputGroups: staged.inputGroups }
         : {}),
-      options: command.options,
+      options: executionOptions,
       instructions: command.instructions,
       dynamicTools: command.dynamicTools,
       disallowedTools: command.disallowedTools,
@@ -289,7 +305,12 @@ export async function prepareThreadRewind(
     contributedEnv: command.contributedEnv,
     sourceProviderThreadId: command.sourceProviderThreadId,
     retainThroughProviderCheckpoint: command.retainThroughProviderCheckpoint,
-    options: command.options,
+    options: await withComputerUseObservation(
+      command.options,
+      command.providerId,
+      command.dynamicTools,
+      options,
+    ),
     instructions: command.instructions,
     dynamicTools: command.dynamicTools,
     disallowedTools: command.disallowedTools,
@@ -343,7 +364,9 @@ export async function ensureThreadRuntime(
 async function runSubmittedTurn(
   command: TurnSubmitCommand,
   entry: RuntimeEntry,
+  assertLive: () => void,
 ): Promise<HostDaemonCommandResult<"turn.submit">> {
+  assertLive();
   await entry.runtime.runTurn({
     threadId: command.threadId,
     input: command.input,
@@ -362,10 +385,12 @@ async function steerSubmittedTurn(
   command: TurnSubmitCommand,
   entry: RuntimeEntry,
   expectedTurnId: string,
+  assertLive: () => void,
 ): Promise<HostDaemonCommandResult<"turn.submit">> {
   let targetTurnId = expectedTurnId;
   let activeTurnId: string | null = null;
   for (let attempt = 0; attempt < TURN_SUBMIT_STEER_ATTEMPTS; attempt += 1) {
+    assertLive();
     const result = await entry.runtime.steerTurn({
       threadId: command.threadId,
       expectedTurnId: targetTurnId,
@@ -388,7 +413,7 @@ async function steerSubmittedTurn(
     }
     const liveTurnId = await resolveLiveSubmittedTurnTarget(command, entry);
     if (liveTurnId === null) {
-      return runSubmittedTurn(command, entry);
+      return runSubmittedTurn(command, entry, assertLive);
     }
     if (liveTurnId === targetTurnId) {
       break;
@@ -457,6 +482,7 @@ export async function submitTurn(
   command: TurnSubmitCommand,
   entry: RuntimeEntry,
   options: CommandDispatchOptions,
+  assertLive: () => void = () => undefined,
 ): Promise<HostDaemonCommandResult<"turn.submit">> {
   const staged = await stageThreadCommandInput({
     command,
@@ -466,6 +492,12 @@ export async function submitTurn(
   });
   const stagedCommand = {
     ...command,
+    options: await withComputerUseObservation(
+      command.options,
+      command.resumeContext.providerId,
+      command.resumeContext.dynamicTools,
+      options,
+    ),
     input: staged.input,
     ...(staged.inputGroups !== undefined
       ? { inputGroups: staged.inputGroups }
@@ -483,16 +515,26 @@ export async function submitTurn(
     );
     switch (command.target.mode) {
       case "start":
-        return await runSubmittedTurn(stagedCommand, entry);
+        return await runSubmittedTurn(stagedCommand, entry, assertLive);
       case "auto":
         return resolvedTurnId
-          ? await steerSubmittedTurn(stagedCommand, entry, resolvedTurnId)
-          : await runSubmittedTurn(stagedCommand, entry);
+          ? await steerSubmittedTurn(
+              stagedCommand,
+              entry,
+              resolvedTurnId,
+              assertLive,
+            )
+          : await runSubmittedTurn(stagedCommand, entry, assertLive);
       case "steer":
         if (!resolvedTurnId) {
-          return await runSubmittedTurn(stagedCommand, entry);
+          return await runSubmittedTurn(stagedCommand, entry, assertLive);
         }
-        return await steerSubmittedTurn(stagedCommand, entry, resolvedTurnId);
+        return await steerSubmittedTurn(
+          stagedCommand,
+          entry,
+          resolvedTurnId,
+          assertLive,
+        );
     }
   } catch (error) {
     await cleanupAfterPostStagingFailure(staged.cleanup);

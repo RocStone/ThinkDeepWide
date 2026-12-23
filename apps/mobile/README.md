@@ -1,7 +1,7 @@
 # @bb/mobile
 
 Native iOS/Android client for bb (Expo SDK 57, React Native 0.86, Expo
-Router, NativeWind v5). Plan and decisions: `plans/bb-mobile-expo.md`.
+Router, NativeWind v5). Plan and decisions: `docs/archive/plans/bb-mobile-expo.md`.
 
 Status: Phase 7 (settings, machines, updates, plugins, skills, share,
 haptics, CI) — M4, the last build milestone, over Direct mode and bb connect;
@@ -489,7 +489,7 @@ argument drives a dev client through Metro instead.
   (`pnpm exec turbo run build typecheck lint` in `Checks`, the `packages`
   test shard for `vitest`), like every workspace package.
 - `.github/workflows/mobile-e2e.yml` (`Mobile E2E`) runs the flows above on
-  the `blacksmith-6vcpu-macos-15` runner: label a pull request `mobile-e2e`,
+  the `macos-15` runner: label a pull request `mobile-e2e`,
   dispatch it by hand (optional `flows` input), or wait for the nightly run.
   It selects Xcode 26.2 (`DEVELOPER_DIR`, falling back to the newest 26.x),
   boots the simulator `pick-simulator.mjs` chooses, installs Maestro 2.8.0

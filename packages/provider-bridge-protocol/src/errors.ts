@@ -10,6 +10,9 @@ export const BRIDGE_JSON_RPC_ERRORS = {
   FORK_CHECKPOINT_UNSUPPORTED: -32003,
 } as const;
 
+export const ENGINE_CAPABILITY_NOT_INSTALLED_MESSAGE =
+  "Engine authorization is not installed on this host";
+
 export const providerRecoveryHintSchema = z.object({
   kind: providerRecoveryKindSchema,
   message: z.string().min(1),

@@ -6,7 +6,13 @@ import {
   type ProviderModelInfo,
 } from "@bb/config/inference-model";
 import { validateToolCall } from "@earendil-works/pi-ai";
-import type { Static, TSchema, Tool, ToolCall } from "@earendil-works/pi-ai";
+import type {
+  Static,
+  TSchema,
+  Tool,
+  ToolCall,
+  Usage,
+} from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { AppDeps, LoggedWorkSessionDeps } from "../../types.js";
 import { ApiError } from "../../errors.js";
@@ -65,7 +71,70 @@ interface InferenceCompleteArgs<T extends TSchema> {
   model?: string;
   prompt: string;
   schema: T;
+  signal?: AbortSignal;
   timeoutMs?: number;
+}
+
+export interface InferenceUsage {
+  cachedInputTokens: number | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  totalTokens: number | null;
+}
+
+export interface InferenceCompletion<T extends TSchema> {
+  model: string | null;
+  usage: InferenceUsage;
+  value: Static<T> | null;
+}
+
+function unavailableInferenceUsage(): InferenceUsage {
+  return {
+    cachedInputTokens: null,
+    inputTokens: null,
+    outputTokens: null,
+    totalTokens: null,
+  };
+}
+
+function normalizeInferenceUsage(usage: InferenceUsage): InferenceUsage {
+  if (usage.totalTokens !== null) return usage;
+  const parts = [usage.inputTokens, usage.outputTokens].filter(
+    (amount): amount is number => amount !== null,
+  );
+  if (parts.length === 0) return usage;
+  return {
+    ...usage,
+    totalTokens: parts.reduce((sum, amount) => sum + amount, 0),
+  };
+}
+
+function inferenceUsageFromService(
+  usage:
+    | {
+        cachedInputTokens: number | null;
+        inputTokens: number | null;
+        outputTokens: number | null;
+        totalTokens: number | null;
+      }
+    | undefined,
+): InferenceUsage {
+  if (usage === undefined) return unavailableInferenceUsage();
+  return normalizeInferenceUsage({
+    cachedInputTokens: usage.cachedInputTokens,
+    inputTokens: usage.inputTokens,
+    outputTokens: usage.outputTokens,
+    totalTokens: usage.totalTokens,
+  });
+}
+
+function inferenceUsageFromPiAi(usage: Usage): InferenceUsage {
+  return normalizeInferenceUsage({
+    cachedInputTokens: usage.cacheRead,
+    inputTokens: usage.input,
+    outputTokens: usage.output,
+    totalTokens: usage.totalTokens,
+  });
 }
 
 interface InferenceTimeoutErrorArgs {
@@ -108,6 +177,16 @@ function validateStructuredResult<T extends TSchema>(
   };
 
   return validateToolCall(tools, toolCall) as Static<T>;
+}
+
+function isUnavailableInferenceModel(error: unknown): boolean {
+  return (
+    error instanceof AiServiceCallError &&
+    error.code === "request_failed" &&
+    /\bmodel\b[^\n]*\b(?:unavailable|not found|not available|not supported|unsupported|does not exist|retired)\b/iu.test(
+      error.message,
+    )
+  );
 }
 
 function isTransientInferenceError(error: Error): boolean {
@@ -185,7 +264,8 @@ export async function inferenceCompleteWithFallback<T extends TSchema>(
         error instanceof Error
           ? error
           : new Error(`Non-Error thrown during ${args.label.toLowerCase()}`);
-      const transient = isTransientInferenceError(err);
+      const transient =
+        isTransientInferenceError(err) || isUnavailableInferenceModel(err);
       if (transient && attempt < maxAttempts) {
         deps.logger.info(
           {
@@ -245,7 +325,7 @@ async function completeWithAiService<T extends TSchema>(
   deps: LoggedWorkSessionDeps,
   modelInfo: ProviderModelInfo,
   args: InferenceCompleteArgs<T>,
-): Promise<Static<T> | null> {
+): Promise<InferenceCompletion<T>> {
   const service = deps.aiServices.get(modelInfo.provider);
   if (service === null || !service.kinds.includes("inference")) {
     throw new ApiError(
@@ -265,7 +345,11 @@ async function completeWithAiService<T extends TSchema>(
       outputSchema: jsonObjectSchema.parse(args.schema),
       timeoutMs,
     },
-    { hostId, timeoutMs: timeoutMs + INFERENCE_POLICY.hostRpcGraceMs },
+    {
+      hostId,
+      timeoutMs: timeoutMs + INFERENCE_POLICY.hostRpcGraceMs,
+      ...(args.signal === undefined ? {} : { signal: args.signal }),
+    },
   );
   if (!result.ok) {
     if (result.code === "timeout") {
@@ -273,16 +357,21 @@ async function completeWithAiService<T extends TSchema>(
     }
     throw new AiServiceCallError(service.id, result.code, result.message);
   }
-  return validateStructuredResult(
+  const value = validateStructuredResult(
     args.schema,
     jsonObjectSchema.parse(result.value),
   );
+  return {
+    model: args.model ?? deps.config.inferenceModel,
+    usage: inferenceUsageFromService(result.usage),
+    value,
+  };
 }
 
-export async function inferenceComplete<T extends TSchema>(
+async function runInferenceComplete<T extends TSchema>(
   deps: LoggedWorkSessionDeps,
   args: InferenceCompleteArgs<T>,
-): Promise<Static<T> | null> {
+): Promise<InferenceCompletion<T>> {
   const configuredModel = args.model ?? deps.config.inferenceModel;
   const modelInfo = parseProviderModelConfig({
     name:
@@ -298,7 +387,11 @@ export async function inferenceComplete<T extends TSchema>(
 
   const model = getInferenceModel(deps, modelInfo);
   if (!model) {
-    return null;
+    return {
+      model: null,
+      usage: unavailableInferenceUsage(),
+      value: null,
+    };
   }
 
   const tools: Tool<T>[] = [
@@ -311,6 +404,12 @@ export async function inferenceComplete<T extends TSchema>(
 
   const timeoutMs = args.timeoutMs;
   const abortController = timeoutMs ? new AbortController() : null;
+  const signal =
+    abortController === null
+      ? args.signal
+      : args.signal === undefined
+        ? abortController.signal
+        : AbortSignal.any([args.signal, abortController.signal]);
   const completionPromise = getInferenceModels().complete(
     model,
     {
@@ -323,7 +422,7 @@ export async function inferenceComplete<T extends TSchema>(
       ],
       tools,
     },
-    abortController ? { signal: abortController.signal } : undefined,
+    signal === undefined ? undefined : { signal },
   );
 
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -347,9 +446,59 @@ export async function inferenceComplete<T extends TSchema>(
   const toolCall = response.content.find(
     (item) => item.type === "toolCall" && item.name === RESULT_TOOL_NAME,
   );
-  if (!toolCall || toolCall.type !== "toolCall") {
-    return null;
-  }
+  const value =
+    !toolCall || toolCall.type !== "toolCall"
+      ? null
+      : (validateToolCall(tools, toolCall) as Static<T>);
+  return {
+    model: value === null ? null : configuredModel,
+    usage: inferenceUsageFromPiAi(response.usage),
+    value,
+  };
+}
 
-  return validateToolCall(tools, toolCall) as Static<T>;
+export async function inferenceComplete<T extends TSchema>(
+  deps: LoggedWorkSessionDeps,
+  args: InferenceCompleteArgs<T>,
+): Promise<Static<T> | null> {
+  const completion = await runInferenceComplete(deps, args);
+  return completion.value;
+}
+
+export async function inferenceCompleteWithUsage<T extends TSchema>(
+  deps: LoggedWorkSessionDeps,
+  args: InferenceCompleteArgs<T> & { fallbackModel?: string },
+): Promise<InferenceCompletion<T>> {
+  if (args.fallbackModel === undefined) return runInferenceComplete(deps, args);
+  const timeoutMs = args.timeoutMs ?? DEFAULT_INFERENCE_TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
+  const signal = AbortSignal.any([
+    AbortSignal.timeout(timeoutMs),
+    ...(args.signal === undefined ? [] : [args.signal]),
+  ]);
+  signal.throwIfAborted();
+  try {
+    return await runInferenceComplete(deps, {
+      ...args,
+      signal,
+      timeoutMs,
+    });
+  } catch (error) {
+    const remainingMs = deadline - Date.now();
+    if (
+      signal.aborted ||
+      remainingMs <= 0 ||
+      !(error instanceof Error) ||
+      (!(error instanceof AiServiceCallError && error.transient) &&
+        !isUnavailableInferenceModel(error))
+    ) {
+      throw error;
+    }
+    return runInferenceComplete(deps, {
+      ...args,
+      model: args.fallbackModel,
+      signal,
+      timeoutMs: remainingMs,
+    });
+  }
 }

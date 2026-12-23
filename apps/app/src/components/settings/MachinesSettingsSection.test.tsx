@@ -27,6 +27,13 @@ vi.mock("@/lib/sdk", () => ({
       retryUpdate: vi.fn(),
       update: vi.fn(),
     },
+    sshConnections: {
+      list: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      restart: vi.fn(),
+      remove: vi.fn(),
+    },
     system: { config: vi.fn() },
   },
 }));
@@ -116,9 +123,14 @@ async function openHostMenu(hostName: string): Promise<void> {
   );
 }
 
+function emptySshList() {
+  return { connections: [], availableAliases: [] as string[] };
+}
+
 beforeEach(() => {
   hostDaemon.localDaemonHostId = "host_primary";
   hostDaemon.platform = "darwin";
+  vi.mocked(sdk.sshConnections.list).mockResolvedValue(emptySshList());
 });
 
 afterEach(() => {
@@ -137,8 +149,8 @@ describe("MachinesSettingsSection", () => {
 
     expect(await screen.findByText("MacBook Pro")).toBeDefined();
     expect(screen.getByText("dev-vm")).toBeDefined();
-    expect(screen.getByText("this machine")).toBeDefined();
-    expect(screen.getByText("primary")).toBeDefined();
+    expect(screen.getByText("This machine")).toBeDefined();
+    expect(screen.getByText("Primary")).toBeDefined();
     expect(screen.getByText("Online")).toBeDefined();
     expect(screen.getByText(/^Offline · last seen/u)).toBeDefined();
     expect(await screen.findByText("2 projects")).toBeDefined();
@@ -163,12 +175,12 @@ describe("MachinesSettingsSection", () => {
 
     const primaryName = await screen.findByText("MacBook Pro");
     const localName = screen.getByText("dev-vm");
-    expect(primaryName.parentElement?.textContent).toContain("primary");
+    expect(primaryName.parentElement?.textContent).toContain("Primary");
     expect(primaryName.parentElement?.textContent).not.toContain(
-      "this machine",
+      "This machine",
     );
-    expect(localName.parentElement?.textContent).toContain("this machine");
-    expect(localName.parentElement?.textContent).not.toContain("primary");
+    expect(localName.parentElement?.textContent).toContain("This machine");
+    expect(localName.parentElement?.textContent).not.toContain("Primary");
     expect(screen.getByText("Linux")).toBeDefined();
   });
 
@@ -182,8 +194,8 @@ describe("MachinesSettingsSection", () => {
     renderSection();
 
     await screen.findByText("MacBook Pro");
-    expect(screen.queryByText("this machine")).toBeNull();
-    expect(screen.getByText("primary")).toBeDefined();
+    expect(screen.queryByText("This machine")).toBeNull();
+    expect(screen.getByText("Primary")).toBeDefined();
   });
 
   it("does not promote a fallback host to primary policy", async () => {
@@ -199,7 +211,7 @@ describe("MachinesSettingsSection", () => {
     renderSection();
 
     await screen.findByText("MacBook Pro");
-    expect(screen.queryByText("primary")).toBeNull();
+    expect(screen.queryByText("Primary")).toBeNull();
     await openHostMenu("MacBook Pro");
     expect(
       screen
@@ -290,9 +302,166 @@ describe("MachinesSettingsSection", () => {
     expect(action?.className).toContain("self-start");
     expect(action?.parentElement?.className).toContain("flex-col");
     expect(action?.parentElement?.className).toContain("sm:flex-row");
-    fireEvent.click(addMachine);
+    fireEvent.pointerDown(addMachine, { button: 0 });
+    expect(
+      await screen.findByRole("menuitem", { name: "Pair another computer" }),
+    ).toBeDefined();
+    expect(
+      screen.getByRole("menuitem", { name: "Add SSH host" }),
+    ).toBeDefined();
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Pair another computer" }),
+    );
     expect(
       await screen.findByRole("heading", { name: "Add a machine" }),
+    ).toBeDefined();
+  });
+
+  it("adds an SSH host as a Machine named after the alias", async () => {
+    vi.mocked(sdk.system.config).mockResolvedValue(systemConfig());
+    vi.mocked(sdk.hosts.list).mockResolvedValue([primaryHost]);
+    vi.mocked(sdk.sshConnections.list).mockResolvedValue({
+      connections: [],
+      availableAliases: ["dev-box"],
+    });
+    vi.mocked(sdk.sshConnections.create).mockResolvedValue({
+      id: "sshconn_uts",
+      alias: "dev-box",
+      hostId: "host_devbox",
+      enabled: false,
+      remoteTunnelPort: 28634,
+      remoteStartCommand: null,
+      status: "disconnected",
+      statusDetail: null,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    vi.mocked(sdk.sshConnections.update).mockResolvedValue({
+      id: "sshconn_uts",
+      alias: "dev-box",
+      hostId: "host_devbox",
+      enabled: true,
+      remoteTunnelPort: 28634,
+      remoteStartCommand: null,
+      status: "connecting",
+      statusDetail: null,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    stubSidebarBootstrapFetch();
+
+    renderSection();
+
+    fireEvent.pointerDown(
+      await screen.findByRole("button", { name: "Add a machine" }),
+      { button: 0 },
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Add SSH host" }),
+    );
+    expect(
+      await screen.findByText(
+        /The first connection can take a few minutes while Codex and Grok are installed there/,
+      ),
+    ).toBeDefined();
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+
+    await waitFor(() => {
+      expect(vi.mocked(sdk.sshConnections.create)).toHaveBeenCalledWith({
+        alias: "dev-box",
+      });
+    });
+    expect(vi.mocked(sdk.sshConnections.update)).toHaveBeenCalledWith({
+      id: "sshconn_uts",
+      enabled: true,
+    });
+  });
+
+  it("shows install progress while an SSH machine is coming online", async () => {
+    const utsHost = host({
+      id: "host_devbox",
+      name: "dev-box",
+      status: "disconnected",
+      lastSeenAt: null,
+    });
+    vi.mocked(sdk.system.config).mockResolvedValue(systemConfig());
+    vi.mocked(sdk.hosts.list).mockResolvedValue([primaryHost, utsHost]);
+    vi.mocked(sdk.sshConnections.list).mockResolvedValue({
+      connections: [
+        {
+          id: "sshconn_uts",
+          alias: "dev-box",
+          hostId: "host_devbox",
+          enabled: true,
+          remoteTunnelPort: 28634,
+          remoteStartCommand: null,
+          status: "connecting",
+          statusDetail: "xai-grok-pager",
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      availableAliases: [],
+    });
+    stubSidebarBootstrapFetch();
+
+    renderSection();
+
+    expect(await screen.findByText("Installing Grok on dev-box…")).toBeDefined();
+    expect(
+      screen
+        .getByRole("link", { name: "Open dev-box" })
+        .querySelector('[data-icon="Loading"]'),
+    ).not.toBeNull();
+  });
+
+  it("shows Connecting and Restart for an SSH machine that is not online", async () => {
+    const utsHost = host({
+      id: "host_devbox",
+      name: "dev-box",
+      status: "disconnected",
+      lastSeenAt: null,
+    });
+    vi.mocked(sdk.system.config).mockResolvedValue(systemConfig());
+    vi.mocked(sdk.hosts.list).mockResolvedValue([primaryHost, utsHost]);
+    vi.mocked(sdk.sshConnections.list).mockResolvedValue({
+      connections: [
+        {
+          id: "sshconn_uts",
+          alias: "dev-box",
+          hostId: "host_devbox",
+          enabled: true,
+          remoteTunnelPort: 28634,
+          remoteStartCommand: null,
+          status: "connected",
+          statusDetail: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      availableAliases: [],
+    });
+    stubSidebarBootstrapFetch();
+
+    renderSection();
+
+    expect(await screen.findByText("dev-box")).toBeDefined();
+    expect(screen.getByText("SSH")).toBeDefined();
+    expect(screen.getByText("Connecting to dev-box…")).toBeDefined();
+    expect(
+      screen
+        .getByRole("link", { name: "Open dev-box" })
+        .querySelector('[data-icon="Loading"]'),
+    ).not.toBeNull();
+    await openHostMenu("dev-box");
+    expect(screen.getByRole("menuitem", { name: "Restart" })).toBeDefined();
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: /Remove machine/ }),
+    );
+    expect(
+      screen.getByText(
+        /ThinkDeepWide project records on this machine are deleted/,
+      ),
     ).toBeDefined();
   });
 
@@ -438,7 +607,7 @@ describe("MachinesSettingsSection", () => {
     fireEvent.focus(removeItem);
     expect(
       await screen.findByRole("tooltip", {
-        name: "bb's primary machine can't be removed.",
+        name: "ThinkDeepWide's primary machine can't be removed.",
       }),
     ).toBeDefined();
     fireEvent.click(removeItem);

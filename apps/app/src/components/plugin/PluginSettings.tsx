@@ -12,7 +12,12 @@ import {
 import { Icon } from "@bb/shared-ui/icon";
 import { Input } from "@bb/shared-ui/input";
 import { Textarea } from "@bb/shared-ui/textarea";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
+import {
+  resolveSettingsSurface,
+  settingsPluginLabel,
+  type SettingsSurface,
+} from "@/components/settings/settings-surface";
 import { SettingsWithControl } from "@/components/ui/settings-section.js";
 import { getPluginDetailRoutePath } from "@/lib/route-paths";
 import { Switch } from "@bb/shared-ui/switch";
@@ -38,6 +43,9 @@ import {
 import { useSidebarNavigation } from "@/hooks/queries/sidebar-navigation-query";
 import { usePluginSlots } from "@/lib/plugin-slots";
 import { getMutationErrorMessage } from "@/lib/mutation-errors";
+import { appSettingsMessage } from "@/lib/app-i18n";
+import { useAppLocale } from "@/lib/app-locale";
+import { localizePluginSettingDescriptor } from "@/lib/plugin-localization";
 
 const DROPDOWN_TRIGGER_CLASS =
   "h-7 w-full justify-between border-border/60 bg-card px-2 text-xs sm:w-44";
@@ -127,6 +135,7 @@ function PluginSettingField({
   onChange,
   storedValue,
 }: PluginSettingFieldProps) {
+  const locale = useAppLocale();
   const projects = useSidebarNavigation({
     enabled: descriptor.type === "project",
   });
@@ -266,7 +275,13 @@ function PluginSettingField({
       aria-label={descriptor.label}
       aria-describedby={ariaDescribedBy}
       aria-invalid={ariaInvalid}
-      placeholder={isSecret ? (secretIsSet ? "[set]" : "[not set]") : undefined}
+      placeholder={
+        isSecret
+          ? secretIsSet
+            ? appSettingsMessage(locale, "[set]")
+            : appSettingsMessage(locale, "[not set]")
+          : undefined
+      }
       onChange={(event) => onChange(event.target.value)}
       onBlur={onBlur}
       className="h-7 w-full text-xs sm:w-64"
@@ -301,6 +316,11 @@ function AutosavingPluginSetting({
   settingKey,
   storedValue,
 }: AutosavingPluginSettingProps) {
+  const locale = useAppLocale();
+  const localizedDescriptor = localizePluginSettingDescriptor(
+    locale,
+    descriptor,
+  );
   const queryClient = useQueryClient();
   const messageId = useId();
   const initialDraft = initialSettingDraft(descriptor, storedValue);
@@ -313,13 +333,13 @@ function AutosavingPluginSetting({
     scope: { id: `plugin-setting:${pluginId}:${settingKey}` },
     mutationFn: (value: string | boolean | typeof INVALID_NUMBER_DRAFT) => {
       if (value === INVALID_NUMBER_DRAFT)
-        throw new Error("Enter a finite number");
+        throw new Error(appSettingsMessage(locale, "Enter a finite number"));
       let settingValue: string | number | boolean | null = value;
       if (descriptor.type === "number") {
         const trimmed = typeof value === "string" ? value.trim() : "";
         const parsed = Number(trimmed);
         if (trimmed.length > 0 && !Number.isFinite(parsed)) {
-          throw new Error("Enter a finite number");
+          throw new Error(appSettingsMessage(locale, "Enter a finite number"));
         }
         settingValue = trimmed.length === 0 ? null : parsed;
       }
@@ -386,27 +406,30 @@ function AutosavingPluginSetting({
   const saveError = save.isError
     ? getMutationErrorMessage({
         error: save.error,
-        fallbackMessage: "Could not save this setting",
+        fallbackMessage: appSettingsMessage(
+          locale,
+          "Could not save this setting",
+        ),
       })
     : null;
   return (
     <SettingsWithControl
-      label={descriptor.label}
+      label={localizedDescriptor.label}
       labelBadge={
         descriptor.type === "string" && descriptor.secret === true
-          ? "secret"
+          ? appSettingsMessage(locale, "secret")
           : undefined
       }
       controlPlacement={isMultilineSetting(descriptor) ? "below" : "inline"}
-      {...(descriptor.description !== undefined
-        ? { description: descriptor.description }
+      {...(localizedDescriptor.description !== undefined
+        ? { description: localizedDescriptor.description }
         : {})}
     >
       <div className="space-y-1">
         <PluginSettingField
           ariaDescribedBy={saveError !== null ? messageId : undefined}
           ariaInvalid={saveError !== null}
-          descriptor={descriptor}
+          descriptor={localizedDescriptor}
           storedValue={storedValue}
           draft={draft}
           onBlur={saveDraft}
@@ -449,6 +472,13 @@ const PLUGIN_STATUSES_WITH_SETTINGS = [
 ];
 
 export function PluginSettingsPage({ pluginId }: { pluginId: string }) {
+  const locale = useAppLocale();
+  const location = useLocation();
+  const surface = resolveSettingsSurface({
+    pluginId,
+    search: location.search,
+    sectionId: null,
+  });
   const listQuery = usePluginList({ enabled: true });
   const plugin =
     listQuery.data?.plugins.find(
@@ -457,21 +487,40 @@ export function PluginSettingsPage({ pluginId }: { pluginId: string }) {
   if (listQuery.isFetching && listQuery.data === undefined) {
     return (
       <p className="text-sm text-muted-foreground" role="status">
-        Loading plugin settings…
+        {appSettingsMessage(locale, "Loading plugin settings…")}
       </p>
     );
   }
   if (plugin === null) {
     return (
       <p className="text-sm text-muted-foreground" role="status">
-        This plugin is not installed.
+        {appSettingsMessage(locale, "This plugin is not installed.")}
       </p>
     );
   }
-  return <PluginSettingsContent key={plugin.id} plugin={plugin} />;
+  return (
+    <PluginSettingsContent
+      key={`${plugin.id}:${surface}`}
+      plugin={plugin}
+      surface={surface}
+    />
+  );
 }
 
-function PluginSettingsContent({ plugin }: { plugin: PluginListItem }) {
+function PluginSettingsContent({
+  plugin,
+  surface,
+}: {
+  plugin: PluginListItem;
+  surface: SettingsSurface;
+}) {
+  const locale = useAppLocale();
+  const grokPage = plugin.id === "provider-acp" && surface === "product";
+  const description = grokPage
+    ? locale === "zh-Hans"
+      ? "选择运行 Grok 的主机，并管理该主机上的 Grok 账号。"
+      : "Choose where Grok runs and manage your Grok account on that host."
+    : plugin.description;
   const queryClient = useQueryClient();
   const { settingsSections } = usePluginSlots();
   const toggle = useMutation({
@@ -480,7 +529,11 @@ function PluginSettingsContent({ plugin }: { plugin: PluginListItem }) {
       setPluginEnabled(fetch, plugin.id, enabled),
     onError: (error, enabled) => {
       appToast.error(
-        `${enabled ? "Enabling" : "Disabling"} ${plugin.id} failed`,
+        appSettingsMessage(
+          locale,
+          enabled ? "Enabling {id} failed" : "Disabling {id} failed",
+          { id: plugin.id },
+        ),
         {
           description: error instanceof Error ? error.message : String(error),
         },
@@ -505,31 +558,44 @@ function PluginSettingsContent({ plugin }: { plugin: PluginListItem }) {
           </div>
           <div className="min-w-0">
             <h1 className="truncate text-lg font-semibold text-foreground">
-              {plugin.name ?? plugin.id}
+              {settingsPluginLabel(
+                plugin.id,
+                plugin.name ?? plugin.id,
+                surface,
+              )}
             </h1>
-            {plugin.description ? (
+            {description ? (
               <p className="truncate text-xs text-subtle-foreground">
-                {plugin.description}
+                {description}
               </p>
             ) : null}
           </div>
         </div>
-        <Switch
-          checked={enabled}
-          disabled={toggle.isPending}
-          onCheckedChange={(next) => toggle.mutate(next)}
-          aria-label={`${enabled ? "Disable" : "Enable"} ${plugin.id}`}
-        />
+        {!grokPage && (
+          <Switch
+            checked={enabled}
+            disabled={toggle.isPending}
+            onCheckedChange={(next) => toggle.mutate(next)}
+            aria-label={`${appSettingsMessage(locale, enabled ? "Disable" : "Enable")} ${plugin.id}`}
+          />
+        )}
       </header>
       <ResourceDetailStack className="mt-6">
         {enabled && plugin.enabled && hasAvailableSettings ? (
-          <ResourceDetailConfigurationSection label="Configuration">
-            <PluginSettingsDetail plugin={plugin} />
+          <ResourceDetailConfigurationSection
+            label={appSettingsMessage(locale, "Configuration")}
+          >
+            <PluginSettingsDetail plugin={plugin} surface={surface} />
           </ResourceDetailConfigurationSection>
         ) : null}
-        <ResourceDetailOverviewSection label="Plugin details">
+        <ResourceDetailOverviewSection
+          label={appSettingsMessage(locale, "Plugin details")}
+        >
           <p className="max-w-none text-sm leading-relaxed text-muted-foreground">
-            Release, capabilities, and health live on{" "}
+            {appSettingsMessage(
+              locale,
+              "Release, capabilities, and health live on",
+            )}{" "}
             <Link
               to={getPluginDetailRoutePath({
                 pluginId: plugin.id,
@@ -537,7 +603,7 @@ function PluginSettingsContent({ plugin }: { plugin: PluginListItem }) {
               })}
               className="inline-flex items-center gap-0.5 rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >
-              its plugin page
+              {appSettingsMessage(locale, "its plugin page")}
               <Icon
                 name="ChevronRight"
                 className="size-3.5 no-underline"
@@ -551,18 +617,33 @@ function PluginSettingsContent({ plugin }: { plugin: PluginListItem }) {
   );
 }
 
-export function PluginSettingsDetail({ plugin }: { plugin: PluginListItem }) {
+export function PluginSettingsDetail({
+  plugin,
+  surface = "product",
+}: {
+  plugin: PluginListItem;
+  surface?: SettingsSurface;
+}) {
   const { settingsSections } = usePluginSlots();
+  const acp = plugin.id === "provider-acp";
+  const showForm = plugin.hasSettings && (!acp || surface === "unsupported-bb");
+  const sectionIds = acp
+    ? surface === "product"
+      ? ["grok-account"]
+      : []
+    : undefined;
   const hasSettingsSections = settingsSections.some(
-    (section) => section.pluginId === plugin.id,
+    (section) =>
+      section.pluginId === plugin.id &&
+      (sectionIds === undefined || sectionIds.includes(section.id)),
   );
   const settingsAvailable =
     plugin.enabled && PLUGIN_STATUSES_WITH_SETTINGS.includes(plugin.status);
-  if (!plugin.hasSettings && !hasSettingsSections) return null;
+  if (!showForm && !hasSettingsSections) return null;
 
   return (
     <div className="space-y-6" data-testid={`plugin-detail-${plugin.id}`}>
-      {plugin.hasSettings || !settingsAvailable ? (
+      {showForm || !settingsAvailable ? (
         <ResourceDetailPanel surface="recessed" className="px-3 py-3">
           {settingsAvailable ? (
             <PluginSettingsForm key={plugin.id} pluginId={plugin.id} />
@@ -576,7 +657,7 @@ export function PluginSettingsDetail({ plugin }: { plugin: PluginListItem }) {
         </ResourceDetailPanel>
       ) : null}
       {settingsAvailable ? (
-        <PluginSettingsSections pluginId={plugin.id} />
+        <PluginSettingsSections pluginId={plugin.id} sectionIds={sectionIds} />
       ) : null}
     </div>
   );

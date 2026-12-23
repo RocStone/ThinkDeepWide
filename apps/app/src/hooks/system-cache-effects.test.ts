@@ -22,6 +22,7 @@ import {
   threadSearchQueryKey,
   threadStorageLocationQueryKey,
   threadTimelineQueryKey,
+  threadTimelineSnapshotQueryKey,
 } from "./queries/query-keys";
 import {
   invalidateRealtimeQueriesAfterServerReconnect,
@@ -104,6 +105,7 @@ describe("system cache effects", () => {
     const threadKey = threadQueryKey("thread-1");
     const threadBootstrapKey = threadDetailBootstrapQueryKey("thread-1");
     const timelineKey = threadTimelineQueryKey("thread-1");
+    const snapshotKey = threadTimelineSnapshotQueryKey("thread-1", 12);
     const conversationOutlineKey =
       threadConversationOutlineQueryKey("thread-1");
     const queuedMessagesKey = threadQueuedMessagesQueryKey("thread-1");
@@ -132,6 +134,7 @@ describe("system cache effects", () => {
     queryClient.setQueryData(threadKey, { id: "thread-1" });
     queryClient.setQueryData(threadBootstrapKey, { id: "thread-1" });
     queryClient.setQueryData(timelineKey, { rows: [] });
+    queryClient.setQueryData(snapshotKey, { rows: [] });
     queryClient.setQueryData(conversationOutlineKey, { items: [] });
     queryClient.setQueryData(queuedMessagesKey, []);
     queryClient.setQueryData(promptHistoryKey, []);
@@ -168,6 +171,7 @@ describe("system cache effects", () => {
       true,
     );
     expect(queryClient.getQueryState(timelineKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(snapshotKey)?.isInvalidated).toBe(true);
     expect(
       queryClient.getQueryState(conversationOutlineKey)?.isInvalidated,
     ).toBe(true);

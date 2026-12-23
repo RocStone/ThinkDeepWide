@@ -28,6 +28,7 @@ function surfaceIds(groupId: string): string[] {
 describe("product-map surfaces", () => {
   it("keeps app-window annotations in column-major visual reading order", () => {
     const ordered = [
+      "local-folder-picker",
       "sidebar-navigation",
       "nav-panel",
       "thread-row-status",
@@ -35,6 +36,7 @@ describe("product-map surfaces", () => {
       "sidebar-footer",
       "thread-header",
       "timeline-renderers",
+      "conversation-selection-draft-restore",
       "message-directives",
       "message-actions",
       "pending-interaction",

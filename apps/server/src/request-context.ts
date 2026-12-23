@@ -10,7 +10,7 @@ import type { Context } from "hono";
 export const TRUSTED_REMOTE_ADDRESS_CONTEXT_KEY = "bbTrustedRemoteAddress";
 const GATE_AUTH_HEADER_NAME = "x-bb-gate-auth";
 const GATE_MACHINE_ID_HEADER_NAME = "x-bb-gate-machine-id";
-type GateAuthKind = "machine" | "session";
+export type GateAuthKind = "machine" | "session";
 
 export interface GateAuthHeaderReader {
   req: { header(name: string): string | undefined };

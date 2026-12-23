@@ -32,6 +32,7 @@ import {
   type PluginSourceCodeRendererProps,
   type PluginThreadHeaderActionProps,
   type PluginThreadListProps,
+  type PluginThreadSecondaryPanelProps,
   type PluginSidebarFooterActionRegistration,
   type PluginThreadEventPayloads,
   type PluginThreadPanelProps,
@@ -158,6 +159,7 @@ const BB_PLUGIN_API_KEYS = [
   "providers",
   "ui",
   "events",
+  "experimental_helperJobs",
   "status",
   "server",
   "hosts",
@@ -207,6 +209,24 @@ const _assertAllAuthModesListed: MissingAuthMode extends never ? true : never =
 void _assertAllAuthModesListed;
 
 const THREAD_EVENT_PAYLOAD_FIELDS = {
+  "experimental_thread.turnAccepted": [
+    "thread",
+    "acceptedSequence",
+    "acceptedAt",
+    "requestSequence",
+    "clientRequestId",
+    "providerTurnId",
+    "providerExecutionThreadId",
+    "initiator",
+    "senderThreadId",
+  ],
+  "experimental_thread.turnCompleted": [
+    "thread",
+    "turnId",
+    "completedAt",
+    "completedSequence",
+    "status",
+  ],
   "thread.created": ["thread"],
   "thread.active": ["thread"],
   "thread.idle": ["thread", "lastAssistantText"],
@@ -226,7 +246,9 @@ const THREAD_EVENT_PAYLOAD_FIELDS = {
     "attemptNumber",
   ],
 } as const satisfies {
-  [E in keyof PluginThreadEventPayloads]: readonly (keyof PluginThreadEventPayloads[E])[];
+  [
+    E in keyof PluginThreadEventPayloads
+  ]: readonly (keyof PluginThreadEventPayloads[E])[];
 };
 
 type MissingThreadEventField = {
@@ -252,6 +274,7 @@ type SlotPropsByName = {
   experimental_sidebarNavigation: ExperimentalSidebarNavigationProps;
   experimental_threadList: PluginThreadListProps;
   experimental_threadHeaderAction: PluginThreadHeaderActionProps;
+  experimental_threadSecondaryPanel: PluginThreadSecondaryPanelProps;
   fileOpener: PluginFileOpenerProps;
   experimental_sourceCodeRenderer: PluginSourceCodeRendererProps;
   experimental_diffRenderer: PluginDiffRendererProps;
@@ -317,7 +340,7 @@ const FRONTEND_SLOT_PROP_FIELDS = {
   settingsSection: [],
   experimental_appOverlay: [],
   navPanel: ["subPath"],
-  threadPanelAction: ["threadId", "params"],
+  threadPanelAction: ["threadId", "params", "experimental_closePanel"],
   experimental_newThreadPanelAction: ["projectId", "params"],
   pendingInteraction: ["interaction", "submit", "cancel"],
   sidebarFooterAction: [],
@@ -342,6 +365,15 @@ const FRONTEND_SLOT_PROP_FIELDS = {
     "projectId",
     "isCompactViewport",
   ],
+  experimental_threadSecondaryPanel: [
+    "threadId",
+    "experimental_threadTitle",
+    "projectId",
+    "isCompactViewport",
+    "experimental_selectedConversationNodeId",
+    "experimental_activeConversationThreadId",
+    "experimental_focusView",
+  ],
   fileOpener: ["path", "source", "Original", "experimental_Original"],
   experimental_sourceCodeRenderer: [
     "content",
@@ -362,7 +394,13 @@ const FRONTEND_SLOT_PROP_FIELDS = {
     "experimental_Original",
   ],
   messageDirective: ["attributes", "source", "message", "openWorkspaceFile"],
-  messageAction: ["threadId", "message", "selectedText", "openPanel"],
+  messageAction: [
+    "threadId",
+    "experimental_rootThreadId",
+    "message",
+    "selectedText",
+    "openPanel",
+  ],
   commandPaletteAction: ["threadId", "projectId", "openPanel"],
   experimental_providerIcon: ["providerId", "icon"],
   experimental_timelineRenderer: [
@@ -426,7 +464,12 @@ void _assertAllSidebarFooterActionRegistrationFieldsListed;
 const MESSAGE_ACTION_REGISTRATION_FIELDS = [
   "id",
   "title",
+  "experimental_titleByLocale",
   "icon",
+  "experimental_surfaces",
+  "experimental_roles",
+  "experimental_replacesNativeFork",
+  "experimental_availability",
   "run",
 ] as const satisfies readonly (keyof PluginMessageActionRegistration)[];
 

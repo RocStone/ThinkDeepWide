@@ -15,6 +15,12 @@ interface PrepareRuntimeShellEnvOptions {
   bbExecutableDirectory: string;
   bbExecutablePath?: string;
   hostDaemonPort?: number;
+  codexSessionStateHome?: string;
+  codexSqliteHome?: string;
+  grokSessionStateHome?: string;
+  grokCliPath?: string;
+  codexAppServerCommand?: string;
+  codexAppServerArgs?: readonly string[];
   serverUrl: string;
   inheritedPath?: string;
 }
@@ -56,7 +62,7 @@ const USER_SHELL_ENV_TIMEOUT_MS = 3_000;
 const USER_SHELL_ENV_FORCE_KILL_AFTER_MS = 1_000;
 
 function getDefaultCliExecutablePath(): string {
-  return fileURLToPath(new URL("../../cli/bin/bb", import.meta.url));
+  return fileURLToPath(new URL("../../cli/bin/tdw", import.meta.url));
 }
 
 function getDefaultCliRuntimePath(): string {
@@ -81,7 +87,7 @@ async function resolveCliEntryPath(cliExecutablePath: string): Promise<string> {
   try {
     const stats = await fs.stat(cliEntryPath);
     if (!stats.isFile()) {
-      throw new Error(`Resolved bb CLI entry is not a file: ${cliEntryPath}`);
+      throw new Error(`Resolved tdw CLI entry is not a file: ${cliEntryPath}`);
     }
     if (process.platform !== "win32") {
       try {
@@ -89,7 +95,7 @@ async function resolveCliEntryPath(cliExecutablePath: string): Promise<string> {
       } catch (error) {
         if (getErrorCode(error) === "EACCES") {
           throw new Error(
-            `Resolved bb CLI entry is not executable: ${cliEntryPath}. Build @bb/cli before starting the host daemon.`,
+            `Resolved tdw CLI entry is not executable: ${cliEntryPath}. Build @bb/cli before starting the host daemon.`,
           );
         }
         throw error;
@@ -98,7 +104,7 @@ async function resolveCliEntryPath(cliExecutablePath: string): Promise<string> {
   } catch (error) {
     if (getErrorCode(error) === "ENOENT") {
       throw new Error(
-        `Missing built bb CLI entry at ${cliEntryPath}. Build @bb/cli before starting the host daemon.`,
+        `Missing built tdw CLI entry at ${cliEntryPath}. Build @bb/cli before starting the host daemon.`,
       );
     }
     throw error;
@@ -114,13 +120,13 @@ async function requireCliRuntimePath(cliRuntimePath: string): Promise<void> {
     const stats = await fs.stat(resolvedCliRuntimePath);
     if (!stats.isFile()) {
       throw new Error(
-        `Resolved bb CLI runtime is not a file: ${resolvedCliRuntimePath}`,
+        `Resolved tdw CLI runtime is not a file: ${resolvedCliRuntimePath}`,
       );
     }
   } catch (error) {
     if (getErrorCode(error) === "ENOENT") {
       throw new Error(
-        `Missing built bb CLI runtime at ${resolvedCliRuntimePath}. Build @bb/cli before starting the host daemon.`,
+        `Missing built tdw CLI runtime at ${resolvedCliRuntimePath}. Build @bb/cli before starting the host daemon.`,
       );
     }
     throw error;
@@ -399,7 +405,7 @@ export async function resolveLocalBbExecutablePath(
 }
 
 function bbExecutableFileName(): string {
-  return "bb";
+  return "tdw";
 }
 
 export function resolveBbExecutablePathInDirectory(
@@ -422,6 +428,39 @@ export function prepareRuntimeShellEnv(
     BB_CLI: bbExecutablePath,
     BB_SERVER_URL: options.serverUrl,
   };
+  assignIfDefined({
+    key: "CODEX_SESSION_STATE_HOME",
+    target: shellEnv,
+    value: options.codexSessionStateHome,
+  });
+  assignIfDefined({
+    key: "CODEX_SQLITE_HOME",
+    target: shellEnv,
+    value: options.codexSqliteHome,
+  });
+  assignIfDefined({
+    key: "GROK_SESSION_STATE_HOME",
+    target: shellEnv,
+    value: options.grokSessionStateHome,
+  });
+  assignIfDefined({
+    key: "BB_GROK_CLI_PATH",
+    target: shellEnv,
+    value: options.grokCliPath,
+  });
+  assignIfDefined({
+    key: "BB_CODEX_BRIDGE_APP_SERVER_COMMAND",
+    target: shellEnv,
+    value: options.codexAppServerCommand,
+  });
+  if (
+    options.codexAppServerArgs !== undefined &&
+    options.codexAppServerArgs.length > 0
+  ) {
+    shellEnv.BB_CODEX_BRIDGE_APP_SERVER_ARGS = JSON.stringify(
+      options.codexAppServerArgs,
+    );
+  }
   assignIfDefined({
     key: "BB_HOST_DAEMON_PORT",
     target: shellEnv,

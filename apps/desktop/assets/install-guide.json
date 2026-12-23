@@ -1,0 +1,17 @@
+{
+  "en": {
+    "title": "Install ThinkDeepWide",
+    "install": "Drag ThinkDeepWide into Applications, then open ThinkDeepWide from Applications.",
+    "trust": "If macOS cannot verify the developer or check the app for malicious software, first confirm that you downloaded it from the official ThinkDeepWide release page.",
+    "open": "After trying to open the app, go to System Settings → Privacy & Security. Scroll down to the ThinkDeepWide message, click Open Anyway, then confirm Open.",
+    "apology": "Sorry for the extra step. The developer is applying for an Apple Developer ID. Once future releases are Developer ID-signed and notarized by Apple, normal installs and updates will no longer require this step."
+  },
+  "zh": {
+    "title": "安装 ThinkDeepWide",
+    "install": "将 ThinkDeepWide 拖入“应用程序”，然后从“应用程序”中打开 ThinkDeepWide。",
+    "trust": "如果 macOS 提示无法验证开发者或无法检查恶意软件，请先确认安装包来自 ThinkDeepWide 官方发布页面。",
+    "open": "尝试打开后，前往“系统设置”→“隐私与安全性”，向下滚动，找到 ThinkDeepWide 的提示，点击“仍要打开”，然后确认“打开”。",
+    "apology": "抱歉让你多操作一步。开发者正在申请 Apple Developer ID；未来版本完成 Developer ID 签名与 Apple 公证后，正常安装和更新就不再需要你手动放行了。"
+  },
+  "releaseUrl": "https://github.com/RocStone/ThinkDeepWide/releases/latest"
+}

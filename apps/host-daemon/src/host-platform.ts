@@ -4,6 +4,7 @@ export function resolveHostPlatform(
   nodePlatform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
 ): HostPlatform {
+  if (nodePlatform === "win32") return "win32";
   if (nodePlatform === "darwin") return "darwin";
   if (nodePlatform === "linux") {
     const isWsl = env.WSL_DISTRO_NAME != null || env.WSL_INTEROP != null;

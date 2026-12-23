@@ -21,11 +21,15 @@ export const sharedViteConfig = {
   ],
   cacheDir: "node_modules/.vite/app",
   build: {
+    minify: "oxc",
+    sourcemap: false,
     reportCompressedSize: false,
     assetsInlineLimit: (filePath) =>
       filePath.includes("/workspace-open-target-icons/") ? false : undefined,
     rolldownOptions: {
+      preserveEntrySignatures: "strict",
       output: {
+        comments: { legal: true, annotation: false, jsdoc: false },
         advancedChunks: {
           groups: [
             {

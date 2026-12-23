@@ -267,8 +267,8 @@ function statusSummary(page: WorkflowRunInspectionPage) {
     finishedAt: run.finishedAt,
     history: {
       format: "jsonl",
-      pageUsage: `bb workflows history ${run.id} --cursor 0 --limit ${DEFAULT_HISTORY_LIMIT}`,
-      fileUsage: `mkdir -p "$BB_THREAD_STORAGE/workflows" && bb workflows history ${run.id} --cursor 0 --limit ${DEFAULT_HISTORY_LIMIT} > "$BB_THREAD_STORAGE/workflows/${run.id}.jsonl"`,
+      pageUsage: `tdw workflows history ${run.id} --cursor 0 --limit ${DEFAULT_HISTORY_LIMIT}`,
+      fileUsage: `mkdir -p "$BB_THREAD_STORAGE/workflows" && tdw workflows history ${run.id} --cursor 0 --limit ${DEFAULT_HISTORY_LIMIT} > "$BB_THREAD_STORAGE/workflows/${run.id}.jsonl"`,
     },
   };
 }
@@ -358,34 +358,34 @@ export function registerWorkflowCli(
         name: "run",
         summary: "Start a workflow and return immediately",
         usage:
-          "bb workflows run (--script '<javascript>'|--file <path>|--name <name>) [--args '<json>'] [--resume <run-id>]",
+          "tdw workflows run (--script '<javascript>'|--file <path>|--name <name>) [--args '<json>'] [--resume <run-id>]",
       },
       {
         name: "validate",
         summary: "Validate workflow source and literal model selections",
         usage:
-          "bb workflows validate (--script '<javascript>'|--file <path>|--name <name>)",
+          "tdw workflows validate (--script '<javascript>'|--file <path>|--name <name>)",
       },
       {
         name: "status",
         summary: "Show a compact workflow run summary",
-        usage: "bb workflows status <run-id>",
+        usage: "tdw workflows status <run-id>",
       },
       {
         name: "history",
         summary: "Read one JSONL page of workflow run and call history",
         usage:
-          "bb workflows history <run-id> [--cursor <call-index>] [--limit <1-100>]",
+          "tdw workflows history <run-id> [--cursor <call-index>] [--limit <1-100>]",
       },
       {
         name: "list",
         summary: "List recent project workflow runs",
-        usage: "bb workflows list [--limit <1-50>]",
+        usage: "tdw workflows list [--limit <1-50>]",
       },
       {
         name: "stop",
         summary: "Cancel a workflow run",
-        usage: "bb workflows stop <run-id>",
+        usage: "tdw workflows stop <run-id>",
       },
     ],
     async run(argv, ctx) {
@@ -517,7 +517,7 @@ export function registerWorkflowCli(
           return success({ runId, stopped: await service.stop(runId) });
         }
         return failure(
-          "Usage: bb workflows <run|validate|status|history|list|stop> [options]",
+          "Usage: tdw workflows <run|validate|status|history|list|stop> [options]",
         );
       } catch (error) {
         return failure(error instanceof Error ? error.message : String(error));

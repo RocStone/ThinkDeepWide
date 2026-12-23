@@ -8,6 +8,7 @@ import { formatPendingInteractionSubjectDetailLines } from "@bb/core-ui";
 import type { PendingInteraction } from "@bb/domain";
 import {
   isApprovalPendingInteractionPayload,
+  isComputerUsePendingInteractionPayload,
   isPluginExtensionInteractionRequestPayload,
   isUserQuestionPendingInteractionPayload,
   parseExtensionKind,
@@ -77,7 +78,8 @@ function truncateChildThreadBlockerSummary(summary: string): string {
 function pluginFormTitleLines(interaction: PendingInteraction): string[] {
   const { payload } = interaction;
   return isApprovalPendingInteractionPayload(payload) ||
-    isUserQuestionPendingInteractionPayload(payload)
+    isUserQuestionPendingInteractionPayload(payload) ||
+    isComputerUsePendingInteractionPayload(payload)
     ? []
     : [payload.title];
 }

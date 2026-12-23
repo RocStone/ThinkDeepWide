@@ -19,6 +19,7 @@ import {
   dispatchCommand,
   dispatchOnlineRpcCommand,
 } from "../../src/command-dispatch.js";
+import { resolveBbeCodexStoragePaths } from "../../src/codex-storage-paths.js";
 import type { FetchProjectAttachment } from "../../src/project-attachments.js";
 import { RuntimeManager } from "../../src/runtime-manager.js";
 import {
@@ -62,6 +63,55 @@ function nextClientRequestId(): ClientTurnRequestId {
 }
 
 describe("thread command dispatch", () => {
+  it("forwards the stable Provider Turn cutoff for a historical fork", async () => {
+    const harness = createHarness();
+
+    await expect(
+      dispatchCommand(
+        {
+          bridgeLaunch: DISPATCH_TEST_BRIDGE_LAUNCH,
+          type: "thread.start",
+          environmentId: "env-historical-fork",
+          threadId: "thread-historical-fork",
+          workspaceContext: {
+            workspacePath: "/tmp/env-historical-fork",
+            workspaceProvisionType: "unmanaged",
+          },
+          projectId: "project-historical-fork",
+          providerId: "codex",
+          requestId: nextClientRequestId(),
+          input: [],
+          options: {
+            model: "gpt-5",
+            serviceTier: "default",
+            reasoningLevel: "medium",
+            providerOptions: {},
+            permissionMode: "full",
+            permissionScope: "full",
+            approvalReviewer: null,
+            permissionEscalation: null,
+          },
+          instructions: "Be a helpful coding agent.",
+          dynamicTools: [],
+          contributedEnv: [],
+          injectedSkillSources: [],
+          instructionMode: "append",
+          fork: {
+            sourceProviderThreadId: "provider-parent",
+            sourceProviderCheckpointId: "provider-turn-accepted",
+          },
+        },
+        harness.dispatchOptions(),
+      ),
+    ).resolves.toMatchObject({
+      providerThreadId: "provider-thread-historical-fork",
+    });
+    expect(harness.runtimeState.startedFork).toEqual({
+      sourceProviderThreadId: "provider-parent",
+      sourceProviderCheckpointId: "provider-turn-accepted",
+    });
+  });
+
   it("evicts stale runtime and rejects thread.start when the loaded runtime path differs from workspaceContext", async () => {
     const harness = createHarness({ workspacePath: "/tmp/env-loaded" });
     await harness.manager.ensureEnvironment({
@@ -1392,6 +1442,445 @@ describe("thread command dispatch", () => {
     expect(harness.runtimeState.archivedProviderThreadId).toBe(
       "provider-archive",
     );
+  });
+
+  it("permanently deletes a Codex execution Thread from isolated session state without touching CODEX_HOME", async () => {
+    const harness = createHarness();
+    const dataDir = await makeTempDir("bb-thread-delete-codex-data-");
+    const codexSessionStateHome = resolveBbeCodexStoragePaths({
+      dataDir,
+    }).sessionStateHome;
+    const codexHome = await makeTempDir("bb-thread-delete-codex-home-");
+    const threadStorageRootPath = await makeTempDir(
+      "bb-thread-delete-cleanup-",
+    );
+    const threadId = "thread-delete-cleanup";
+    const deletedThreadPath = path.join(threadStorageRootPath, threadId);
+    const siblingPath = path.join(threadStorageRootPath, "thread-sibling");
+    const writerLockDirectory = path.join(
+      codexSessionStateHome,
+      "thread-writer-locks",
+    );
+    const shellSnapshotDirectory = path.join(
+      codexSessionStateHome,
+      "shell_snapshots",
+    );
+    const writerLockPath = path.join(
+      writerLockDirectory,
+      "provider-delete-cleanup.lock",
+    );
+    const shellSnapshotPath = path.join(
+      shellSnapshotDirectory,
+      "provider-delete-cleanup.123456.sh",
+    );
+    const siblingWriterLockPath = path.join(
+      writerLockDirectory,
+      "provider-delete-cleanup-sibling.lock",
+    );
+    const siblingShellSnapshotPath = path.join(
+      shellSnapshotDirectory,
+      "provider-delete-cleanup-sibling.123456.sh",
+    );
+    const authWriterLockPath = path.join(
+      codexHome,
+      "thread-writer-locks",
+      "provider-delete-cleanup.lock",
+    );
+    const authShellSnapshotPath = path.join(
+      codexHome,
+      "shell_snapshots",
+      "provider-delete-cleanup.123456.sh",
+    );
+    const authJsonPath = path.join(codexHome, "auth.json");
+    await Promise.all([
+      fs.mkdir(deletedThreadPath),
+      fs.mkdir(siblingPath),
+      fs.mkdir(writerLockDirectory, { recursive: true }),
+      fs.mkdir(shellSnapshotDirectory, { recursive: true }),
+      fs.mkdir(path.dirname(authWriterLockPath), { recursive: true }),
+      fs.mkdir(path.dirname(authShellSnapshotPath), { recursive: true }),
+    ]);
+    await Promise.all([
+      fs.writeFile(path.join(deletedThreadPath, "private.txt"), "remove"),
+      fs.writeFile(path.join(siblingPath, "private.txt"), "keep"),
+      fs.writeFile(writerLockPath, "remove"),
+      fs.writeFile(shellSnapshotPath, "remove"),
+      fs.writeFile(siblingWriterLockPath, "keep"),
+      fs.writeFile(siblingShellSnapshotPath, "keep"),
+      fs.writeFile(authWriterLockPath, "keep"),
+      fs.writeFile(authShellSnapshotPath, "keep"),
+      fs.writeFile(authJsonPath, "keep"),
+    ]);
+
+    const command: Extract<
+      HostDaemonCommand,
+      { type: "thread.delete_cleanup" }
+    > = {
+      type: "thread.delete_cleanup",
+      environmentId: "env-delete-cleanup",
+      threadId,
+      providerId: "codex",
+      providerSessionId: "codex-session-delete-cleanup",
+      providerThreadId: "provider-delete-cleanup",
+    };
+
+    const previousCodexHome = process.env.CODEX_HOME;
+    process.env.CODEX_HOME = codexHome;
+    try {
+      const dispatchOptions = harness.dispatchOptions({
+        dataDir,
+        codexSessionStateHome,
+        threadStorageRootPath,
+      });
+      await expect(dispatchCommand(command, dispatchOptions)).resolves.toEqual({
+        disposition: "deleted",
+      });
+      expect(harness.provisions).toEqual([]);
+      expect(harness.runtimeState.deletedThreadId).toBe(threadId);
+      expect(harness.runtimeState.deletedProviderId).toBe("codex");
+      expect(harness.runtimeState.deletedProviderThreadId).toBe(
+        "provider-delete-cleanup",
+      );
+      await expect(fs.stat(deletedThreadPath)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      await expect(
+        fs.readFile(path.join(siblingPath, "private.txt"), "utf8"),
+      ).resolves.toBe("keep");
+      await expect(fs.stat(writerLockPath)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      await expect(fs.stat(shellSnapshotPath)).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      await expect(fs.readFile(siblingWriterLockPath, "utf8")).resolves.toBe(
+        "keep",
+      );
+      await expect(fs.readFile(siblingShellSnapshotPath, "utf8")).resolves.toBe(
+        "keep",
+      );
+      await expect(fs.readFile(authWriterLockPath, "utf8")).resolves.toBe(
+        "keep",
+      );
+      await expect(fs.readFile(authShellSnapshotPath, "utf8")).resolves.toBe(
+        "keep",
+      );
+      await expect(fs.readFile(authJsonPath, "utf8")).resolves.toBe("keep");
+
+      await expect(dispatchCommand(command, dispatchOptions)).resolves.toEqual({
+        disposition: "deleted",
+      });
+    } finally {
+      if (previousCodexHome === undefined) {
+        delete process.env.CODEX_HOME;
+      } else {
+        process.env.CODEX_HOME = previousCodexHome;
+      }
+    }
+  });
+
+  it("keeps Codex and bb private artifacts when provider deletion fails", async () => {
+    const harness = createHarness();
+    const codexSessionStateHome = await makeTempDir(
+      "bb-thread-delete-failure-codex-session-state-",
+    );
+    const threadStorageRootPath = await makeTempDir(
+      "bb-thread-delete-failure-storage-",
+    );
+    const threadId = "thread-delete-failure";
+    const providerThreadId = "provider-delete-failure";
+    const deletedThreadPath = path.join(threadStorageRootPath, threadId);
+    const shellSnapshotPath = path.join(
+      codexSessionStateHome,
+      "shell_snapshots",
+      `${providerThreadId}.123456.sh`,
+    );
+    await Promise.all([
+      fs.mkdir(deletedThreadPath),
+      fs.mkdir(path.dirname(shellSnapshotPath), { recursive: true }),
+    ]);
+    await Promise.all([
+      fs.writeFile(path.join(deletedThreadPath, "private.txt"), "keep"),
+      fs.writeFile(shellSnapshotPath, "keep"),
+    ]);
+    harness.runtime.deleteThread = async () => {
+      throw new Error("induced provider delete failure");
+    };
+
+    await expect(
+      dispatchCommand(
+        {
+          type: "thread.delete_cleanup",
+          environmentId: "env-delete-failure",
+          threadId,
+          providerId: "codex",
+          providerSessionId: "codex-session-delete-failure",
+          providerThreadId,
+        },
+        harness.dispatchOptions({
+          codexSessionStateHome,
+          threadStorageRootPath,
+        }),
+      ),
+    ).rejects.toThrow("induced provider delete failure");
+    expect(harness.runtimeState.archivedThreadId).toBeUndefined();
+    await expect(
+      fs.readFile(path.join(deletedThreadPath, "private.txt"), "utf8"),
+    ).resolves.toBe("keep");
+    await expect(fs.readFile(shellSnapshotPath, "utf8")).resolves.toBe("keep");
+  });
+
+  it("archives a Codex execution Thread retained by descendant history", async () => {
+    const harness = createHarness();
+    const codexSessionStateHome = await makeTempDir(
+      "bb-thread-retained-codex-session-state-",
+    );
+    const threadStorageRootPath = await makeTempDir(
+      "bb-thread-retained-storage-",
+    );
+    const threadId = "thread-retained-ancestor";
+    const providerThreadId = "provider-retained-ancestor";
+    const deletedThreadPath = path.join(threadStorageRootPath, threadId);
+    const shellSnapshotPath = path.join(
+      codexSessionStateHome,
+      "shell_snapshots",
+      `${providerThreadId}.123456.sh`,
+    );
+    await Promise.all([
+      fs.mkdir(deletedThreadPath),
+      fs.mkdir(path.dirname(shellSnapshotPath), { recursive: true }),
+    ]);
+    await Promise.all([
+      fs.writeFile(path.join(deletedThreadPath, "private.txt"), "remove"),
+      fs.writeFile(shellSnapshotPath, "remove"),
+    ]);
+    harness.runtime.deleteThread = async () => {
+      throw new Error(
+        `cannot delete thread ${providerThreadId}: forked history still references it`,
+      );
+    };
+
+    await expect(
+      dispatchCommand(
+        {
+          type: "thread.delete_cleanup",
+          environmentId: "env-retained-ancestor",
+          threadId,
+          providerId: "codex",
+          providerSessionId: "codex-session-retained-ancestor",
+          providerThreadId,
+        },
+        harness.dispatchOptions({
+          codexSessionStateHome,
+          threadStorageRootPath,
+        }),
+      ),
+    ).resolves.toEqual({ disposition: "retained" });
+    expect(harness.runtimeState.archivedThreadId).toBe(threadId);
+    expect(harness.runtimeState.archivedProviderId).toBe("codex");
+    expect(harness.runtimeState.archivedProviderThreadId).toBe(
+      providerThreadId,
+    );
+    await expect(fs.stat(deletedThreadPath)).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(fs.stat(shellSnapshotPath)).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  });
+
+  it("keeps private artifacts when retained-ancestor archival fails", async () => {
+    const harness = createHarness();
+    const codexSessionStateHome = await makeTempDir(
+      "bb-thread-retained-failure-codex-session-state-",
+    );
+    const threadStorageRootPath = await makeTempDir(
+      "bb-thread-retained-failure-storage-",
+    );
+    const threadId = "thread-retained-failure";
+    const providerThreadId = "provider-retained-failure";
+    const deletedThreadPath = path.join(threadStorageRootPath, threadId);
+    const shellSnapshotPath = path.join(
+      codexSessionStateHome,
+      "shell_snapshots",
+      `${providerThreadId}.123456.sh`,
+    );
+    await Promise.all([
+      fs.mkdir(deletedThreadPath),
+      fs.mkdir(path.dirname(shellSnapshotPath), { recursive: true }),
+    ]);
+    await Promise.all([
+      fs.writeFile(path.join(deletedThreadPath, "private.txt"), "keep"),
+      fs.writeFile(shellSnapshotPath, "keep"),
+    ]);
+    harness.runtime.deleteThread = async () => {
+      throw new Error(
+        `cannot delete thread ${providerThreadId}: forked history still references it`,
+      );
+    };
+    harness.runtime.archiveThread = async () => {
+      throw new Error("induced retained ancestor archive failure");
+    };
+
+    await expect(
+      dispatchCommand(
+        {
+          type: "thread.delete_cleanup",
+          environmentId: "env-retained-failure",
+          threadId,
+          providerId: "codex",
+          providerSessionId: "codex-session-retained-failure",
+          providerThreadId,
+        },
+        harness.dispatchOptions({
+          codexSessionStateHome,
+          threadStorageRootPath,
+        }),
+      ),
+    ).rejects.toThrow("induced retained ancestor archive failure");
+    await expect(
+      fs.readFile(path.join(deletedThreadPath, "private.txt"), "utf8"),
+    ).resolves.toBe("keep");
+    await expect(fs.readFile(shellSnapshotPath, "utf8")).resolves.toBe("keep");
+  });
+
+  it("deletes a legacy Codex execution Thread without a session snapshot", async () => {
+    const harness = createHarness();
+    const threadStorageRootPath = await makeTempDir(
+      "bb-thread-delete-cleanup-missing-session-",
+    );
+    const threadId = "thread-delete-missing-session";
+    const deletedThreadPath = path.join(threadStorageRootPath, threadId);
+    await fs.mkdir(deletedThreadPath);
+
+    await expect(
+      dispatchCommand(
+        {
+          type: "thread.delete_cleanup",
+          environmentId: "env-delete-cleanup",
+          threadId,
+          providerId: "codex",
+          providerSessionId: null,
+          providerThreadId: "provider-thread-without-session",
+        },
+        harness.dispatchOptions({ threadStorageRootPath }),
+      ),
+    ).resolves.toEqual({ disposition: "deleted" });
+    expect(harness.runtimeState.deletedThreadId).toBe(threadId);
+    expect(harness.runtimeState.deletedProviderId).toBe("codex");
+    expect(harness.runtimeState.deletedProviderThreadId).toBe(
+      "provider-thread-without-session",
+    );
+    await expect(fs.stat(deletedThreadPath)).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  });
+
+  it("releases a resident provider writer before deleted Thread maintenance", async () => {
+    const dataDir = await makeTempDir("bb-thread-delete-writer-data-");
+    const threadStorageRootPath = await makeTempDir(
+      "bb-thread-delete-writer-storage-",
+    );
+    const threadId = "thread-delete-writer";
+    const providerThreadId = "provider-thread-delete-writer";
+    const environmentRuntime = createFakeRuntime();
+    const maintenanceRuntime = createFakeRuntime();
+    const workspace = createFakeWorkspace("/tmp/env-delete-writer").workspace;
+    let runtimeCreationCount = 0;
+    const manager = new RuntimeManager({
+      provisionWorkspace: async () => workspace,
+      createRuntime: () => {
+        runtimeCreationCount += 1;
+        return runtimeCreationCount === 1
+          ? environmentRuntime.runtime
+          : maintenanceRuntime.runtime;
+      },
+    });
+    await manager.ensureEnvironment({
+      environmentId: "env-delete-writer",
+      workspacePath: workspace.path,
+    });
+    environmentRuntime.threadControls.setProviderSession(threadId, {
+      providerId: "fake",
+      providerThreadId,
+    });
+    const deleteThread = maintenanceRuntime.runtime.deleteThread;
+    maintenanceRuntime.runtime.deleteThread = async (args) => {
+      if (environmentRuntime.runtime.hasThread(threadId)) {
+        throw new Error(`${providerThreadId} already has an active writer`);
+      }
+      await deleteThread(args);
+    };
+
+    const deletedThreadPath = path.join(threadStorageRootPath, threadId);
+    const siblingPath = path.join(threadStorageRootPath, "thread-sibling");
+    await Promise.all([fs.mkdir(deletedThreadPath), fs.mkdir(siblingPath)]);
+
+    await expect(
+      dispatchCommand(
+        {
+          type: "thread.delete_cleanup",
+          environmentId: "env-delete-writer",
+          threadId,
+          providerId: "fake",
+          providerSessionId: null,
+          providerThreadId,
+        },
+        makeDispatchOptions({
+          dataDir,
+          runtimeManager: manager,
+          threadStorageRootPath,
+        }),
+      ),
+    ).resolves.toEqual({ disposition: "deleted" });
+
+    expect(environmentRuntime.state.stoppedThreadId).toBe(threadId);
+    expect(environmentRuntime.runtime.hasThread(threadId)).toBe(false);
+    expect(maintenanceRuntime.state.deletedThreadId).toBe(threadId);
+    expect(maintenanceRuntime.state.deletedProviderThreadId).toBe(
+      providerThreadId,
+    );
+    await expect(fs.stat(deletedThreadPath)).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(fs.stat(siblingPath)).resolves.toBeDefined();
+  });
+
+  it("removes private storage without a provider session and rejects escaped Thread identifiers", async () => {
+    const harness = createHarness();
+    const threadStorageRootPath = await makeTempDir(
+      "bb-thread-delete-cleanup-no-provider-",
+    );
+    const threadId = "thread-no-provider";
+    await fs.mkdir(path.join(threadStorageRootPath, threadId));
+    await expect(
+      dispatchCommand(
+        {
+          type: "thread.delete_cleanup",
+          environmentId: "env-delete-cleanup",
+          threadId,
+          providerId: "fake",
+          providerSessionId: null,
+          providerThreadId: null,
+        },
+        harness.dispatchOptions({ threadStorageRootPath }),
+      ),
+    ).resolves.toEqual({ disposition: "deleted" });
+    expect(harness.runtimeState.archivedThreadId).toBeUndefined();
+
+    await expect(
+      dispatchCommand(
+        {
+          type: "thread.delete_cleanup",
+          environmentId: "env-delete-cleanup",
+          threadId: "../thread-sibling",
+          providerId: "fake",
+          providerSessionId: null,
+          providerThreadId: null,
+        },
+        harness.dispatchOptions({ threadStorageRootPath }),
+      ),
+    ).rejects.toMatchObject({ code: "invalid_path" });
   });
 
   it("forgets archived runtime threads so later sends resume the provider thread", async () => {

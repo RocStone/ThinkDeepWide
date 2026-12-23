@@ -34,6 +34,7 @@ const allEventTypes: readonly ThreadLifecycleEventType[] = [
   "run.preparing",
   "run.started",
   "run.succeeded",
+  "run.recovered",
   "run.failed",
   "stop.requested",
   "stop.settled",
@@ -102,6 +103,7 @@ describe("THREAD_LIFECYCLE table", () => {
       error: {
         "run.preparing": "starting",
         "run.started": "active",
+        "run.recovered": "idle",
       },
     });
   });
@@ -111,6 +113,7 @@ describe("THREAD_LIFECYCLE table", () => {
       "run.preparing": { notArchived: true, notDeleted: true },
       "run.started": { notArchived: true, notDeleted: true },
       "run.succeeded": {},
+      "run.recovered": { notArchived: true, notDeleted: true },
       "run.failed": { notDeleted: true },
       "stop.requested": {},
       "stop.settled": {},

@@ -108,7 +108,7 @@ describe("Plugin Guide agent references", () => {
     ]);
     expect(document.body.textContent).toBe(
       "Build a plugin that uses @Inline actions " +
-        "Build a plugin that uses @Thread side-panel tabs ",
+        "Build a plugin that uses @Thread side panels ",
     );
   });
 

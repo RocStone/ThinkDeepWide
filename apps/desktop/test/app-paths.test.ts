@@ -59,6 +59,6 @@ describe("desktop app paths", () => {
         packagedIconFileName: "icon-nightly.png",
         paths,
       }),
-    ).toBe("/checkout/apps/desktop/assets/icon-dev.png");
+    ).toBe("/checkout/apps/desktop/assets/thinkdeepwide/icon-1024.png");
   });
 });

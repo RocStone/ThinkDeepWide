@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   definePluginApp,
   experimental_useCodeTheme,
@@ -7,7 +13,11 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import type * as MonacoNs from "monaco-editor";
 import type { rpcContract } from "./server.js";
-import { CLAIMED_EXTENSIONS, languageForPath } from "./lib/languages.js";
+import {
+  CLAIMED_EXTENSIONS,
+  isMarkdownPath,
+  languageForPath,
+} from "./lib/languages.js";
 import {
   loadMonaco,
   overflowWidgetsNode,
@@ -15,9 +25,15 @@ import {
 } from "./lib/monaco-loader.js";
 import { applyCodeTheme, editorBackground } from "./lib/monaco-theme.js";
 import { cn } from "@bb/shared-ui/lib/utils";
-import { FileToolbar, type SaveIndicator } from "./components/FileToolbar.js";
+import {
+  FileToolbar,
+  type FileViewMode,
+  type SaveIndicator,
+} from "./components/FileToolbar.js";
 import { FileTreePanel } from "./components/FileTreePanel.js";
 import type { FlatEntry } from "./lib/file-tree.js";
+import { readStoredFilesOpen, storeFilesOpen } from "./lib/file-tree-width.js";
+import { MarkdownPreviewPane } from "./lib/markdown-preview.js";
 import {
   EDITOR_COMMANDS,
   forgetEditor,
@@ -26,14 +42,22 @@ import {
   runEditorCommand,
 } from "./lib/editor-commands.js";
 
-type SaveState =
-  | { kind: "clean" }
-  | { kind: "dirty" }
-  | { kind: "saving" }
-  | { kind: "error"; message: string }
-  | { kind: "conflict" };
+import {
+  fileDraftKey,
+  readFileDraftSnapshot,
+  subscribeFileDraft,
+  updateFileDraft,
+  discardFileDraft,
+  saveFileDraft,
+  waitForFileDraftSave,
+  type FileSaveState as SaveState,
+} from "./lib/file-draft-store.js";
 
-function MonacoFileOpener({ path, source, Original }: PluginFileOpenerProps) {
+export function MonacoFileOpener({
+  path,
+  source,
+  Original,
+}: PluginFileOpenerProps) {
   const rpc = useRpc<typeof rpcContract>();
   const codeTheme = experimental_useCodeTheme();
   const codeThemeRef = useRef(codeTheme);
@@ -46,13 +70,24 @@ function MonacoFileOpener({ path, source, Original }: PluginFileOpenerProps) {
   useEffect(() => setActivePath(path), [path]);
 
   const sha256Ref = useRef<string | null>(null);
-  const saveStateRef = useRef<SaveState>({ kind: "clean" });
-
-  const [saveState, setSaveStateValue] = useState<SaveState>({ kind: "clean" });
+  const draftKey = fileDraftKey(source, activePath);
+  const subscribe = useCallback(
+    (listener: () => void) => subscribeFileDraft(draftKey, listener),
+    [draftKey],
+  );
+  const getSnapshot = useCallback(
+    () => readFileDraftSnapshot(draftKey),
+    [draftKey],
+  );
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const saveState = snapshot.saveState;
+  const applyingContent = useRef(false);
+  const [reloadError, setReloadError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [pendingDiscard, setPendingDiscard] = useState(false);
-  const [isFilesOpen, setIsFilesOpen] = useState(false);
-  const [pendingOpen, setPendingOpen] = useState<string | null>(null);
+  const [isFilesOpen, setIsFilesOpen] = useState(readStoredFilesOpen);
+  const [viewMode, setViewMode] = useState<FileViewMode>("source");
+  const [previewContent, setPreviewContent] = useState("");
   const [tree, setTree] = useState<{
     entries: readonly FlatEntry[];
     root: string;
@@ -73,36 +108,28 @@ function MonacoFileOpener({ path, source, Original }: PluginFileOpenerProps) {
     | { kind: "error"; message: string }
   >({ kind: "loading" });
 
-  const setSaveState = useCallback((next: SaveState) => {
-    saveStateRef.current = next;
-    setSaveStateValue(next);
-  }, []);
-
-  const save = useCallback(async () => {
-    const editor = editorRef.current;
-    if (!editor) return;
-    if (saveStateRef.current.kind === "saving") return;
-    setSaveState({ kind: "saving" });
-    try {
-      const result = await rpc.call("write", {
-        path: activePath,
-        source,
-        content: editor.getValue(),
-        expectedSha256: sha256Ref.current,
-      });
-      if (result.outcome === "conflict") {
-        setSaveState({ kind: "conflict" });
-        return;
-      }
-      sha256Ref.current = result.sha256;
-      setSaveState({ kind: "clean" });
-    } catch (error) {
-      setSaveState({
-        kind: "error",
-        message: error instanceof Error ? error.message : "Save failed",
-      });
-    }
-  }, [activePath, rpc, setSaveState, source]);
+  const writeDraft = useCallback(
+    (overwrite = false) => {
+      const editor = editorRef.current;
+      return saveFileDraft(
+        draftKey,
+        async (content, expectedSha256) => {
+          const result = await rpc.call("write", {
+            path: activePath,
+            source,
+            content,
+            expectedSha256,
+          });
+          if (result.outcome === "written" && editorRef.current === editor)
+            sha256Ref.current = result.sha256;
+          return result;
+        },
+        overwrite,
+      );
+    },
+    [activePath, draftKey, rpc, source],
+  );
+  const save = useCallback(() => writeDraft(), [writeDraft]);
 
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -110,27 +137,49 @@ function MonacoFileOpener({ path, source, Original }: PluginFileOpenerProps) {
   const reloadFromDisk = useCallback(async () => {
     const editor = editorRef.current;
     if (!editor) return;
+    const requestedDraft = readFileDraftSnapshot(draftKey).draft;
     setIsRefreshing(true);
+    setReloadError(null);
     try {
+      await waitForFileDraftSave(draftKey);
+      if (editorRef.current !== editor) return;
+      const before = readFileDraftSnapshot(draftKey);
+      if (
+        before.draft !== null &&
+        before.draft.content !== requestedDraft?.content
+      ) {
+        setReloadError(
+          "The draft changed while reloading. Your edits have been retained; reload again to discard them.",
+        );
+        return;
+      }
       const file = await rpc.call("read", { path: activePath, source });
-      if (file.kind !== "text") return;
+      if (editorRef.current !== editor) return;
+      if (file.kind !== "text")
+        throw new Error("This file can no longer be opened as text.");
+      if (readFileDraftSnapshot(draftKey) !== before) {
+        setReloadError(
+          "The draft changed while reloading. Your edits have been retained; reload again to discard them.",
+        );
+        return;
+      }
+      applyingContent.current = true;
       sha256Ref.current = file.sha256;
       editor.setValue(file.content);
-      setSaveState({ kind: "clean" });
+      setPreviewContent(file.content);
+      applyingContent.current = false;
+      discardFileDraft(draftKey);
     } catch (error) {
-      setSaveState({
-        kind: "error",
-        message: error instanceof Error ? error.message : "Reload failed",
-      });
+      if (editorRef.current === editor)
+        setReloadError(
+          error instanceof Error ? error.message : "Reload failed",
+        );
     } finally {
-      setIsRefreshing(false);
+      if (editorRef.current === editor) setIsRefreshing(false);
     }
-  }, [activePath, rpc, setSaveState, source]);
+  }, [activePath, draftKey, rpc, source]);
 
-  const treeRequestedRef = useRef(false);
-  useEffect(() => {
-    if (!isFilesOpen || treeRequestedRef.current) return;
-    treeRequestedRef.current = true;
+  const loadTree = useCallback(() => {
     let cancelled = false;
     setTree((current) => ({ ...current, isLoading: true, error: null }));
     void rpc
@@ -147,7 +196,6 @@ function MonacoFileOpener({ path, source, Original }: PluginFileOpenerProps) {
       })
       .catch((error: unknown) => {
         if (cancelled) return;
-        treeRequestedRef.current = false;
         setTree({
           entries: [],
           root: "",
@@ -160,60 +208,80 @@ function MonacoFileOpener({ path, source, Original }: PluginFileOpenerProps) {
     return () => {
       cancelled = true;
     };
-  }, [isFilesOpen, rpc, source]);
+  }, [rpc, source]);
+
+  useEffect(() => {
+    if (!isFilesOpen) return;
+    return loadTree();
+  }, [isFilesOpen, loadTree]);
+
+  const toggleFiles = useCallback(() => {
+    setIsFilesOpen((open) => {
+      const next = !open;
+      storeFilesOpen(next);
+      return next;
+    });
+  }, []);
+
+  const createPath = useCallback(
+    async (nextPath: string, kind: "file" | "directory") => {
+      const created = await rpc.call("create", {
+        path: nextPath,
+        source,
+        kind,
+      });
+      loadTree();
+      if (kind === "file") {
+        setActivePath(created.path);
+      }
+    },
+    [loadTree, rpc, source],
+  );
 
   const openFromTree = useCallback(
     (next: string) => {
       if (next === activePath) return;
-      if (saveStateRef.current.kind === "dirty") {
-        setPendingOpen(next);
-        return;
-      }
       setActivePath(next);
     },
     [activePath],
   );
 
   const requestRefresh = useCallback(() => {
-    if (saveStateRef.current.kind === "dirty") {
+    if (readFileDraftSnapshot(draftKey).draft !== null) {
       setPendingDiscard(true);
       return;
     }
     void reloadFromDisk();
-  }, [reloadFromDisk]);
+  }, [draftKey, reloadFromDisk]);
 
-  const overwrite = useCallback(async () => {
-    sha256Ref.current = null;
+  const overwrite = useCallback(() => writeDraft(true), [writeDraft]);
+
+  useEffect(() => {
+    const draft = snapshot.draft;
     const editor = editorRef.current;
-    if (!editor) return;
-    setSaveState({ kind: "saving" });
-    try {
-      const result = await rpc.call("write", {
-        path: activePath,
-        source,
-        content: editor.getValue(),
-        expectedSha256: null,
-      });
-      if (result.outcome === "conflict") {
-        setSaveState({ kind: "conflict" });
-        return;
-      }
-      sha256Ref.current = result.sha256;
-      setSaveState({ kind: "clean" });
-    } catch (error) {
-      setSaveState({
-        kind: "error",
-        message: error instanceof Error ? error.message : "Save failed",
-      });
+    if (!draft || !editor) return;
+    sha256Ref.current = draft.baseSha256;
+    if (editor.getValue() !== draft.content) {
+      applyingContent.current = true;
+      editor.setValue(draft.content);
+      applyingContent.current = false;
+      setPreviewContent(draft.content);
     }
-  }, [activePath, rpc, setSaveState, source]);
+  }, [snapshot]);
 
   useEffect(() => {
     let disposed = false;
     setStatus({ kind: "loading" });
+    setPendingDiscard(false);
+    setReloadError(null);
+    setIsRefreshing(false);
 
     void (async () => {
       try {
+        // A previous opener can still be saving after its editor was disposed.
+        // Read only once that write settles so both the text and hash are current.
+        await waitForFileDraftSave(draftKey);
+        if (disposed) return;
         const [{ baseUrl }, file] = await Promise.all([
           rpc.call("assets"),
           rpc.call("read", { path: activePath, source }),
@@ -230,11 +298,14 @@ function MonacoFileOpener({ path, source, Original }: PluginFileOpenerProps) {
         if (!container) return;
         monacoRef.current = monaco;
 
-        sha256Ref.current = file.sha256;
+        const draft = readFileDraftSnapshot(draftKey).draft;
+        const content = draft?.content ?? file.content;
+        sha256Ref.current = draft?.baseSha256 ?? file.sha256;
+        setPreviewContent(content);
         const applied = applyCodeTheme(monaco, codeThemeRef.current);
         setOverflowWidgetsTheme(applied.base);
         const editor = monaco.editor.create(container, {
-          value: file.content,
+          value: content,
           language: languageForPath(activePath),
           automaticLayout: true,
           lineNumbers: "on",
@@ -261,9 +332,13 @@ function MonacoFileOpener({ path, source, Original }: PluginFileOpenerProps) {
         setStatus({ kind: "ready" });
 
         editor.onDidChangeModelContent(() => {
-          if (saveStateRef.current.kind === "clean") {
-            setSaveState({ kind: "dirty" });
-          }
+          if (applyingContent.current) return;
+          const baseSha256 =
+            readFileDraftSnapshot(draftKey).draft?.baseSha256 ??
+            sha256Ref.current;
+          if (baseSha256 !== null)
+            updateFileDraft(draftKey, editor.getValue(), baseSha256);
+          setPreviewContent(editor.getValue());
         });
         editor.addCommand(
           monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS,
@@ -286,7 +361,7 @@ function MonacoFileOpener({ path, source, Original }: PluginFileOpenerProps) {
       editorRef.current?.dispose();
       editorRef.current = null;
     };
-  }, [activePath, rpc, setSaveState, source]);
+  }, [activePath, draftKey, rpc, source]);
 
   useEffect(() => {
     const monaco = monacoRef.current;
@@ -298,8 +373,54 @@ function MonacoFileOpener({ path, source, Original }: PluginFileOpenerProps) {
 
   if (status.kind === "delegate") return <Original />;
 
+  const isMarkdown = isMarkdownPath(activePath);
+  const showPreview = isMarkdown && viewMode === "preview";
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <FileToolbar
+          path={activePath}
+          indicator={indicatorFor(saveState, status)}
+          isRefreshing={isRefreshing}
+          onRefresh={requestRefresh}
+          isFilesOpen={isFilesOpen}
+          onToggleFiles={toggleFiles}
+          isMarkdown={isMarkdown}
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
+        />
+        <Notice
+          onDiscardCancel={() => setPendingDiscard(false)}
+          onDiscardConfirm={() => {
+            setPendingDiscard(false);
+            void reloadFromDisk();
+          }}
+          onOverwrite={() => void overwrite()}
+          onReload={requestRefresh}
+          pendingDiscard={pendingDiscard}
+          saveState={saveState}
+          status={status}
+        />
+        {reloadError ? <NoticeRow tone="error">{reloadError}</NoticeRow> : null}
+        {snapshot.persistenceError ? (
+          <NoticeRow tone="warning">
+            Draft storage is unavailable. Your edits are retained only in this
+            window; save the file before closing it.
+          </NoticeRow>
+        ) : null}
+        <div className="relative min-h-0 flex-1">
+          <div
+            ref={containerRef}
+            className={
+              showPreview ? "invisible absolute inset-0" : "absolute inset-0"
+            }
+          />
+          {showPreview ? (
+            <MarkdownPreviewPane content={previewContent} />
+          ) : null}
+        </div>
+      </div>
       {isFilesOpen ? (
         <FileTreePanel
           activePath={activePath}
@@ -308,39 +429,16 @@ function MonacoFileOpener({ path, source, Original }: PluginFileOpenerProps) {
           error={tree.error}
           isLoading={tree.isLoading}
           root={tree.root}
-          onClose={() => setIsFilesOpen(false)}
+          onClose={() => {
+            storeFilesOpen(false);
+            setIsFilesOpen(false);
+          }}
+          onCreate={createPath}
           onOpenFile={openFromTree}
+          onRefresh={loadTree}
           truncated={tree.truncated}
         />
       ) : null}
-      <FileToolbar
-        path={activePath}
-        indicator={indicatorFor(saveState, status)}
-        isRefreshing={isRefreshing}
-        onRefresh={requestRefresh}
-        isFilesOpen={isFilesOpen}
-        onToggleFiles={() => setIsFilesOpen((open) => !open)}
-      />
-      <Notice
-        onDiscardCancel={() => setPendingDiscard(false)}
-        onDiscardConfirm={() => {
-          setPendingDiscard(false);
-          void reloadFromDisk();
-        }}
-        onOpenCancel={() => setPendingOpen(null)}
-        onOpenConfirm={() => {
-          const next = pendingOpen;
-          setPendingOpen(null);
-          if (next !== null) setActivePath(next);
-        }}
-        onOverwrite={() => void overwrite()}
-        onReload={() => void reloadFromDisk()}
-        pendingDiscard={pendingDiscard}
-        pendingOpen={pendingOpen}
-        saveState={saveState}
-        status={status}
-      />
-      <div ref={containerRef} className="min-h-0 flex-1" />
     </div>
   );
 }
@@ -366,46 +464,22 @@ function indicatorFor(
 function Notice({
   onDiscardCancel,
   onDiscardConfirm,
-  onOpenCancel,
-  onOpenConfirm,
   onOverwrite,
   onReload,
   pendingDiscard,
-  pendingOpen,
   saveState,
   status,
 }: {
   onDiscardCancel: () => void;
   onDiscardConfirm: () => void;
-  onOpenCancel: () => void;
-  onOpenConfirm: () => void;
   onOverwrite: () => void;
   onReload: () => void;
   pendingDiscard: boolean;
-  pendingOpen: string | null;
   saveState: SaveState;
   status: { kind: string; message?: string };
 }) {
   if (status.kind === "error") {
     return <NoticeRow tone="error">{status.message}</NoticeRow>;
-  }
-  if (saveState.kind === "conflict") {
-    return (
-      <NoticeRow tone="error">
-        This file changed on disk since you opened it.
-        <NoticeAction onClick={onReload}>Reload</NoticeAction>
-        <NoticeAction onClick={onOverwrite}>Overwrite</NoticeAction>
-      </NoticeRow>
-    );
-  }
-  if (pendingOpen !== null) {
-    return (
-      <NoticeRow tone="warning">
-        Open {pendingOpen.split("/").at(-1)} and discard your unsaved changes?
-        <NoticeAction onClick={onOpenConfirm}>Discard and open</NoticeAction>
-        <NoticeAction onClick={onOpenCancel}>Cancel</NoticeAction>
-      </NoticeRow>
-    );
   }
   if (pendingDiscard) {
     return (
@@ -413,6 +487,15 @@ function Notice({
         Reload from disk and discard your unsaved changes?
         <NoticeAction onClick={onDiscardConfirm}>Discard</NoticeAction>
         <NoticeAction onClick={onDiscardCancel}>Cancel</NoticeAction>
+      </NoticeRow>
+    );
+  }
+  if (saveState.kind === "conflict") {
+    return (
+      <NoticeRow tone="error">
+        This file changed on disk since you opened it.
+        <NoticeAction onClick={onReload}>Reload</NoticeAction>
+        <NoticeAction onClick={onOverwrite}>Overwrite</NoticeAction>
       </NoticeRow>
     );
   }

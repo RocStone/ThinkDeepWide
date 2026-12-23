@@ -189,7 +189,7 @@ describe("timeline progression frames", () => {
       userRow("Create the timeline ASCII layout artifact."),
       assistantRow("I am reading the relevant docs."),
       readRow("AGENTS.md"),
-      readRow("docs/CODE_REVIEW.md"),
+      readRow("docs/development/code-review.md"),
     ]);
 
     expect(rows).toHaveLength(3);
@@ -207,7 +207,7 @@ describe("timeline progression frames", () => {
       userRow("Create the timeline ASCII layout artifact."),
       assistantRow("I am reading the relevant docs."),
       readRow("AGENTS.md"),
-      readRow("docs/CODE_REVIEW.md"),
+      readRow("docs/development/code-review.md"),
       listRow("plans"),
     ]);
 
@@ -226,7 +226,7 @@ describe("timeline progression frames", () => {
       userRow("Create the timeline ASCII layout artifact."),
       assistantRow("I am drafting the artifact."),
       readRow("AGENTS.md"),
-      readRow("docs/CODE_REVIEW.md"),
+      readRow("docs/development/code-review.md"),
       listRow("plans"),
       editRow("plans/timeline-rows.md"),
     ]);
@@ -248,7 +248,7 @@ describe("timeline progression frames", () => {
       userRow("Create the timeline ASCII layout artifact."),
       assistantRow("I am drafting the artifact."),
       readRow("AGENTS.md"),
-      readRow("docs/CODE_REVIEW.md"),
+      readRow("docs/development/code-review.md"),
       listRow("plans"),
       editRow("plans/timeline-rows.md"),
       assistantRow("I am checking the generated examples."),
@@ -270,7 +270,7 @@ describe("timeline progression frames", () => {
       [
         assistantRow("I am drafting the artifact."),
         readRow("AGENTS.md"),
-        readRow("docs/CODE_REVIEW.md"),
+        readRow("docs/development/code-review.md"),
         editRow("plans/timeline-rows.md"),
       ],
       { closedScope: true },
@@ -302,7 +302,7 @@ describe("findTimelineFrontierRow", () => {
       userRow("Initial request."),
       assistantRow("Working on it."),
       readRow("AGENTS.md"),
-      readRow("docs/CODE_REVIEW.md"),
+      readRow("docs/development/code-review.md"),
       {
         ...baseRow("steer-1"),
         kind: "conversation",
@@ -327,7 +327,7 @@ describe("findTimelineFrontierRow", () => {
     const rows = buildTimelineViewRows([
       userRow("Initial request."),
       readRow("AGENTS.md"),
-      readRow("docs/CODE_REVIEW.md"),
+      readRow("docs/development/code-review.md"),
       assistantRow("All done."),
     ]);
 

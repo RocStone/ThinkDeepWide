@@ -2,6 +2,7 @@ import { getLastStoredProviderThreadId, getThread, listEvents } from "@bb/db";
 import {
   encodeClientTurnRequestIdNumber,
   threadScope,
+  type ThreadTimelineGoalStatus,
   turnScope,
   type PromptInput,
 } from "@bb/domain";
@@ -677,6 +678,207 @@ describe("public thread banner actions", () => {
           activeGoalCount: 1,
         },
       );
+    });
+  });
+
+  it("sets, reads, edits, and rejects a stale Goal edit from the persisted projection", async () => {
+    await withTestHarness(async (harness) => {
+      const fixture = seedBannerFixture(harness, { status: "idle" });
+      seedThreadRuntimeState(harness.deps, {
+        environmentId: fixture.environmentId,
+        providerThreadId: "provider-thread-1",
+        sequenceStart: 1,
+        threadId: fixture.threadId,
+      });
+      let goalSequence = 2;
+      let goalObjective = "";
+      let goalStatus: ThreadTimelineGoalStatus = "paused";
+      const responder = registerHostRpcResponder(harness, {
+        hostId: fixture.hostId,
+        sessionId: fixture.sessionId,
+        handle: ({ command }) => {
+          if (command.type === "host.list_files") {
+            return { ok: true, result: { files: [], truncated: false } };
+          }
+          if (command.type === "host.read_file") {
+            return {
+              ok: false,
+              errorCode: "ENOENT",
+              errorMessage: `Path does not exist: ${command.path}`,
+            };
+          }
+          if (
+            command.type !== "thread.goal.set" &&
+            command.type !== "thread.goal.status.set"
+          ) {
+            throw new Error(`Unexpected command ${command.type}`);
+          }
+          if (command.type === "thread.goal.set") {
+            goalObjective = command.objective;
+          }
+          goalStatus = command.status;
+          goalSequence += 1;
+          seedEvent(harness.deps, {
+            threadId: fixture.threadId,
+            environmentId: fixture.environmentId,
+            providerThreadId: "provider-thread-1",
+            sequence: goalSequence,
+            type: "thread/goal/updated",
+            scope: threadScope(),
+            data: {
+              providerThreadId: "provider-thread-1",
+              objective: goalObjective,
+              status: goalStatus,
+              tokenBudget: null,
+              tokensUsed: 0,
+              timeUsedSeconds: 0,
+            },
+          });
+          return {
+            ok: true,
+            result: {
+              goal: {
+                threadId: "provider-thread-1",
+                objective: goalObjective,
+                status: goalStatus,
+                tokenBudget: null,
+                tokensUsed: 0,
+                timeUsedSeconds: 0,
+                createdAt: 1,
+                updatedAt: goalSequence,
+              },
+              confirmed: true,
+            },
+          };
+        },
+      });
+
+      const emptyResponse = await harness.app.request(
+        `/api/v1/threads/${fixture.threadId}/goal`,
+      );
+      expect(emptyResponse.status).toBe(200);
+      expect(await readJson(emptyResponse)).toEqual({ goal: null });
+
+      const setResponse = await harness.app.request(
+        `/api/v1/threads/${fixture.threadId}/goal`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            objective: "Ship Goal controls",
+            status: "paused",
+          }),
+        },
+      );
+      expect(setResponse.status).toBe(200);
+      expect(await readJson(setResponse)).toMatchObject({
+        changed: true,
+        goal: {
+          sourceSeq: 3,
+          objective: "Ship Goal controls",
+          status: "paused",
+        },
+      });
+
+      const getResponse = await harness.app.request(
+        `/api/v1/threads/${fixture.threadId}/goal`,
+      );
+      expect(await readJson(getResponse)).toMatchObject({
+        goal: { sourceSeq: 3, objective: "Ship Goal controls" },
+      });
+
+      const noChangeResponse = await harness.app.request(
+        `/api/v1/threads/${fixture.threadId}/goal`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            objective: "Ship Goal controls",
+            expectedSourceSeq: 3,
+          }),
+        },
+      );
+      expect(await readJson(noChangeResponse)).toMatchObject({
+        changed: false,
+      });
+      expect(
+        responder.requests.filter(
+          ({ command }) => command.type === "thread.goal.set",
+        ),
+      ).toHaveLength(1);
+
+      const staleResponse = await harness.app.request(
+        `/api/v1/threads/${fixture.threadId}/goal`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            objective: "Ignore current state",
+            expectedSourceSeq: 2,
+          }),
+        },
+      );
+      expect(staleResponse.status).toBe(409);
+
+      const editResponse = await harness.app.request(
+        `/api/v1/threads/${fixture.threadId}/goal`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            objective: "Ship Goal controls with recovery",
+            expectedSourceSeq: 3,
+          }),
+        },
+      );
+      expect(editResponse.status).toBe(200);
+      expect(await readJson(editResponse)).toMatchObject({
+        changed: true,
+        goal: {
+          sourceSeq: 4,
+          objective: "Ship Goal controls with recovery",
+          status: "paused",
+        },
+      });
+
+      const staleStatusResponse = await harness.app.request(
+        `/api/v1/threads/${fixture.threadId}/goal/status`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            expectedSourceSeq: 3,
+            status: "active",
+          }),
+        },
+      );
+      expect(staleStatusResponse.status).toBe(409);
+
+      const resumeResponse = await harness.app.request(
+        `/api/v1/threads/${fixture.threadId}/goal/status`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            expectedSourceSeq: 4,
+            status: "active",
+          }),
+        },
+      );
+      expect(resumeResponse.status).toBe(200);
+      expect(await readJson(resumeResponse)).toMatchObject({
+        changed: true,
+        goal: {
+          sourceSeq: 5,
+          objective: "Ship Goal controls with recovery",
+          status: "active",
+        },
+      });
+      expect(
+        responder.requests.some(
+          ({ command }) => command.type === "thread.goal.status.set",
+        ),
+      ).toBe(true);
     });
   });
 });

@@ -261,9 +261,7 @@ function hasOrdinaryTurnEndWait(row: QueuedThreadMessageRow): boolean {
   if (row.waitingOn === null) return true;
   try {
     const parsed = JSON.parse(row.waitingOn) as { kind?: unknown };
-    return (
-      parsed.kind === "thread-busy" || parsed.kind === "turn-starting"
-    );
+    return parsed.kind === "thread-busy" || parsed.kind === "turn-starting";
   } catch {
     return false;
   }
@@ -440,10 +438,7 @@ function resolveQueuedThreadMessageNeighbor(
     return false;
   }
 
-  const neighbor = getQueuedThreadMessage(
-    db,
-    args.neighborQueuedMessageId,
-  );
+  const neighbor = getQueuedThreadMessage(db, args.neighborQueuedMessageId);
   if (
     !neighbor ||
     neighbor.threadId !== args.threadId ||
@@ -650,7 +645,10 @@ export function updateQueuedThreadMessage(
       if (!queuedMessage) {
         return { kind: "not_found" };
       }
-      return { kind: "updated", queuedMessage };
+      return {
+        kind: "updated",
+        queuedMessage: getQueuedThreadMessage(tx, queuedMessage.id)!,
+      };
     },
     { behavior: "immediate" },
   );
@@ -851,6 +849,18 @@ function claimQueuedThreadMessageIdsInTransaction(
   ids: readonly string[],
 ): ClaimedQueuedThreadMessageRow[] | null {
   if (ids.length === 0) return null;
+  const eligible = tx
+    .select({ id: queuedThreadMessages.id })
+    .from(queuedThreadMessages)
+    .where(
+      and(
+        inArray(queuedThreadMessages.id, [...ids]),
+        isNull(queuedThreadMessages.claimedAt),
+        isNull(queuedThreadMessages.claimToken),
+      ),
+    )
+    .all();
+  if (eligible.length !== ids.length) return null;
 
   const now = Date.now();
   const claimToken = createQueuedThreadMessageClaimToken();
@@ -1016,10 +1026,7 @@ export function reorderQueuedThreadMessage({
   try {
     result = db.transaction(
       (tx): ReorderQueuedThreadMessageResult => {
-        const movedQueuedMessage = getQueuedThreadMessage(
-          tx,
-          queuedMessageId,
-        );
+        const movedQueuedMessage = getQueuedThreadMessage(tx, queuedMessageId);
         if (!movedQueuedMessage || movedQueuedMessage.threadId !== threadId) {
           return { kind: "not_found" };
         }
@@ -1275,7 +1282,7 @@ export function requeueClaimedQueuedThreadMessages(
   if (queued) {
     notifier.notifyThread(args.threadId, ["queue-changed"]);
   }
-  return queued;
+  return queued ? getQueuedThreadMessage(db, queued.id) : null;
 }
 
 export function releaseQueuedMessageClaim(
@@ -1625,7 +1632,7 @@ export function setQueuedThreadMessageWaitingOn(
   if (updated) {
     notifier.notifyThread(args.threadId, ["queue-changed"]);
   }
-  return updated;
+  return updated ? getQueuedThreadMessage(db, updated.id) : null;
 }
 
 export interface SetQueuedThreadMessageFailureReasonArgs {
@@ -1703,7 +1710,7 @@ export function clearQueuedThreadMessageWaitingOn(
   if (updated) {
     notifier.notifyThread(args.threadId, ["queue-changed"]);
   }
-  return updated;
+  return updated ? getQueuedThreadMessage(db, updated.id) : null;
 }
 
 /**

@@ -10,6 +10,7 @@ type ExistingServerDialogChoice = "connect" | "quit" | "replace";
 
 interface OpenExistingServerDialogArgs {
   details: ForeignRuntimeDetails | null;
+  connectUnavailableReason?: string;
   parentWindow: BrowserWindow | null;
   preloadPath: string;
   serverUrl: string;
@@ -43,7 +44,7 @@ export function formatStartedAt(startedAt: string, now: Date): string {
 }
 
 export function formatSurface(surface: string): string {
-  return surface === "desktop" ? "the bb desktop app" : "a terminal";
+  return surface === "desktop" ? "the ThinkDeepWide desktop app" : "a terminal";
 }
 
 function buildDetailRows(args: {
@@ -72,6 +73,7 @@ interface RenderExistingServerDialogHtmlArgs {
   details: ForeignRuntimeDetails | null;
   now: Date;
   serverUrl: string;
+  connectUnavailableReason?: string;
 }
 
 export function renderExistingServerDialogHtml(
@@ -91,36 +93,61 @@ export function renderExistingServerDialogHtml(
     )
     .join("\n      ");
   const canReplace = args.details !== null;
+  const connectUnavailableReason = args.connectUnavailableReason?.trim() ?? "";
+  const connectUnavailable = connectUnavailableReason.length > 0;
   const replaceButtonHtml = canReplace
-    ? `<button type="button" data-choice="replace">Quit other bb</button>`
+    ? `<button type="button" data-choice="replace">Quit other ThinkDeepWide</button>`
     : "";
   const replaceWarningHtml = canReplace
     ? `<p class="warning">If you stop the running copy, its agent threads stop too.</p>`
     : "";
   const introText = canReplace
     ? "This app can use the copy that is already running, or you can stop it and start a new one."
-    : "This app can use the copy that is already running. bb cannot identify that copy, so it cannot stop it for you.";
+    : "This app can use the copy that is already running. ThinkDeepWide cannot identify that copy, so it cannot stop it for you.";
+  const connectUnavailableHtml = connectUnavailable
+    ? `<p id="connect-unavailable" class="warning" role="alert">${escapeHtmlText(
+        connectUnavailableReason,
+      )}</p>`
+    : "";
+  const connectButtonAttributes = connectUnavailable
+    ? ' disabled aria-describedby="connect-unavailable"'
+    : "";
 
   return `<!doctype html>
 <html>
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-  <title>bb is already running</title>
+  <title>ThinkDeepWide is already running</title>
   <style>
     :root {
       color-scheme: light dark;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
 
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      height: 100%;
+      min-height: 0;
+      min-width: 0;
+    }
+
     body {
       background: Canvas;
       color: CanvasText;
+      display: flex;
+      flex-direction: column;
       margin: 0;
+      overflow: hidden;
       padding: 20px;
     }
 
     h1 {
+      flex: 0 0 auto;
       font-size: 14px;
       font-weight: 600;
       margin: 0 0 4px;
@@ -133,17 +160,33 @@ export function renderExistingServerDialogHtml(
       margin: 0 0 12px;
     }
 
+    .dialog-content {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+    }
+
     .details {
       border: 1px solid color-mix(in srgb, CanvasText 14%, transparent);
       border-radius: 6px;
+      max-height: 148px;
+      min-width: 0;
+      overflow: auto;
       padding: 8px 10px;
     }
 
     .row {
+      align-items: flex-start;
       display: flex;
       font-size: 12px;
       gap: 10px;
       line-height: 1.6;
+      min-width: 0;
+    }
+
+    .row + .row {
+      margin-top: 2px;
     }
 
     .row span {
@@ -153,15 +196,22 @@ export function renderExistingServerDialogHtml(
 
     .row code {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      min-width: 0;
       overflow-wrap: anywhere;
+      white-space: pre-wrap;
+      word-break: break-word;
     }
 
     .warning {
+      overflow-wrap: anywhere;
       margin: 12px 0 0;
+      white-space: pre-wrap;
+      word-break: break-word;
     }
 
     .actions {
       display: flex;
+      flex: 0 0 auto;
       flex-wrap: wrap;
       gap: 8px;
       justify-content: flex-end;
@@ -182,19 +232,26 @@ export function renderExistingServerDialogHtml(
       border-color: AccentColor;
       color: AccentColorText;
     }
+
+    button:disabled {
+      opacity: 0.45;
+    }
   </style>
 </head>
 <body>
-  <h1>bb is already running on this Mac</h1>
-  <p>${introText}</p>
-  <div class="details">
+  <h1>ThinkDeepWide is already running on this Mac</h1>
+  <div class="dialog-content">
+    <p>${introText}</p>
+    ${connectUnavailableHtml}
+    <div class="details">
       ${detailHtml}
+    </div>
+    ${replaceWarningHtml}
   </div>
-  ${replaceWarningHtml}
   <div class="actions">
-    <button type="button" data-choice="quit">Quit this bb</button>
+    <button type="button" data-choice="quit">Quit this ThinkDeepWide</button>
     ${replaceButtonHtml}
-    <button type="button" data-choice="connect">Connect</button>
+    <button type="button" data-choice="connect"${connectButtonAttributes}>Connect</button>
   </div>
 </body>
 </html>`;
@@ -203,16 +260,20 @@ export function renderExistingServerDialogHtml(
 export function openExistingServerDialog(
   args: OpenExistingServerDialogArgs,
 ): Promise<ExistingServerDialogChoice> {
+  const hasConnectUnavailableReason =
+    (args.connectUnavailableReason?.trim().length ?? 0) > 0;
   const dialogWindow = new BrowserWindow({
     fullscreenable: false,
-    height: args.details === null ? 182 : 280,
+    height:
+      (args.details === null ? 182 : 280) +
+      (hasConnectUnavailableReason ? 44 : 0),
     maximizable: false,
     minimizable: false,
     modal: args.parentWindow !== null,
     parent: args.parentWindow ?? undefined,
     resizable: false,
     show: false,
-    title: "bb is already running",
+    title: "ThinkDeepWide is already running",
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -268,6 +329,7 @@ export function openExistingServerDialog(
           details: args.details,
           now: new Date(),
           serverUrl: args.serverUrl,
+          connectUnavailableReason: args.connectUnavailableReason,
         }),
       )}`,
     );

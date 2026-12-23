@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import "@bb/shared-ui/icon-extended";
 import { Button } from "@bb/shared-ui/button";
 import {
   Command,
@@ -26,6 +27,7 @@ const PROJECT_PICKER_ITEM_CLASS_NAME = "py-[0.3125rem] text-xs max-md:py-2";
 export interface ProjectSelectorOption {
   id: string;
   name: string;
+  remoteLabel?: string | null;
 }
 
 export interface ProjectSelectorCreateProjectConfig {
@@ -40,6 +42,7 @@ interface ProjectSelectorProps {
   onChange: (projectId: string | null) => void;
   allowNoProject?: boolean;
   createProject?: ProjectSelectorCreateProjectConfig;
+  createRemoteProject?: ProjectSelectorCreateProjectConfig;
   disabled?: boolean;
   isLoading?: boolean;
   showChevronWhenDisabled?: boolean;
@@ -54,6 +57,7 @@ export function ProjectSelector({
   onChange,
   allowNoProject = false,
   createProject,
+  createRemoteProject,
   disabled: disabledProp = false,
   isLoading = false,
   showChevronWhenDisabled = false,
@@ -75,26 +79,38 @@ export function ProjectSelector({
             options: projects,
             query: searchQuery,
             getLabel: (project) => project.name,
+            getAliases: (project) =>
+              project.remoteLabel ? [project.remoteLabel] : [],
           })
         : projects,
     [projects, searchQuery, showSearch],
   );
   const selected = value !== null ? projects.find((p) => p.id === value) : null;
   const fallback = !allowNoProject && !selected ? projects[0] : null;
+  const visibleSelection = selected ?? fallback;
   const triggerLabel = isLoading
     ? "Loading projects…"
-    : (selected?.name ?? fallback?.name ?? "Work in a project");
+    : (visibleSelection?.name ?? "Work in a project");
   const compactTriggerLabel = isLoading
     ? "Loading…"
-    : (selected?.name ?? fallback?.name ?? "No project");
-  const triggerIcon =
-    isLoading || selected || fallback ? "Folder" : "FolderPlus";
+    : (visibleSelection?.name ?? "No project");
+  const triggerIcon = visibleSelection?.remoteLabel
+    ? "Globe"
+    : isLoading || visibleSelection
+      ? "Folder"
+      : "FolderPlus";
   const createProjectAction = createProject;
   const createProjectLabel = createProjectAction?.isCreating
     ? "Creating..."
     : "New project";
+  const createRemoteProjectLabel = createRemoteProject?.isCreating
+    ? "Creating..."
+    : "New remote project";
   const showActionSeparator =
-    projects.length > 0 && (Boolean(createProjectAction) || allowNoProject);
+    projects.length > 0 &&
+    (Boolean(createProjectAction) ||
+      Boolean(createRemoteProject) ||
+      allowNoProject);
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
     if (!nextOpen) {
@@ -187,19 +203,28 @@ export function ProjectSelector({
                   <CommandItem
                     key={project.id}
                     value={project.id}
-                    keywords={[project.name]}
+                    keywords={[
+                      project.name,
+                      ...(project.remoteLabel ? [project.remoteLabel] : []),
+                    ]}
                     aria-current={project.id === value ? "true" : undefined}
                     onSelect={() => selectProject(project.id)}
                     className={PROJECT_PICKER_ITEM_CLASS_NAME}
                   >
                     <Icon
-                      name="Folder"
+                      name={project.remoteLabel ? "Globe" : "Folder"}
                       className="size-4 text-muted-foreground"
                       aria-hidden
                     />
                     <span className="min-w-0 flex-1 truncate">
                       {project.name}
                     </span>
+                    {project.remoteLabel ? (
+                      <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                        <Icon name="Globe" className="size-3" aria-hidden />
+                        {project.remoteLabel}
+                      </span>
+                    ) : null}
                     <Icon
                       name="Check"
                       className={cn(
@@ -218,10 +243,28 @@ export function ProjectSelector({
               </CommandGroup>
             ) : null}
             {showActionSeparator ? <CommandSeparator /> : null}
-            {createProjectAction || allowNoProject ? (
+            {createProjectAction || createRemoteProject || allowNoProject ? (
               <CommandGroup
                 heading={projects.length === 0 ? "Project" : undefined}
               >
+                {createRemoteProject ? (
+                  <CommandItem
+                    disabled={createRemoteProject.disabled === true}
+                    value="new-remote-project"
+                    onSelect={() => {
+                      createRemoteProject.onCreate();
+                      handleOpenChange(false);
+                    }}
+                    className={PROJECT_PICKER_ITEM_CLASS_NAME}
+                  >
+                    <Icon
+                      name="Globe"
+                      className="size-4 text-muted-foreground"
+                      aria-hidden
+                    />
+                    {createRemoteProjectLabel}
+                  </CommandItem>
+                ) : null}
                 {createProjectAction ? (
                   <CommandItem
                     disabled={createProjectAction.disabled}

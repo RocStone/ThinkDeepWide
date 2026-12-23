@@ -4,8 +4,34 @@ import {
   threadDeltaNotificationParamsSchema,
   threadDeltaSchema,
 } from "./thread-delta.js";
+import { threadIdentityNotificationSchema } from "./notifications.js";
+import { threadIdentityResultSchema } from "./requests.js";
 
 describe("thread delta schemas", () => {
+  it("keeps a provider-reported backend session distinct and optional", () => {
+    const identity = {
+      providerThreadId: "execution-thread-1",
+      providerSessionId: "backend-session-1",
+    };
+
+    expect(threadIdentityResultSchema.parse(identity)).toEqual(identity);
+    expect(
+      threadIdentityNotificationSchema.parse({
+        threadId: "bb-thread-1",
+        ...identity,
+      }),
+    ).toEqual({ threadId: "bb-thread-1", ...identity });
+    expect(
+      threadDeltaSchema.parse({ kind: "thread.identity", ...identity }),
+    ).toEqual({ kind: "thread.identity", ...identity });
+
+    expect(
+      threadIdentityResultSchema.parse({
+        providerThreadId: "execution-thread-2",
+      }),
+    ).not.toHaveProperty("providerSessionId");
+  });
+
   it("discriminates every delta kind by `kind`", () => {
     const deltas = [
       { kind: "input.accepted", clientRequestId: "creq_abcdefghjk" },

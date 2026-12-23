@@ -7,13 +7,13 @@ import {
 import type { CommandRegistrar } from "../helpers/command-output-harness.js";
 import { registerThreadCommands } from "../../commands/thread/index.js";
 
-describe("bb thread tell command output", () => {
+describe("tdw thread tell command output", () => {
   setupCommandOutputTestEnvironment();
 
   const register: CommandRegistrar = (program) =>
     registerThreadCommands(program, () => "http://server");
 
-  it("bb thread tell --json prints the raw response plus thread id", async () => {
+  it("tdw thread tell --json prints the raw response plus thread id", async () => {
     const post = vi.fn(async () => ({ ok: true, delivery: "sent" }));
     stubServerApi({ "v1.threads.:id.send.$post": post });
 
@@ -32,7 +32,7 @@ describe("bb thread tell command output", () => {
     });
   });
 
-  it("bb thread tell names the typed reason a message queued for", async () => {
+  it("tdw thread tell names the typed reason a message queued for", async () => {
     // The server says WHY, so the CLI stops inferring it from the flags it
     // sent — which is what let the old four-way delivery enum collapse.
     const post = vi.fn(async () => ({
@@ -53,7 +53,7 @@ describe("bb thread tell command output", () => {
     );
   });
 
-  it("bb thread tell names the plugin a message is waiting on", async () => {
+  it("tdw thread tell names the plugin a message is waiting on", async () => {
     const post = vi.fn(async () => ({
       ok: true,
       delivery: "queued",
@@ -76,7 +76,7 @@ describe("bb thread tell command output", () => {
     );
   });
 
-  it("bb thread tell keeps the steered wording for servers that only report ok", async () => {
+  it("tdw thread tell keeps the steered wording for servers that only report ok", async () => {
     const post = vi.fn(async () => ({ ok: true }));
     stubServerApi({ "v1.threads.:id.send.$post": post });
 
@@ -87,7 +87,7 @@ describe("bb thread tell command output", () => {
     );
   });
 
-  it("bb thread tell --mode queue preserves non-urgent queued delivery", async () => {
+  it("tdw thread tell --mode queue preserves non-urgent queued delivery", async () => {
     const post = vi.fn(async () => ({ ok: true }));
     stubServerApi({ "v1.threads.:id.send.$post": post });
 
@@ -105,7 +105,7 @@ describe("bb thread tell command output", () => {
     });
   });
 
-  it("bb thread tell --mode auto preserves explicit legacy auto delivery", async () => {
+  it("tdw thread tell --mode auto preserves explicit legacy auto delivery", async () => {
     const post = vi.fn(async () => ({ ok: true }));
     stubServerApi({ "v1.threads.:id.send.$post": post });
 
@@ -123,7 +123,7 @@ describe("bb thread tell command output", () => {
     });
   });
 
-  it("bb thread tell forwards execution options", async () => {
+  it("tdw thread tell forwards execution options", async () => {
     const post = vi.fn(async () => ({ ok: true }));
     stubServerApi({ "v1.threads.:id.send.$post": post });
 
@@ -158,7 +158,7 @@ describe("bb thread tell command output", () => {
     });
   });
 
-  it("bb thread tell forwards automatic review mode", async () => {
+  it("tdw thread tell forwards automatic review mode", async () => {
     const post = vi.fn(async () => ({ ok: true }));
     stubServerApi({ "v1.threads.:id.send.$post": post });
 
@@ -184,7 +184,7 @@ describe("bb thread tell command output", () => {
     });
   });
 
-  it("bb thread tell --plan sends the composer's /plan command mention", async () => {
+  it("tdw thread tell --plan sends the composer's /plan command mention", async () => {
     const post = vi.fn(async () => ({ ok: true }));
     stubServerApi({ "v1.threads.:id.send.$post": post });
 
@@ -231,7 +231,7 @@ describe("bb thread tell command output", () => {
     });
   });
 
-  it("bb thread tell forwards host-readable paths without reading them on the CLI machine", async () => {
+  it("tdw thread tell forwards host-readable paths without reading them on the CLI machine", async () => {
     const post = vi.fn(async () => ({ ok: true }));
     stubServerApi({ "v1.threads.:id.send.$post": post });
 
@@ -262,7 +262,7 @@ describe("bb thread tell command output", () => {
     });
   });
 
-  it("bb thread tell includes sender thread metadata when run inside another thread", async () => {
+  it("tdw thread tell includes sender thread metadata when run inside another thread", async () => {
     vi.stubEnv("BB_THREAD_ID", "thread-sender");
     const post = vi.fn(async () => ({ ok: true }));
     stubServerApi({ "v1.threads.:id.send.$post": post });
@@ -282,7 +282,7 @@ describe("bb thread tell command output", () => {
     });
   });
 
-  it("bb thread tell omits sender metadata when targeting the current thread", async () => {
+  it("tdw thread tell omits sender metadata when targeting the current thread", async () => {
     vi.stubEnv("BB_THREAD_ID", "thread-self");
     const post = vi.fn(async () => ({ ok: true }));
     stubServerApi({ "v1.threads.:id.send.$post": post });

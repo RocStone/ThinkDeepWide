@@ -8,7 +8,7 @@ import {
   type Thread,
 } from "@bb/domain";
 import { groupHostDaemonEvents } from "@bb/host-daemon-contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   hasLiveThreadStartInFlight,
   requestThreadStart,
@@ -223,7 +223,10 @@ describe("live thread start handoff", () => {
           environmentId: fixture.environment.id,
           threadId: fixture.thread.id,
         });
-        expect(getThread(harness.db, fixture.thread.id)).toBeNull();
+        expect(getThread(harness.db, fixture.thread.id)).toMatchObject({
+          deletedAt: expect.any(Number),
+          status: "stopping",
+        });
         await reportQueuedCommandSuccess(harness, stopCommand, {
           providerCheckpointId: null,
         });
@@ -235,6 +238,68 @@ describe("live thread start handoff", () => {
       }
     });
   });
+
+  it.each(["start-first", "stop-first"] as const)(
+    "retains deletion identity until both start and stop settle: %s",
+    async (order) => {
+      await withTestHarness(async (harness) => {
+        const fixture = await startLiveThreadStartRpc({
+          harness,
+          requestIdValue: order === "start-first" ? 30 : 31,
+        });
+        const response = await harness.app.request(
+          `/api/v1/threads/${fixture.thread.id}`,
+          {
+            method: "DELETE",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ childThreadsConfirmed: false }),
+          },
+        );
+        expect(response.status).toBe(200);
+        const stopCommand = await waitForQueuedCommand(
+          harness,
+          ({ command }) =>
+            command.type === "thread.stop" &&
+            command.threadId === fixture.thread.id,
+        );
+        const settleStart = () =>
+          reportQueuedCommandSuccess(harness, fixture.startCommand, {
+            providerThreadId: `provider-deleted-${order}`,
+          });
+        const settleStop = () =>
+          reportQueuedCommandSuccess(harness, stopCommand, {
+            providerCheckpointId: null,
+          });
+        await (order === "start-first" ? settleStart() : settleStop());
+        expect(getThread(harness.db, fixture.thread.id)?.deletedAt).toEqual(
+          expect.any(Number),
+        );
+        expect(
+          listQueuedThreadCommands(
+            harness,
+            "thread.delete_cleanup",
+            fixture.thread.id,
+          ),
+        ).toEqual([]);
+        await (order === "start-first" ? settleStop() : settleStart());
+        await vi.waitFor(() =>
+          expect(getThread(harness.db, fixture.thread.id)).toBeNull(),
+        );
+        const cleanupCommand = await waitForQueuedCommand(
+          harness,
+          ({ command }) =>
+            command.type === "thread.delete_cleanup" &&
+            command.threadId === fixture.thread.id,
+        );
+        expect(cleanupCommand.command).toMatchObject({
+          providerThreadId: `provider-deleted-${order}`,
+        });
+        await reportQueuedCommandSuccess(harness, cleanupCommand, {
+          disposition: "deleted",
+        });
+      });
+    },
+  );
 
   it("does not reactivate a stopped thread when a late thread start succeeds", async () => {
     await withTestHarness(async (harness) => {

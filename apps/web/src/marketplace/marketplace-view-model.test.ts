@@ -140,7 +140,7 @@ describe("public marketplace view model", () => {
 
   it("builds the install command", () => {
     expect(marketplaceInstallCommand("prompt-library")).toBe(
-      "bb plugin install prompt-library",
+      "tdw plugin install prompt-library",
     );
   });
 

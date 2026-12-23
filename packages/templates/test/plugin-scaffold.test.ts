@@ -94,7 +94,7 @@ describe("scaffoldPlugin SDK dependency", () => {
       join(targetDir, "PLUGIN_OVERVIEW.md"),
       "utf8",
     );
-    expect(overview).toContain("bb todo list");
+    expect(overview).toContain("tdw todo list");
     expect(overview).toMatch(/^[^#]/u);
     expect([...overview].length).toBeGreaterThan(700);
     expect([...overview].length).toBeLessThanOrEqual(4000);
@@ -123,21 +123,21 @@ describe("scaffoldPlugin SDK dependency", () => {
     expect(pkg.bb.name).toBe("Scoped");
 
     const readme = await readFile(join(targetDir, "README.md"), "utf8");
-    expect(readme).toContain("bb plugin reload scoped");
-    expect(readme).toContain("bb plugin config scoped");
+    expect(readme).toContain("tdw plugin reload scoped");
+    expect(readme).toContain("tdw plugin config scoped");
 
     const server = await readFile(join(targetDir, "server.ts"), "utf8");
-    expect(server).toContain("bb plugin config scoped");
-    expect(server).not.toContain("bb plugin config @acme/");
+    expect(server).toContain("tdw plugin config scoped");
+    expect(server).not.toContain("tdw plugin config @acme/");
     expect(server).toContain('name: "scoped"');
-    expect(server).toContain("bb scoped list");
+    expect(server).toContain("tdw scoped list");
     const app = await readFile(join(targetDir, "app.tsx"), "utf8");
-    expect(app).toContain("bb scoped add");
+    expect(app).toContain("tdw scoped add");
     const skill = await readFile(
       join(targetDir, "skills", "example-todos", "SKILL.md"),
       "utf8",
     );
-    expect(skill).toContain("bb scoped list");
+    expect(skill).toContain("tdw scoped list");
     expect(skill).not.toContain("@acme/");
   });
 });

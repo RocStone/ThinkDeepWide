@@ -100,6 +100,10 @@ import {
 } from "./thread-provisioning-active-context.js";
 import { hasProvisioningTimelineRow } from "./thread-provisioning-context.js";
 import { isPreStartThreadStatus } from "./thread-status.js";
+import {
+  ensureThreadDeletionCleanupInTransaction,
+  requestThreadDeletionCleanup,
+} from "./thread-deletion-cleanup.js";
 import { settleDanglingBackgroundTasksForStoppedThreadInTransaction } from "./background-task-reconciliation.js";
 
 type ThreadStartCommand = Awaited<ReturnType<typeof buildThreadStartCommand>>;
@@ -391,12 +395,7 @@ interface DispatchThreadStartFromRequestArgs {
   threadId: string;
 }
 
-type ThreadStartDispatchDisposition = "blocked" | "started";
-
-interface DispatchThreadStartFromRequestResult {
-  completedProvisionSequence: number | null;
-  disposition: ThreadStartDispatchDisposition;
-}
+class ThreadStartDispatchBlocked extends Error {}
 
 interface ThreadLifecycleReadDeps {
   db: DbQueryConnection;
@@ -410,6 +409,7 @@ interface ThreadLifecycleTransactionDeps extends ThreadLifecycleReadDeps {
 
 interface FinalizeStoppedThreadTransactionDeps extends ThreadLifecycleTransactionDeps {
   pendingInteractions: AppDeps["pendingInteractions"];
+  providerRegistry: AppDeps["providerRegistry"];
 }
 
 interface ApplyActiveTurnInterruptionArgs {
@@ -426,8 +426,11 @@ interface MarkThreadStopRequestedWithEventArgs {
   threadId: string;
 }
 
-function hasActiveThreadProvisioningContext(threadId: string): boolean {
-  return getActiveThreadProvisionContext(threadId) !== null;
+function hasActiveThreadProvisioningContext(
+  deps: ThreadLifecycleReadDeps,
+  threadId: string,
+): boolean {
+  return getActiveThreadProvisionContext(threadId, deps.db) !== null;
 }
 
 function hasThreadInterruptedEvent(
@@ -463,7 +466,7 @@ function appendProvisioningInterruptedEventInTransaction(
   thread: ProvisioningInterruptedThread,
 ): void {
   const currentThread = getThread(deps.db, thread.id);
-  const context = getActiveThreadProvisionContext(thread.id);
+  const context = getActiveThreadProvisionContext(thread.id, deps.db);
   if (!currentThread || !context) {
     return;
   }
@@ -715,12 +718,13 @@ function shouldAutoSendQueuedMessagesAfterThreadStart(
   return command.fork !== null && command.input.length === 0;
 }
 
-function recordEmptyThreadStartProviderSessionInTransaction(
+function recordThreadStartProviderSessionInTransaction(
   args: SettleThreadStartCommandResultArgs & { thread: Thread },
 ): void {
   if (
     !args.report.ok ||
-    !shouldAutoSendQueuedMessagesAfterThreadStart(args.command)
+    (args.thread.deletedAt === null &&
+      !shouldAutoSendQueuedMessagesAfterThreadStart(args.command))
   ) {
     return;
   }
@@ -824,15 +828,11 @@ export function settleThreadStartCommandResult(
   forgetActiveThreadProvisionContext(thread.id);
   const currentThread = getThread(args.deps.db, args.command.threadId);
   if (currentThread && currentThread.deletedAt !== null) {
-    finalizeStoppedThreadInTransaction(args.deps, {
-      threadId: currentThread.id,
+    recordThreadStartProviderSessionInTransaction({
+      ...args,
+      thread: currentThread,
     });
-    postCommitActions.push({
-      run: (deps) =>
-        runEnvironmentCleanupAdvance(deps, {
-          environmentId: args.command.environmentId,
-        }),
-    });
+    ensureThreadDeletionCleanupInTransaction(args.deps, currentThread);
     return { postCommitActions };
   }
   if (
@@ -844,7 +844,7 @@ export function settleThreadStartCommandResult(
     })
   ) {
     const lifecycleEvent = lifecycleEventForSuccessfulThreadStart(args.command);
-    recordEmptyThreadStartProviderSessionInTransaction({
+    recordThreadStartProviderSessionInTransaction({
       ...args,
       thread: currentThread,
     });
@@ -970,6 +970,10 @@ export function settleThreadStopCommandResult(
       postCommitActions: [
         {
           run: (deps) =>
+            requestThreadDeletionCleanup(deps, args.command.threadId),
+        },
+        {
+          run: (deps) =>
             runEnvironmentCleanupAdvance(deps, {
               environmentId: args.command.environmentId,
             }),
@@ -989,6 +993,7 @@ export function settleThreadStopCommandResult(
     postCommitActions: [
       {
         run: (deps) => {
+          requestThreadDeletionCleanup(deps, args.command.threadId);
           dispatchSettledArchivedThreadProviderArchiveCommand(deps, {
             threadId: args.command.threadId,
           });
@@ -1021,67 +1026,50 @@ export function settleThreadPlanCancelCommandResult(
 }
 
 function dispatchThreadStartFromRequest(
-  deps: Pick<AppDeps, "db" | "hub">,
+  deps: Pick<AppDeps, "db" | "hub" | "config">,
   args: DispatchThreadStartFromRequestArgs,
-): DispatchThreadStartFromRequestResult {
-  const result: DispatchThreadStartFromRequestResult = deps.db.transaction(
-    (tx) => {
-      const currentThread = getThread(tx, args.threadId);
-      const activeProvisionContext =
-        args.sourceThreadStatus === "starting"
-          ? getActiveThreadProvisionContext(args.threadId)
+): ThreadStartCommand | null {
+  let event;
+  try {
+    event = deps.db.transaction(
+      (tx) => {
+        const currentThread = getThread(tx, args.threadId);
+        const activeProvisionContext =
+          args.sourceThreadStatus === "starting"
+            ? getActiveThreadProvisionContext(args.threadId, tx)
+            : null;
+        if (
+          !currentThread ||
+          currentThread.deletedAt !== null ||
+          currentThread.archivedAt !== null ||
+          currentThread.status === "stopping" ||
+          (activeProvisionContext !== null &&
+            !isPreStartThreadStatus(currentThread.status))
+        )
+          throw new ThreadStartDispatchBlocked();
+        return activeProvisionContext !== null &&
+          hasProvisioningTimelineRow(activeProvisionContext)
+          ? appendThreadProvisioningEventInTransaction(tx, {
+              threadId: args.threadId,
+              environmentId: args.command.environmentId,
+              provisioningId: activeProvisionContext.state.provisioningId,
+              status: "completed",
+              entries: [],
+            })
           : null;
-      const isProvisionHandoff = activeProvisionContext !== null;
-      if (
-        !currentThread ||
-        currentThread.deletedAt !== null ||
-        currentThread.archivedAt !== null ||
-        currentThread.status === "stopping"
-      ) {
-        return {
-          completedProvisionSequence: null,
-          disposition: "blocked",
-        };
-      }
-
-      if (isProvisionHandoff && !isPreStartThreadStatus(currentThread.status)) {
-        return {
-          completedProvisionSequence: null,
-          disposition: "blocked",
-        };
-      }
-
-      let completedProvisionSequence: number | null = null;
-      if (
-        activeProvisionContext !== null &&
-        hasProvisioningTimelineRow(activeProvisionContext)
-      ) {
-        completedProvisionSequence = appendThreadProvisioningEventInTransaction(
-          tx,
-          {
-            threadId: args.threadId,
-            environmentId: args.command.environmentId,
-            provisioningId: activeProvisionContext.state.provisioningId,
-            status: "completed",
-            entries: [],
-          },
-        );
-      }
-
-      return {
-        completedProvisionSequence,
-        disposition: "started",
-      };
-    },
-    { behavior: "immediate" },
-  );
-
-  if (result.completedProvisionSequence !== null) {
+      },
+      { behavior: "immediate" },
+    );
+  } catch (error) {
+    if (error instanceof ThreadStartDispatchBlocked) return null;
+    throw error;
+  }
+  if (event !== null) {
     deps.hub.notifyThread(args.threadId, ["events-appended"], {
       eventTypes: ["system/thread-provisioning"],
     });
   }
-  return result;
+  return args.command;
 }
 
 export async function requestThreadStart(
@@ -1116,13 +1104,13 @@ async function requestThreadStartOnce(
     sourceThreadStatus: args.thread.status,
     threadId: args.thread.id,
   });
-  if (result.disposition === "started") {
+  if (result !== null) {
     inFlightThreadRpcGuard.claim(args.thread.id, "thread.start");
     if (args.syncGeneratedTitle) {
       inFlightThreadRpcGuard.claim(args.thread.id, "thread.start.title-sync");
     }
     void runLiveHostCommand(deps, {
-      command,
+      command: result,
       hostId: args.environment.hostId,
       timeoutMs: LIVE_DAEMON_COMMAND_TIMEOUT_MS,
     })
@@ -1138,6 +1126,15 @@ async function requestThreadStartOnce(
           args.thread.id,
           "thread.start.title-sync",
         );
+        const settledThread = getThread(deps.db, args.thread.id);
+        if (
+          settledThread?.deletedAt != null &&
+          (settledThread.status === "idle" || settledThread.status === "error")
+        ) {
+          finalizeStoppedThreadAndRequestCleanupAdvance(deps, {
+            threadId: settledThread.id,
+          });
+        }
       });
   }
 }
@@ -1230,7 +1227,7 @@ function requestPreStartThreadStop(
 
       const hasProvisioningContext =
         currentThread.status === "starting" &&
-        hasActiveThreadProvisioningContext(currentThread.id);
+        hasActiveThreadProvisioningContext(deps, currentThread.id);
       if (
         !isPreStartThreadStatus(currentThread.status) &&
         currentThread.status !== "stopping" &&
@@ -1337,7 +1334,7 @@ export function requestThreadStopForCurrentState(
   if (
     isPreStartThreadStatus(thread.status) ||
     thread.status === "stopping" ||
-    hasActiveThreadProvisioningContext(thread.id)
+    hasActiveThreadProvisioningContext(deps, thread.id)
   ) {
     requestPreStartThreadStop(deps, thread);
   }
@@ -1384,7 +1381,7 @@ export async function stopThreadForCurrentState(
   if (
     isPreStartThreadStatus(thread.status) ||
     thread.status === "stopping" ||
-    hasActiveThreadProvisioningContext(thread.id)
+    hasActiveThreadProvisioningContext(deps, thread.id)
   ) {
     requestPreStartThreadStop(deps, thread);
     return;
@@ -1663,6 +1660,7 @@ export function finalizeStoppedThread(
     { behavior: "immediate" },
   );
   notificationBuffer.flushInto(deps.hub);
+  requestThreadDeletionCleanup(deps, args.threadId);
   dispatchSettledArchivedThreadProviderArchiveCommand(deps, {
     threadId: args.threadId,
   });
@@ -1752,6 +1750,8 @@ export function finalizeStoppedThreadInTransaction(
       },
     );
 
+    ensureThreadDeletionCleanupInTransaction(deps, finalizedThread);
+    if (hasLiveThreadStartInFlight(finalizedThread.id)) return;
     const environmentId = finalizedThread.environmentId;
     deleteThread(deps.db, deps.hub, finalizedThread.id);
     requestEnvironmentCleanup(deps, {

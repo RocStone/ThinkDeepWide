@@ -88,11 +88,11 @@ prompt. Include near-miss prompts when you tune the description.
 Spawn a fresh thread for every test:
 
 ```sh
-bb thread spawn --project "$BB_PROJECT_ID" --prompt "<test prompt>" --json
-bb thread wait <thread-id>
-bb thread output <thread-id>
-bb thread log <thread-id>
-bb thread show <thread-id> --git-diff
+tdw thread spawn --project "$BB_PROJECT_ID" --prompt "<test prompt>" --json
+tdw thread wait <thread-id>
+tdw thread output <thread-id>
+tdw thread log <thread-id>
+tdw thread show <thread-id> --git-diff
 ```
 
 Read the transcript, not only the final answer. Check whether the skill

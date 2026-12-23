@@ -136,6 +136,20 @@ export function getPublicProjectByLocalPathSource(
   return getPublicProjectWithLocalPathSource(db, source)?.project ?? null;
 }
 
+export function getPublicProjectLocalPathBinding(
+  db: DbQueryConnection,
+  source: CreateProjectLocalPathSourceInput,
+) {
+  const existing = getPublicProjectWithLocalPathSource(db, source);
+  if (!existing) {
+    return null;
+  }
+  return {
+    project: existing.project,
+    source: toProjectSource(existing.source),
+  };
+}
+
 function insertProject(tx: DbTransaction, input: CreateProjectInput) {
   const now = Date.now();
   const projectId = createProjectId();

@@ -32,6 +32,36 @@ function customAgents(...agents: unknown[]): string {
   return JSON.stringify(agents);
 }
 
+function hostRecord(
+  id: string,
+  status: "connected" | "disconnected" = "connected",
+  name = id,
+) {
+  return {
+    id,
+    name,
+    type: "persistent" as const,
+    status,
+    maxPermissionMode: "full" as const,
+    lastSeenAt: null,
+    lastRejectedProtocolVersion: null,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+}
+
+function authStatus(email: string | null) {
+  return {
+    state: email === null ? "unauthenticated" : "authenticated",
+    engineAvailable: true,
+    email,
+    authUrl: null,
+    mode: null,
+    requestSeq: null,
+    message: null,
+  } as const;
+}
+
 function forkOf(
   host: ReturnType<typeof createFakePluginHost>,
   providerId: string,
@@ -411,5 +441,65 @@ describe("known agent logos", () => {
         agent.icon.slice(PLUGIN_ID.length + 1),
       );
     }
+  });
+});
+
+describe("ACP Grok account settings RPC", () => {
+  it("queries only the selected Host and reuses cached status for other Hosts", async () => {
+    const hosts = [
+      hostRecord("host-a", "connected", "Laptop"),
+      hostRecord("host-b", "connected", "Studio"),
+    ];
+    const calls: Array<{ method: string; hostId: string }> = [];
+    const statuses = new Map([
+      ["host-a", authStatus(null)],
+      ["host-b", authStatus("studio@example.com")],
+    ]);
+    const fake = createFakePluginHost({
+      pluginId: "provider-acp",
+      sdk: { hosts: { list: async () => hosts } },
+      experimental_callHostRpc: async (call) => {
+        calls.push({ method: call.method, hostId: call.hostId });
+        if (call.method === "grokAuth.status") {
+          return statuses.get(call.hostId);
+        }
+        throw new Error(`Unexpected Host RPC ${call.method}`);
+      },
+    });
+
+    await acpProvidersPlugin(fake.bb);
+
+    await expect(
+      fake.harness.callRpc("grokAuth.get", { hostId: null }),
+    ).resolves.toMatchObject({
+      hosts: [
+        { id: "host-a", status: { state: "unauthenticated" } },
+        { id: "host-b", status: { state: "unknown" } },
+      ],
+    });
+    expect(calls).toEqual([{ method: "grokAuth.status", hostId: "host-a" }]);
+
+    await expect(
+      fake.harness.callRpc("grokAuth.get", { hostId: "host-b" }),
+    ).resolves.toMatchObject({
+      hosts: [
+        { id: "host-a", status: { state: "unauthenticated" } },
+        {
+          id: "host-b",
+          status: { state: "authenticated", email: "studio@example.com" },
+        },
+      ],
+    });
+    expect(calls).toEqual([
+      { method: "grokAuth.status", hostId: "host-a" },
+      { method: "grokAuth.status", hostId: "host-b" },
+    ]);
+
+    await fake.harness.callRpc("grokAuth.get", { hostId: "host-a" });
+    expect(calls).toHaveLength(3);
+    expect(calls.at(-1)).toEqual({
+      method: "grokAuth.status",
+      hostId: "host-a",
+    });
   });
 });

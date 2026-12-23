@@ -10,20 +10,20 @@ import type { CommandRegistrar } from "../helpers/command-output-harness.js";
 import * as fixtures from "../helpers/command-output-fixtures.js";
 import { registerThreadCommands } from "../../commands/thread/index.js";
 
-describe("bb thread log command output", () => {
+describe("tdw thread log command output", () => {
   setupCommandOutputTestEnvironment();
 
   const register: CommandRegistrar = (program) =>
     registerThreadCommands(program, () => "http://server");
 
-  it("bb thread log help describes verbose as expanded timeline output", async () => {
+  it("tdw thread log help describes verbose as expanded timeline output", async () => {
     const helpOutput = await getHelpOutput(["thread", "log"], register);
 
     expect(helpOutput).toContain("verbose (expanded timeline)");
     expect(helpOutput).not.toContain("verbose (full timeline)");
   });
 
-  it("bb thread log --json prints raw events", async () => {
+  it("tdw thread log --json prints raw events", async () => {
     const thread = {
       id: "thread-json-log",
       projectId: "proj-1",
@@ -57,7 +57,7 @@ describe("bb thread log command output", () => {
     ).toEqual(events);
   });
 
-  it("bb thread log renders merged timeline rows for human output", async () => {
+  it("tdw thread log renders merged timeline rows for human output", async () => {
     const getEvents = vi.fn(async () => []);
     const getTimeline = vi.fn(async () =>
       fixtures.makeTimelineResponse([
@@ -126,7 +126,7 @@ describe("bb thread log command output", () => {
     expect(getEvents).not.toHaveBeenCalled();
   });
 
-  it("bb thread log renders pending steers for human output", async () => {
+  it("tdw thread log renders pending steers for human output", async () => {
     const getEvents = vi.fn(async () => []);
     const getTimeline = vi.fn(async () =>
       fixtures.makeTimelineResponse([fixtures.makePendingSteerTimelineRow()]),
@@ -151,7 +151,7 @@ describe("bb thread log command output", () => {
     expect(getEvents).not.toHaveBeenCalled();
   });
 
-  it("bb thread log renders pending steers with default formatting", async () => {
+  it("tdw thread log renders pending steers with default formatting", async () => {
     const getEvents = vi.fn(async () => []);
     const getTimeline = vi.fn(async () =>
       fixtures.makeTimelineResponse([fixtures.makePendingSteerTimelineRow()]),
@@ -173,7 +173,7 @@ describe("bb thread log command output", () => {
     expect(getEvents).not.toHaveBeenCalled();
   });
 
-  it("bb thread log renders approval state on command and file-change rows", async () => {
+  it("tdw thread log renders approval state on command and file-change rows", async () => {
     const getEvents = vi.fn(async () => []);
     const getTimeline = vi.fn(async () =>
       fixtures.makeTimelineResponse([
@@ -237,7 +237,7 @@ describe("bb thread log command output", () => {
     expect(getEvents).not.toHaveBeenCalled();
   });
 
-  it("bb thread log --json caps at --limit and warns on stderr when more events exist", async () => {
+  it("tdw thread log --json caps at --limit and warns on stderr when more events exist", async () => {
     const events = Array.from({ length: 4 }, (_, index) => ({
       id: `evt-${index + 1}`,
       scope: { kind: "thread" },
@@ -270,7 +270,7 @@ describe("bb thread log command output", () => {
     expect(stderr).toContain("--all");
   });
 
-  it("bb thread log --json stays quiet when the page is not full", async () => {
+  it("tdw thread log --json stays quiet when the page is not full", async () => {
     const events = [
       {
         id: "evt-1",
@@ -294,7 +294,7 @@ describe("bb thread log command output", () => {
     expect(collectLogLines(vi.mocked(console.error))).toEqual([]);
   });
 
-  it("bb thread log --json --all pages through every event with --after-seq", async () => {
+  it("tdw thread log --json --all pages through every event with --after-seq", async () => {
     const makeEvent = (seq: number) => ({
       id: `evt-${seq}`,
       scope: { kind: "thread" },
@@ -335,7 +335,7 @@ describe("bb thread log command output", () => {
     expect(collectLogLines(vi.mocked(console.error))).toEqual([]);
   });
 
-  it("bb thread log prints an older-history notice when the timeline page is cut", async () => {
+  it("tdw thread log prints an older-history notice when the timeline page is cut", async () => {
     const getTimeline = vi.fn(async () => ({
       ...fixtures.makeTimelineResponse([
         fixtures.makePendingSteerTimelineRow(),
@@ -361,7 +361,7 @@ describe("bb thread log command output", () => {
     expect(output).toContain("--all");
   });
 
-  it("bb thread log --limit sets the timeline segment limit for human output", async () => {
+  it("tdw thread log --limit sets the timeline segment limit for human output", async () => {
     const getTimeline = vi.fn(async () =>
       fixtures.makeTimelineResponse([fixtures.makePendingSteerTimelineRow()]),
     );
@@ -383,86 +383,113 @@ describe("bb thread log command output", () => {
     expect(output).not.toContain("older history omitted");
   });
 
-  it("bb thread log --all walks older timeline pages and prints them oldest first", async () => {
-    const makeUserRow = (id: string, seq: number, text: string) => ({
-      ...fixtures.makePendingSteerTimelineRow(),
-      ...fixtures.makeTimelineBase({ id, sourceSeqStart: seq }),
-      text,
-      turnRequest: {
-        isGrouped: false,
-        kind: "message" as const,
-        status: "accepted" as const,
-      },
-    });
-    const getTimeline = vi.fn(
-      async (input: {
-        query: { beforeAnchorSeq?: string; beforeAnchorId?: string };
-      }) => {
-        if (input.query.beforeAnchorSeq === undefined) {
+  it.each([undefined, "35"])(
+    "tdw thread log --all keeps the optional snapshot cutoff %s on every page",
+    async (throughSequence) => {
+      const makeUserRow = (id: string, seq: number, text: string) => ({
+        ...fixtures.makePendingSteerTimelineRow(),
+        ...fixtures.makeTimelineBase({ id, sourceSeqStart: seq }),
+        text,
+        turnRequest: {
+          isGrouped: false,
+          kind: "message" as const,
+          status: "accepted" as const,
+        },
+      });
+      const getTimeline = vi.fn(
+        async (input: {
+          query: { beforeAnchorSeq?: string; beforeAnchorId?: string };
+        }) => {
+          if (input.query.beforeAnchorSeq === undefined) {
+            return {
+              ...fixtures.makeTimelineResponse([
+                makeUserRow("user-3", 30, "third prompt"),
+              ]),
+              timelinePage: {
+                kind: "latest" as const,
+                segmentLimit: 100,
+                returnedSegmentCount: 1,
+                hasOlderRows: true,
+                olderCursor: { anchorSeq: 30, anchorId: "user-3" },
+              },
+            };
+          }
+          if (input.query.beforeAnchorSeq === "30") {
+            return {
+              ...fixtures.makeTimelineResponse([
+                makeUserRow("user-2", 20, "second prompt"),
+              ]),
+              timelinePage: {
+                kind: "older" as const,
+                segmentLimit: 100,
+                returnedSegmentCount: 1,
+                hasOlderRows: true,
+                olderCursor: { anchorSeq: 20, anchorId: "user-2" },
+              },
+            };
+          }
           return {
             ...fixtures.makeTimelineResponse([
-              makeUserRow("user-3", 30, "third prompt"),
-            ]),
-            timelinePage: {
-              kind: "latest" as const,
-              segmentLimit: 100,
-              returnedSegmentCount: 1,
-              hasOlderRows: true,
-              olderCursor: { anchorSeq: 30, anchorId: "user-3" },
-            },
-          };
-        }
-        if (input.query.beforeAnchorSeq === "30") {
-          return {
-            ...fixtures.makeTimelineResponse([
-              makeUserRow("user-2", 20, "second prompt"),
+              makeUserRow("user-1", 10, "first prompt"),
             ]),
             timelinePage: {
               kind: "older" as const,
               segmentLimit: 100,
               returnedSegmentCount: 1,
-              hasOlderRows: true,
-              olderCursor: { anchorSeq: 20, anchorId: "user-2" },
+              hasOlderRows: false,
+              olderCursor: null,
             },
           };
-        }
-        return {
-          ...fixtures.makeTimelineResponse([
-            makeUserRow("user-1", 10, "first prompt"),
-          ]),
-          timelinePage: {
-            kind: "older" as const,
-            segmentLimit: 100,
-            returnedSegmentCount: 1,
-            hasOlderRows: false,
-            olderCursor: null,
-          },
-        };
-      },
-    );
-    stubServerApi({
-      "v1.threads.:id.timeline.$get": getTimeline,
-    });
+        },
+      );
+      stubServerApi({
+        "v1.threads.:id.timeline.$get": getTimeline,
+      });
 
-    await runCommand(["thread", "log", "thread-log", "--all"], register);
+      await runCommand(
+        [
+          "thread",
+          "log",
+          "thread-log",
+          "--all",
+          ...(throughSequence === undefined
+            ? []
+            : ["--through-seq", throughSequence]),
+        ],
+        register,
+      );
 
-    expect(getTimeline.mock.calls.map((call) => call[0].query)).toEqual([
-      { segmentLimit: "100" },
-      { segmentLimit: "100", beforeAnchorSeq: "30", beforeAnchorId: "user-3" },
-      { segmentLimit: "100", beforeAnchorSeq: "20", beforeAnchorId: "user-2" },
-    ]);
-    const output = String(vi.mocked(console.log).mock.calls[0]?.[0]);
-    expect(output.indexOf("first prompt")).toBeGreaterThan(-1);
-    expect(output.indexOf("first prompt")).toBeLessThan(
-      output.indexOf("second prompt"),
-    );
-    expect(output.indexOf("second prompt")).toBeLessThan(
-      output.indexOf("third prompt"),
-    );
-    expect(output).not.toContain("older history omitted");
-  });
+      expect(getTimeline.mock.calls.map((call) => call[0].query)).toEqual([
+        {
+          segmentLimit: "100",
+          ...(throughSequence === undefined ? {} : { throughSequence }),
+        },
+        {
+          segmentLimit: "100",
+          beforeAnchorSeq: "30",
+          beforeAnchorId: "user-3",
+          ...(throughSequence === undefined ? {} : { throughSequence }),
+        },
+        {
+          segmentLimit: "100",
+          beforeAnchorSeq: "20",
+          beforeAnchorId: "user-2",
+          ...(throughSequence === undefined ? {} : { throughSequence }),
+        },
+      ]);
+      const output = String(vi.mocked(console.log).mock.calls[0]?.[0]);
+      expect(output.indexOf("first prompt")).toBeGreaterThan(-1);
+      expect(output.indexOf("first prompt")).toBeLessThan(
+        output.indexOf("second prompt"),
+      );
+      expect(output.indexOf("second prompt")).toBeLessThan(
+        output.indexOf("third prompt"),
+      );
+      expect(output).not.toContain("older history omitted");
+    },
+  );
 
-  it("bb thread log rejects --all combined with --limit", async () => {
+  it("tdw thread log rejects --all combined with --limit", async () => {
     stubServerApi({
       "v1.threads.:id.timeline.$get": vi.fn(async () =>
         fixtures.makeTimelineResponse([]),
@@ -480,7 +507,7 @@ describe("bb thread log command output", () => {
     );
   });
 
-  it("bb thread log --self resolves from BB_THREAD_ID", async () => {
+  it("tdw thread log --self resolves from BB_THREAD_ID", async () => {
     vi.stubEnv("BB_THREAD_ID", "thread-log-self");
     const getEvents = vi.fn(async () => []);
     const getTimeline = vi.fn(async () => fixtures.makeTimelineResponse([]));

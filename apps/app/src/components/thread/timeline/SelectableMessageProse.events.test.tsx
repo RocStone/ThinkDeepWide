@@ -27,15 +27,68 @@ function makeWindowSelection({
   text: string;
 }): Selection {
   const rect = new DOMRect(10, 20, 30, 8);
-  const range = {
-    commonAncestorContainer: commonAncestorContainer ?? node,
-    getBoundingClientRect: () => rect,
-    getClientRects: () => ({
-      length: 1,
-      item: (index: number) => (index === 0 ? rect : null),
-    }),
-    intersectsNode: intersectsNode ?? (() => true),
-  } as unknown as Range;
+  type RangeState = {
+    startContainer: Node;
+    startOffset: number;
+    endContainer: Node;
+    endOffset: number;
+  };
+  const initialState: RangeState = {
+    startContainer: node,
+    startOffset: 0,
+    endContainer: focusNode ?? node,
+    endOffset: 0,
+  };
+  const createRange = (state: RangeState): Range => {
+    const range = {
+      commonAncestorContainer: commonAncestorContainer ?? node,
+      get startContainer() {
+        return state.startContainer;
+      },
+      get startOffset() {
+        return state.startOffset;
+      },
+      get endContainer() {
+        return state.endContainer;
+      },
+      get endOffset() {
+        return state.endOffset;
+      },
+      getBoundingClientRect: () => rect,
+      getClientRects: () => ({
+        length: 1,
+        item: (index: number) => (index === 0 ? rect : null),
+      }),
+      intersectsNode: intersectsNode ?? (() => true),
+      cloneRange: () => createRange({ ...state }),
+      setStart: (container: Node, offset: number) => {
+        state.startContainer = container;
+        state.startOffset = offset;
+      },
+      setEnd: (container: Node, offset: number) => {
+        state.endContainer = container;
+        state.endOffset = offset;
+      },
+      cloneContents: () => document.createDocumentFragment(),
+      toString: () => {
+        const movedStart =
+          state.startContainer !== initialState.startContainer ||
+          state.startOffset !== initialState.startOffset;
+        const movedEnd =
+          state.endContainer !== initialState.endContainer ||
+          state.endOffset !== initialState.endOffset;
+        if (
+          (movedStart && state.startOffset > 0) ||
+          (movedEnd && state.endOffset === 0)
+        ) {
+          return " \n";
+        }
+        return text;
+      },
+    };
+    return range as unknown as Range;
+  };
+  const range = createRange({ ...initialState });
   return {
     anchorNode: node,
     commonAncestorContainer: commonAncestorContainer ?? node,
@@ -405,6 +458,33 @@ describe("SelectableMessageProse", () => {
           text: "Boundary paragraph in agent message.",
         }),
       ),
+    );
+  });
+
+  it("copies selected formal reply text with the platform copy shortcut", () => {
+    const setData = vi.fn();
+    const { getByText } = render(
+      <SelectableMessageProse>
+        <p>Copy this formal reply.</p>
+      </SelectableMessageProse>,
+    );
+    const target = getByText("Copy this formal reply.");
+    const range = document.createRange();
+    range.selectNodeContents(target);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+
+    const event = new Event("copy", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: { getData: vi.fn(), setData },
+    });
+    target.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(setData).toHaveBeenCalledWith(
+      "text/plain",
+      "Copy this formal reply.",
     );
   });
 

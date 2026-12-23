@@ -1,5 +1,7 @@
 import {
   createPendingInteraction,
+  getComputerUseAction,
+  getComputerUseRun,
   getActivePendingInteractionForThread,
   getEnvironment,
   getPendingInteraction,
@@ -8,23 +10,30 @@ import {
   interruptPendingInteractionsForThreadIds,
   interruptPendingInteractionsForThreads,
   interruptPendingInteractionsForPlugin,
+  listActiveComputerUsePendingInteractions,
   listActivePluginPendingInteractions,
   listPendingInteractionsByThread,
   setPendingInteractionInterrupted,
   setPendingInteractionResolved,
   setPendingInteractionResolving,
+  updateComputerUseActionState,
+  updateComputerUseRunState,
   type PendingInteractionRow,
   type DbNotifier,
   type DbTransaction,
 } from "@bb/db";
 import {
   isApprovalPendingInteractionPayload,
+  isApprovalPendingInteractionResolution,
+  isComputerUsePendingInteraction,
   isPluginPendingInteractionPayload,
   isPluginExtensionInteractionRequestPayload,
   isPluginExtensionPendingInteraction,
   isPluginPendingInteraction,
   parseExtensionKind,
   type JsonValue,
+  type ComputerUseAction,
+  type ComputerUsePendingInteraction,
   type PendingInteraction,
   type PendingInteractionCreate,
   type PendingInteractionResolution,
@@ -55,6 +64,11 @@ import {
   pendingInteractionResolutionEquals,
   validatePendingInteractionResolution,
 } from "./pending-interaction-validation.js";
+import { appendComputerUseActionTimelineEventInTransaction } from "../computer-use/computer-use-timeline.js";
+import {
+  reconcileInterruptedComputerUseExecutions,
+  reconcileStrandedComputerUseApprovals,
+} from "../computer-use/computer-use-reconciliation.js";
 import { emitPluginInteractionPending } from "../plugins/plugin-thread-events.js";
 
 type RegisterPendingInteractionResult =
@@ -106,6 +120,11 @@ export type PluginInteractionResult =
   | { outcome: "submitted"; value: JsonValue }
   | { outcome: "cancelled"; reason: PluginInteractionCancelReason };
 
+export type ComputerUseApprovalResult =
+  | { outcome: "approved" }
+  | { outcome: "denied" }
+  | { outcome: "cancelled"; reason: string };
+
 interface RequestPluginInteractionArgs {
   pluginId: string;
   threadId: string;
@@ -116,8 +135,25 @@ interface RequestPluginInteractionArgs {
   signal?: AbortSignal;
 }
 
+interface RequestComputerUseApprovalArgs {
+  action: ComputerUseAction;
+  signal?: AbortSignal;
+  timeoutMs: number;
+}
+
+export interface RequestedComputerUseApproval {
+  interaction: ComputerUsePendingInteraction;
+  result: Promise<ComputerUseApprovalResult>;
+}
+
 interface PluginInteractionWaiter {
   resolve: (result: PluginInteractionResult) => void;
+  timer: ReturnType<typeof setTimeout>;
+  removeAbortListener: () => void;
+}
+
+interface ComputerUseApprovalWaiter {
+  resolve: (result: ComputerUseApprovalResult) => void;
   timer: ReturnType<typeof setTimeout>;
   removeAbortListener: () => void;
 }
@@ -220,7 +256,10 @@ function getUnsupportedPendingInteractionReason(
 function buildInteractiveResolveCommand(
   args: BuildInteractiveResolveCommandArgs,
 ): Extract<HostDaemonCommand, { type: "interactive.resolve" }> {
-  if (isPluginPendingInteraction(args.interaction)) {
+  if (
+    isPluginPendingInteraction(args.interaction) ||
+    isComputerUsePendingInteraction(args.interaction)
+  ) {
     throw new Error("Plugin interactions do not produce host resolve commands");
   }
   return {
@@ -273,6 +312,10 @@ function notifyInteractionChanged({
 export class PendingInteractionLifecycle {
   private readonly deps: CreateLifecycleDeps;
   private readonly pluginWaiters = new Map<string, PluginInteractionWaiter>();
+  private readonly computerUseWaiters = new Map<
+    string,
+    ComputerUseApprovalWaiter
+  >();
   private pluginDirectory: PendingInteractionPluginDirectory | null = null;
   private started = false;
   private interactionSettledListener: ThreadInteractionSettledListener | null =
@@ -304,8 +347,16 @@ export class PendingInteractionLifecycle {
       return;
     }
     this.started = true;
+    reconcileInterruptedComputerUseExecutions(this.deps, {
+      failureCode: "server-restarted",
+      failureMessage:
+        "Server restarted during Computer Use execution; the effect is unknown and the action will not be replayed",
+    });
     this.settleInterruptedRows(
-      listActivePluginPendingInteractions(this.deps.db).flatMap((row) => {
+      [
+        ...listActivePluginPendingInteractions(this.deps.db),
+        ...listActiveComputerUsePendingInteractions(this.deps.db),
+      ].flatMap((row) => {
         const updated = setPendingInteractionInterrupted(this.deps.db, {
           id: row.id,
           statusReason: "server-restarted",
@@ -313,6 +364,7 @@ export class PendingInteractionLifecycle {
         return updated ? [updated] : [];
       }),
     );
+    reconcileStrandedComputerUseApprovals(this.deps);
   }
 
   setThreadInteractionSettledListener(
@@ -556,6 +608,139 @@ export class PendingInteractionLifecycle {
     return pending;
   }
 
+  requestComputerUseActionApproval(
+    args: RequestComputerUseApprovalArgs,
+  ): RequestedComputerUseApproval {
+    if (args.signal?.aborted) {
+      throw new ApiError(
+        409,
+        "invalid_request",
+        "Computer Use action request was cancelled",
+      );
+    }
+
+    const expiresAt = Date.now() + args.timeoutMs;
+    const row = this.deps.db.transaction((tx) => {
+      const action = getComputerUseAction(tx, args.action.id);
+      const run = getComputerUseRun(tx, args.action.runId);
+      if (!action || !run || action.status !== "awaiting-confirmation") {
+        throw new ApiError(
+          409,
+          "invalid_request",
+          "Computer Use action is no longer awaiting confirmation",
+        );
+      }
+      if (getActivePendingInteractionForThread(tx, action.threadId)) {
+        throw new ApiError(
+          409,
+          "invalid_request",
+          `Thread ${action.threadId} is already awaiting user interaction`,
+        );
+      }
+
+      const interactionRow = createPendingInteraction(tx, {
+        originKind: "computer_use",
+        computerUseActionId: action.id,
+        computerUseRunId: run.id,
+        threadId: action.threadId,
+        turnId: action.providerTurnId,
+        expiresAt,
+        payload: JSON.stringify({
+          kind: "approval",
+          subject: {
+            kind: "computer_use",
+            actionId: action.id,
+            runId: run.id,
+            proposal: action.proposal,
+          },
+          reason: `Allow BB to scroll ${action.proposal.target.appDisplayName}?`,
+          availableDecisions: ["allow_once", "deny"],
+        }),
+      });
+      const updatedAction = updateComputerUseActionState(tx, {
+        id: action.id,
+        allowedCurrentStatuses: ["awaiting-confirmation"],
+        status: "awaiting-confirmation",
+        approvalInteractionId: interactionRow.id,
+        completedAt: null,
+        verificationSummary: null,
+        failureCode: null,
+        failureMessage: null,
+      });
+      const updatedRun = updateComputerUseRunState(tx, {
+        id: run.id,
+        allowedCurrentStatuses: ["planning", "awaiting-action-confirmation"],
+        status: "awaiting-action-confirmation",
+        currentActionId: action.id,
+        completedAt: null,
+        failureCode: null,
+        failureMessage: null,
+      });
+      if (!updatedAction || !updatedRun) {
+        throw new ApiError(
+          409,
+          "invalid_request",
+          "Computer Use run changed before confirmation could be created",
+        );
+      }
+      appendComputerUseActionTimelineEventInTransaction(
+        { db: tx, hub: this.deps.hub },
+        updatedAction,
+        {
+          status: "awaiting-confirmation",
+          message: `Waiting for approval to scroll ${action.proposal.target.appDisplayName}`,
+        },
+      );
+      return interactionRow;
+    });
+    const interaction = toPendingInteraction(row);
+    if (!isComputerUsePendingInteraction(interaction)) {
+      throw new Error("Expected Computer Use pending interaction");
+    }
+
+    const result = new Promise<ComputerUseApprovalResult>((resolve) => {
+      const abort = () => {
+        this.cancelComputerUseApprovalFromCallback({
+          interactionId: interaction.id,
+          threadId: interaction.threadId,
+          reason: "request-aborted",
+        });
+      };
+      args.signal?.addEventListener("abort", abort, { once: true });
+      const timer = setTimeout(() => {
+        this.cancelComputerUseApprovalFromCallback({
+          interactionId: interaction.id,
+          threadId: interaction.threadId,
+          reason: "timeout",
+        });
+      }, args.timeoutMs);
+      this.computerUseWaiters.set(interaction.id, {
+        resolve,
+        timer,
+        removeAbortListener: () =>
+          args.signal?.removeEventListener("abort", abort),
+      });
+      if (args.signal?.aborted) abort();
+    });
+
+    try {
+      appendPendingInteractionTimelineEvent(this.deps, interaction);
+      notifyInteractionChanged({
+        deps: this.deps,
+        hasPendingInteraction: true,
+        threadId: interaction.threadId,
+      });
+    } catch (error) {
+      const interrupted = setPendingInteractionInterrupted(this.deps.db, {
+        id: interaction.id,
+        statusReason: "Computer Use approval setup failed",
+      });
+      if (interrupted) this.settleInterruptedRows([interrupted]);
+      throw error;
+    }
+    return { interaction, result };
+  }
+
   respondToInteraction(args: {
     interactionId: string;
     threadId: string;
@@ -663,6 +848,10 @@ export class PendingInteractionLifecycle {
     }
     validatePendingInteractionResolution(current, args.resolution);
 
+    if (isComputerUsePendingInteraction(current)) {
+      return this.resolveComputerUseApproval(current, args.resolution);
+    }
+
     const updated = this.queueInteractionResolutionCommand({
       interaction: current,
       resolution: args.resolution,
@@ -733,6 +922,31 @@ export class PendingInteractionLifecycle {
 
     const interaction = toPendingInteraction(updated);
     this.settleInteractionTerminalState(interaction);
+    return interaction;
+  }
+
+  interruptComputerUseApproval(args: {
+    interactionId: string;
+    reason: string;
+    threadId: string;
+  }): ComputerUsePendingInteraction | null {
+    const current = this.getThreadInteraction(args);
+    if (!isComputerUsePendingInteraction(current)) {
+      throw new ApiError(
+        400,
+        "invalid_request",
+        "Computer Use interaction expected",
+      );
+    }
+    const updated = setPendingInteractionInterrupted(this.deps.db, {
+      id: current.id,
+      statusReason: args.reason,
+    });
+    if (!updated) return null;
+    const [interaction] = this.settleInterruptedRows([updated]);
+    if (!interaction || !isComputerUsePendingInteraction(interaction)) {
+      throw new Error("Computer Use interaction changed during interruption");
+    }
     return interaction;
   }
 
@@ -818,12 +1032,85 @@ export class PendingInteractionLifecycle {
     );
   }
 
+  private resolveComputerUseApproval(
+    current: ComputerUsePendingInteraction,
+    resolution: PendingInteractionResolution,
+  ): PendingInteraction {
+    if (!isApprovalPendingInteractionResolution(resolution)) {
+      throw new ApiError(
+        400,
+        "invalid_request",
+        "Computer Use approval resolution expected",
+      );
+    }
+
+    const settled = this.deps.db.transaction((tx) => {
+      const updatedRow = setPendingInteractionResolved(tx, {
+        id: current.id,
+        resolution: JSON.stringify(resolution),
+      });
+      if (!updatedRow) return null;
+
+      const action = getComputerUseAction(tx, current.origin.actionId);
+      const run = getComputerUseRun(tx, current.origin.runId);
+      if (!action || !run) {
+        throw new ApiError(
+          409,
+          "invalid_request",
+          "Computer Use action no longer exists",
+        );
+      }
+
+      if (resolution.decision === "deny") {
+        const rejected = updateComputerUseActionState(tx, {
+          id: action.id,
+          allowedCurrentStatuses: ["awaiting-confirmation"],
+          status: "rejected",
+          completedAt: Date.now(),
+          verificationSummary: null,
+          failureCode: "permission-denied",
+          failureMessage: "User denied this Computer Use action",
+        });
+        updateComputerUseRunState(tx, {
+          id: run.id,
+          allowedCurrentStatuses: ["awaiting-action-confirmation"],
+          status: "planning",
+          currentActionId: null,
+          completedAt: null,
+          failureCode: null,
+          failureMessage: null,
+        });
+        if (rejected) {
+          appendComputerUseActionTimelineEventInTransaction(
+            { db: tx, hub: this.deps.hub },
+            rejected,
+            {
+              status: "rejected",
+              message: "Computer Use scroll was denied",
+            },
+          );
+        }
+      }
+      return toPendingInteraction(updatedRow);
+    });
+    if (!settled) {
+      throw buildResolveConflictError(this.requireInteraction(current.id));
+    }
+
+    this.settleComputerUseWaiter(current.id, {
+      outcome: resolution.decision === "deny" ? "denied" : "approved",
+    });
+    this.settleInteractionTerminalState(settled);
+    return settled;
+  }
+
   private settleInterruptedRows(
     rows: PendingInteractionRow[],
   ): PendingInteraction[] {
     const interactions = rows.map(toPendingInteraction);
     for (const interaction of interactions) {
       this.settleInterruptedPluginWaiter(interaction);
+      this.settleInterruptedComputerUseInteraction(interaction);
     }
     for (const interaction of interactions) {
       this.settleInteractionTerminalState(interaction);
@@ -837,10 +1124,15 @@ export class PendingInteractionLifecycle {
   ): PendingInteraction[] {
     const interactions = rows.map(toPendingInteraction);
     for (const interaction of interactions) {
+      this.settleInterruptedComputerUseInteractionInTransaction(
+        deps,
+        interaction,
+      );
       this.settleInteractionTerminalStateInTransaction(deps, interaction);
     }
     for (const interaction of interactions) {
       this.settleInterruptedPluginWaiterAfterTransaction(interaction);
+      this.settleInterruptedComputerUseWaiterAfterTransaction(interaction);
     }
     return interactions;
   }
@@ -978,6 +1270,25 @@ export class PendingInteractionLifecycle {
     }
   }
 
+  private cancelComputerUseApprovalFromCallback(args: {
+    interactionId: string;
+    threadId: string;
+    reason: string;
+  }): void {
+    try {
+      this.interruptComputerUseApproval(args);
+    } catch (error) {
+      this.settleComputerUseWaiter(args.interactionId, {
+        outcome: "cancelled",
+        reason: args.reason,
+      });
+      this.deps.logger.warn(
+        { err: error, interactionId: args.interactionId, reason: args.reason },
+        "Failed to cancel Computer Use approval",
+      );
+    }
+  }
+
   private cancelPluginInteractionFromCallback(args: {
     interactionId: string;
     threadId: string;
@@ -1049,6 +1360,100 @@ export class PendingInteractionLifecycle {
     }
   }
 
+  private settleInterruptedComputerUseInteraction(
+    interaction: PendingInteraction,
+  ): void {
+    if (
+      !isComputerUsePendingInteraction(interaction) ||
+      interaction.status !== "interrupted"
+    ) {
+      return;
+    }
+    this.deps.db.transaction((tx) => {
+      this.settleInterruptedComputerUseInteractionInTransaction(
+        { db: tx, hub: this.deps.hub },
+        interaction,
+      );
+    });
+    this.settleComputerUseWaiter(interaction.id, {
+      outcome: "cancelled",
+      reason: interaction.statusReason ?? "thread-stopped",
+    });
+  }
+
+  private settleInterruptedComputerUseInteractionInTransaction(
+    deps: PendingInteractionTransactionDeps,
+    interaction: PendingInteraction,
+  ): void {
+    if (
+      !isComputerUsePendingInteraction(interaction) ||
+      interaction.status !== "interrupted"
+    ) {
+      return;
+    }
+    const action = getComputerUseAction(deps.db, interaction.origin.actionId);
+    const run = getComputerUseRun(deps.db, interaction.origin.runId);
+    if (!action || !run) return;
+
+    const executionStarted =
+      action.status === "executing" || action.status === "verifying";
+    const updatedAction = updateComputerUseActionState(deps.db, {
+      id: action.id,
+      allowedCurrentStatuses: [
+        "awaiting-confirmation",
+        "executing",
+        "verifying",
+      ],
+      status: executionStarted ? "failed" : "cancelled",
+      completedAt: Date.now(),
+      verificationSummary: null,
+      failureCode: executionStarted ? "unknown-effect" : "cancelled",
+      failureMessage: executionStarted
+        ? "Computer Use execution was interrupted; its effect is unknown"
+        : "Computer Use action was cancelled before execution",
+    });
+    const runStatus =
+      interaction.statusReason === "thread-deleted"
+        ? "cancelled"
+        : executionStarted
+          ? "failed"
+          : "paused";
+    updateComputerUseRunState(deps.db, {
+      id: run.id,
+      allowedCurrentStatuses: [
+        "awaiting-action-confirmation",
+        "executing",
+        "verifying",
+      ],
+      status: runStatus,
+      currentActionId: null,
+      completedAt:
+        runStatus === "cancelled" || runStatus === "failed" ? Date.now() : null,
+      failureCode: executionStarted ? "unknown-effect" : "cancelled",
+      failureMessage: executionStarted
+        ? "Computer Use execution was interrupted; its effect is unknown"
+        : "Computer Use action was cancelled before execution",
+    });
+    if (updatedAction) {
+      appendComputerUseActionTimelineEventInTransaction(deps, updatedAction, {
+        status: updatedAction.status,
+        message: updatedAction.failureMessage ?? "Computer Use action stopped",
+      });
+    }
+  }
+
+  private settleInterruptedComputerUseWaiterAfterTransaction(
+    interaction: PendingInteraction,
+  ): void {
+    if (!isComputerUsePendingInteraction(interaction)) return;
+    queueMicrotask(() => {
+      this.settleComputerUseWaiter(interaction.id, {
+        outcome: "cancelled",
+        reason: interaction.statusReason ?? "thread-stopped",
+      });
+    });
+  }
+
   private settlePluginWaiter(
     interactionId: string,
     result: PluginInteractionResult,
@@ -1056,6 +1461,18 @@ export class PendingInteractionLifecycle {
     const waiter = this.pluginWaiters.get(interactionId);
     if (!waiter) return;
     this.pluginWaiters.delete(interactionId);
+    clearTimeout(waiter.timer);
+    waiter.removeAbortListener();
+    waiter.resolve(result);
+  }
+
+  private settleComputerUseWaiter(
+    interactionId: string,
+    result: ComputerUseApprovalResult,
+  ): void {
+    const waiter = this.computerUseWaiters.get(interactionId);
+    if (!waiter) return;
+    this.computerUseWaiters.delete(interactionId);
     clearTimeout(waiter.timer);
     waiter.removeAbortListener();
     waiter.resolve(result);

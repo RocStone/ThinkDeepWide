@@ -10,6 +10,8 @@ const THREAD_LOCAL_FILE_LINK_UNAVAILABLE_DESCRIPTION =
   "Thread file links are only available when the thread has an environment.";
 const THREAD_LOCAL_FILE_LINK_INVALID_PATH_DESCRIPTION =
   "Thread file links must use absolute file paths.";
+const THREAD_LOCAL_FILE_LINK_OUTSIDE_ALLOWED_ROOTS_DESCRIPTION =
+  "File previews are limited to the selected Workspace and thread storage.";
 
 interface ResolveThreadLocalFileLinkArgs {
   hostFileLinksAvailable: boolean;
@@ -178,6 +180,15 @@ export function resolveThreadLocalFileLink(
     };
   }
 
+  if (args.threadStorageRootPath !== null) {
+    return {
+      description: THREAD_LOCAL_FILE_LINK_OUTSIDE_ALLOWED_ROOTS_DESCRIPTION,
+      kind: "error",
+    };
+  }
+
+  // The caller uses this provisional resolution only to load the thread-storage
+  // root. It resolves the link again before requesting file contents.
   return {
     kind: "open-host-path",
     request: {

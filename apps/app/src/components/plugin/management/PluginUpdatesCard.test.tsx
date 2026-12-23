@@ -106,7 +106,7 @@ describe("PluginDetailReleaseControl", () => {
     expect(blockedStatus.textContent).toContain(
       "check again when a compatible plugin version is available",
     );
-    expect(blockedStatus.textContent).not.toContain("Update bb");
+    expect(blockedStatus.textContent).not.toContain("Update ThinkDeepWide");
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -130,7 +130,7 @@ describe("PluginDetailReleaseControl", () => {
       name: "Update blocked",
     });
     expect(blockedStatus.textContent).toContain("Requires bb < 0.20");
-    expect(blockedStatus.textContent).not.toContain("Update bb");
+    expect(blockedStatus.textContent).not.toContain("Update ThinkDeepWide");
   });
 
   it("retries a failed update from the release action without opening a modal", async () => {
@@ -192,7 +192,7 @@ describe("PluginDetailReleaseControl", () => {
     const failedStatus = screen.getByRole("status", { name: "Update failed" });
     expect(screen.queryByText("Update failed")).toBeNull();
     expect(failedStatus.textContent).toContain(
-      "bb couldn’t activate 1.9.0. It restored 1.6.2 and its data.",
+      "ThinkDeepWide couldn’t activate 1.9.0. It restored 1.6.2 and its data.",
     );
     expect(screen.queryByText("Technical details")).toBeNull();
     expect(screen.queryByText("The plugin failed to load.")).toBeNull();

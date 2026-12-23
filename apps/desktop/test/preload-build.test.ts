@@ -11,10 +11,11 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { access, mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { describe, expect, it } from "vitest";
+import { claimSharedRuntime } from "@bb/config/shared-runtime";
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(__filename);
@@ -68,8 +69,9 @@ function writeNotFound(response: ServerResponse): void {
 function renderSmokePage(expectedDesktopVersion: string): string {
   return `<!doctype html>
 <meta charset="utf-8">
-<title>bb desktop smoke</title>
-<main>desktop smoke</main>
+<title>ThinkDeepWide desktop smoke</title>
+<main id="root">desktop smoke</main>
+<script src="/smoke/entry.js"></script>
 <script>
 (async () => {
   let ok = false;
@@ -106,6 +108,11 @@ async function startDesktopSmokeServer(
   });
   const server = createServer(
     (request: IncomingMessage, response: ServerResponse) => {
+      if (request.url === "/smoke/entry.js") {
+        response.writeHead(200, { "content-type": "application/javascript" });
+        response.end("// preload smoke entry");
+        return;
+      }
       if (request.url === "/health") {
         writeJson(response, { ok: true });
         return;
@@ -171,9 +178,16 @@ async function startDesktopSmokeServer(
   if (address === null || typeof address === "string") {
     throw new Error("Expected desktop smoke server to listen on a TCP port");
   }
+  const sharedRuntime = await claimSharedRuntime({
+    dataDir: args.dataDir,
+    serverPort: address.port,
+    hostDaemonPort: 38887,
+    appPort: address.port,
+  });
 
   return {
     close: async () => {
+      await sharedRuntime.close();
       await new Promise<void>((resolvePromise, rejectPromise) => {
         server.close((error) => {
           if (error) {
@@ -321,6 +335,10 @@ describe("desktop build", () => {
 
     await execFileAsync(process.execPath, ["scripts/build.mjs"], {
       cwd: desktopPackageRoot,
+      env: {
+        ...process.env,
+        TDW_JAVASCRIPT_BUILD_PROFILE: "release",
+      },
     });
 
     const mainSource = await readFile(
@@ -343,7 +361,7 @@ describe("desktop build", () => {
     expect(preloadSource).not.toContain("BB_DESKTOP_VERSION");
     expect(preloadSource).not.toContain("getDesktopVersion(process.env");
 
-    expect(bridgeSource).toContain('import "bb-app/dist/bb-app.js"');
+    expect(bridgeSource).toContain('import("bb-app/dist/bb-app.js")');
 
     for (const mapPath of [
       "main.js.map",
@@ -353,8 +371,23 @@ describe("desktop build", () => {
     ]) {
       await expect(
         access(resolve(desktopPackageRoot, "dist", mapPath)),
-      ).resolves.toBeUndefined();
+      ).rejects.toMatchObject({ code: "ENOENT" });
     }
+
+    expect(
+      JSON.parse(
+        await readFile(
+          resolve(desktopPackageRoot, "dist/javascript-build-profile.json"),
+          "utf8",
+        ),
+      ),
+    ).toEqual({
+      version: 1,
+      profile: "release",
+      minify: true,
+      sourcemap: false,
+      legalComments: "eof",
+    });
 
     if (process.platform !== "darwin") {
       return;
@@ -379,9 +412,19 @@ describe("desktop build", () => {
     delete childEnv.BB_DESKTOP_NODE_EXEC_PATH;
     delete childEnv.ELECTRON_RUN_AS_NODE;
 
+    const hiddenBootstrap = join(smokeRoot, "hidden-main.cjs");
+    await writeFile(
+      hiddenBootstrap,
+      `const e=require('electron');e.app.setAppPath(${JSON.stringify(desktopPackageRoot)});e.BrowserWindow.prototype.show=function(){};e.BrowserWindow.prototype.showInactive=function(){};e.BrowserWindow.prototype.focus=function(){};e.app.whenReady().then(()=>e.app.dock?.hide());require(${JSON.stringify(join(desktopPackageRoot, "dist", "main.js"))});`,
+    );
     const child = spawn(
       electronBinary,
-      [`--user-data-dir=${join(smokeRoot, "user-data")}`, "."],
+      [
+        `--user-data-dir=${join(smokeRoot, "user-data")}`,
+        "--use-mock-keychain",
+        "--password-store=basic",
+        hiddenBootstrap,
+      ],
       {
         cwd: desktopPackageRoot,
         env: childEnv,

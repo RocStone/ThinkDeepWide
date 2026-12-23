@@ -48,7 +48,7 @@ function jsonResponse(value: object, status = 200): Response {
   });
 }
 
-describe("bb plugin update commands", () => {
+describe("tdw plugin update commands", () => {
   setupCommandOutputTestEnvironment();
 
   const register: CommandRegistrar = (program) =>
@@ -214,10 +214,10 @@ describe("bb plugin update commands", () => {
 
     const output = collectLogPayloads(vi.mocked(console.log)).join("\n");
     expect(output).toContain(
-      'command: bb plugin run shadower — Shadow threads (core command "bb thread" takes precedence)',
+      'command: tdw plugin run shadower — Shadow threads (core command "tdw thread" takes precedence)',
     );
-    expect(output).toContain("command: bb notes — Take notes");
-    expect(output).not.toContain('core command "bb notes"');
+    expect(output).toContain("command: tdw notes — Take notes");
+    expect(output).not.toContain('core command "tdw notes"');
   });
 
   it("skips pinned plugins with manual reinstall guidance", async () => {

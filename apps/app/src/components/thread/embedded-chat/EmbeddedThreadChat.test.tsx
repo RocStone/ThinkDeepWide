@@ -273,6 +273,15 @@ vi.mock(
   }),
 );
 
+vi.mock(
+  "@/components/thread/computer-use/ThreadComputerUseStatusStrip",
+  () => ({
+    ThreadComputerUseStatusStrip: ({ threadId }: { threadId: string }) => (
+      <div data-testid="computer-use-status-strip">{threadId}</div>
+    ),
+  }),
+);
+
 vi.mock("@/hooks/queries/thread-default-execution-options-query", () => ({
   useThreadDefaultExecutionOptions: () => ({
     data: {
@@ -575,6 +584,9 @@ describe("EmbeddedThreadChat", () => {
     renderEmbeddedChat({ threadId: "thr_side_chat" });
 
     expect(screen.getByTestId("pending-interaction-banner").textContent).toBe(
+      "thr_side_chat",
+    );
+    expect(screen.getByTestId("computer-use-status-strip").textContent).toBe(
       "thr_side_chat",
     );
     expect(screen.getByTestId("embedded-chat-composer").hidden).toBe(true);

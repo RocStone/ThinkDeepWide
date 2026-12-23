@@ -358,6 +358,9 @@ function dropRewindAddedTables(db: DbConnection): void {
   dropOnboardingCompletedAtColumn(db);
   db.$client.prepare("ALTER TABLE threads DROP COLUMN visibility").run();
   db.$client.exec("DROP INDEX IF EXISTS `threads_origin_plugin_archived_idx`");
+  db.$client.exec(
+    "DROP INDEX IF EXISTS `threads_origin_plugin_operation_unique`",
+  );
   db.$client.prepare("ALTER TABLE threads DROP COLUMN origin_plugin_id").run();
   dropProjectGitRemoteUrlColumn(db);
 }
@@ -1598,13 +1601,15 @@ describe("migrate", () => {
       runMigrationFile({ db, migrationPath: appSettingsKeyValueMigrationPath });
 
       expect(getAppSettings(db)).toEqual({
+        language: "system",
         showKeyboardHints: false,
         steerActiveThreadOnEnter: true,
         showUnhandledProviderEvents: true,
         providerOrder: [],
         defaultProviderId: null,
         streamerMode: false,
-        managedBranchPrefix: "bb/",
+        managedBranchPrefix: defaultAppSettings.managedBranchPrefix,
+        computerUseEnabled: false,
       });
       expect(
         db.$client
@@ -1840,7 +1845,7 @@ describe("migrate", () => {
     }
   });
 
-  it("steers on enter for a store that only holds the seeded personal project", () => {
+  it("queues on enter by default for a store that only holds the seeded personal project", () => {
     const db = createConnection(":memory:");
 
     try {
@@ -1864,19 +1869,19 @@ describe("migrate", () => {
           )
           .get(),
       ).toEqual({ count: 0 });
-      expect(getAppSettings(db).steerActiveThreadOnEnter).toBe(true);
+      expect(getAppSettings(db).steerActiveThreadOnEnter).toBe(false);
     } finally {
       closeConnection(db);
     }
   });
 
-  it("steers on enter for a store built by a full migration run", () => {
+  it("queues on enter by default for a store built by a full migration run", () => {
     const db = createConnection(":memory:");
 
     try {
       migrate(db);
 
-      expect(getAppSettings(db).steerActiveThreadOnEnter).toBe(true);
+      expect(getAppSettings(db).steerActiveThreadOnEnter).toBe(false);
     } finally {
       closeConnection(db);
     }
@@ -4494,7 +4499,7 @@ describe("migrate", () => {
     }
   });
 
-  it("throws when an applied migration hash is missing behind the latest timestamp", () => {
+  it("restores a deleted applied migration timestamp behind the latest timestamp", () => {
     const db = createConnection(":memory:");
 
     try {
@@ -4508,8 +4513,9 @@ describe("migrate", () => {
         )
         .run(threadPinningMigrationWhen);
 
-      expect(() => migrate(db)).toThrow(
-        /Missing applied migration timestamps: 0008_thread_pinning/,
+      migrate(db);
+      expect(readAppliedMigrationCreatedAts(db)).toContain(
+        threadPinningMigrationWhen,
       );
     } finally {
       closeConnection(db);
@@ -4569,6 +4575,52 @@ describe("migrate", () => {
       closeConnection(db);
     }
   });
+
+  it.each([
+    "0e5a9856f646e21386864d5d2b404add169b5b280f3ab614600126bea874580a",
+    "0ec67b3d845ffdf43b66c7177840a72874a415ee615918025d9dbb15180d2d08",
+  ])(
+    "accepts known 0113 history %s and repairs its moved indexes without losing data",
+    (hash) => {
+      const db = createConnection(":memory:");
+      try {
+        migrate(db);
+        replaceAppliedMigrationHash({ db, createdAt: 1788347451955, hash });
+        db.$client.exec(`
+        UPDATE projects SET name = 'Preserved project' WHERE id = 'proj_personal';
+        DROP INDEX pending_interactions_computer_use_action_idx;
+        DROP INDEX threads_origin_plugin_operation_unique;
+      `);
+        migrate(db);
+        migrate(db);
+        expect(
+          db.$client
+            .prepare("SELECT name FROM projects WHERE id = 'proj_personal'")
+            .get(),
+        ).toEqual({ name: "Preserved project" });
+        expect(
+          db.$client
+            .prepare(
+              "SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('pending_interactions_computer_use_action_idx', 'threads_origin_plugin_operation_unique') ORDER BY name",
+            )
+            .all(),
+        ).toEqual([
+          { name: "pending_interactions_computer_use_action_idx" },
+          { name: "threads_origin_plugin_operation_unique" },
+        ]);
+        db.$client
+          .prepare(
+            "UPDATE __drizzle_migrations SET hash = ? WHERE created_at = ?",
+          )
+          .run("unknown-0113-content", 1788347451955);
+        expect(() => migrate(db)).toThrow(
+          "Mismatched applied migration hashes",
+        );
+      } finally {
+        closeConnection(db);
+      }
+    },
+  );
 
   it("fails clearly before provider-request uniqueness migration when pending interaction duplicates exist", () => {
     const db = createConnection(":memory:");

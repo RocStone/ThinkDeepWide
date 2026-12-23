@@ -28,7 +28,7 @@ function readyHealth(providerId: string): ProviderHealth {
 const INSTALLED_ONLY_PROVIDER_IDS = new Set([
   "acp-opencode",
   "acp-omp",
-  "acp-grok",
+  "grok",
   "acp-hermes-agent",
 ]);
 
@@ -55,6 +55,7 @@ describe("getProviderStates", () => {
           contentItems: [{ type: "inputText", text: "unused" }],
         }),
         resolveMention: async () => ({ ok: false, error: "unused" }),
+        resolveMentions: async () => [{ ok: false, error: "unused" }],
         resolveProviderEnvHealth: async ({ providerId }) =>
           providerId === "claude-code"
             ? {

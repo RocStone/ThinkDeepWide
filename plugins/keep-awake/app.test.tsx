@@ -109,6 +109,27 @@ describe("Keep Awake settings", () => {
     expect(slot.getByRole("status").textContent).toBe("Saved");
   });
 
+  it("renders Simplified Chinese copy from the product locale", async () => {
+    const slot = renderSlot(
+      app.settingsSections[0]!,
+      {},
+      {
+        appLocale: "zh-Hans",
+        rpc: {
+          getConfiguration: () =>
+            response({ enabled: true, selection: { mode: "all" } }),
+          setConfiguration: (configuration) => response(configuration),
+        },
+      },
+    );
+
+    expect(
+      await slot.findByRole("switch", { name: "保持唤醒" }),
+    ).toBeTruthy();
+    expect(slot.getByText("防止空闲睡眠")).toBeTruthy();
+    expect(slot.getByRole("radio", { name: "全部主机" })).toBeTruthy();
+  });
+
   it("reverts an optimistic change when autosave fails", async () => {
     const slot = renderSlot(
       app.settingsSections[0]!,

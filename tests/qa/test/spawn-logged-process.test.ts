@@ -137,6 +137,7 @@ vi.mock("node:child_process", async (importOriginal) => {
         new Error(`spawn ${String(processScanErrorCode)}`),
         {
           code: processScanErrorCode,
+          cmd: command,
         },
       );
       queueMicrotask(() => callbackArg?.(error, "", ""));

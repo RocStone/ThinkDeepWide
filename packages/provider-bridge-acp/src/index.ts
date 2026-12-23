@@ -5,6 +5,8 @@ export type {
   AcpDelegationReport,
   AcpDialect,
   AcpToolIdentity,
+  AcpVendorSessionFork,
+  AcpVendorSessionForkRequest,
 } from "./dialect.js";
 
 export { acpAgentProbeSchema, probeAcpAgent } from "./probe.js";

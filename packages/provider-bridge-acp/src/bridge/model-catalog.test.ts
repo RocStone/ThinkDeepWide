@@ -47,19 +47,16 @@ describe("acp model catalog", () => {
         [
           "You are logged in with grok.com.",
           "",
-          "Default model: grok-4.5",
+          "Default model: grok-4.6",
           "",
           "Available models:",
-          "  * grok-4.5 (default)",
-          "  - grok-composer-2.5-fast",
+          "  * grok-4.6 (default)",
+          "  - grok-4.5",
         ].join("\n"),
       ),
     ).toEqual([
+      { id: "grok-4.6", displayName: "grok-4.6" },
       { id: "grok-4.5", displayName: "grok-4.5" },
-      {
-        id: "grok-composer-2.5-fast",
-        displayName: "grok-composer-2.5-fast",
-      },
     ]);
   });
 
@@ -572,6 +569,34 @@ describe("acp primary model split", () => {
       "auto",
     ]);
     expect(split.selectedOnlyModels.some((m) => m.isDefault)).toBe(false);
+  });
+
+  it("keeps Grok 4.6 and 4.5 visible when both are primary", () => {
+    const catalog = buildAgentModelCatalog(
+      parseAgentModelLines(
+        [
+          "Default model: grok-4.6",
+          "Available models:",
+          "  * grok-4.6 (default)",
+          "  - grok-4.5",
+        ].join("\n"),
+      ),
+    );
+    if (!catalog) throw new Error("expected a Grok catalog");
+
+    const split = splitPrimaryModels(catalog.models, [
+      "grok-4.6",
+      "grok-4.5",
+    ]);
+
+    expect(split.models.map((model) => model.id)).toEqual([
+      "grok-4.6",
+      "grok-4.5",
+    ]);
+    expect(split.selectedOnlyModels).toEqual([]);
+    expect(split.models.filter((model) => model.isDefault).map((model) => model.id)).toEqual([
+      "grok-4.6",
+    ]);
   });
 
   it("re-anchors the default flag when the default family is not primary", () => {

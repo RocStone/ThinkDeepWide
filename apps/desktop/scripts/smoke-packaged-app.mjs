@@ -11,6 +11,7 @@ import {
 } from "./desktop-release-channel.mjs";
 import { createPackagedAppLaunchArguments } from "./packaged-app-launch.mjs";
 import { resolvePackagedAppBinary } from "./packaged-app-paths.mjs";
+import { claimSharedRuntime } from "@bb/config/shared-runtime";
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const desktopPackageRoot = resolve(scriptDirectory, "..");
@@ -70,8 +71,9 @@ function createDesktopVersionFeed(platform, version) {
 function renderSmokePage(expectedDesktopPlatform, expectedDesktopVersion) {
   return `<!doctype html>
 <meta charset="utf-8">
-<title>bb packaged desktop smoke</title>
-<main>packaged desktop smoke</main>
+<title>ThinkDeepWide packaged desktop smoke</title>
+<main id="root">packaged desktop smoke</main>
+<script src="/smoke/entry.js"></script>
 <script>
 (async () => {
   let ok = false;
@@ -169,6 +171,12 @@ async function startSmokeServer({
       return;
     }
 
+    if (request.url === "/smoke/entry.js") {
+      response.writeHead(200, { "content-type": "text/javascript" });
+      response.end("window.packagedSmokeEntryLoaded = true;");
+      return;
+    }
+
     if (request.url === "/" || request.url === "/index.html") {
       writeHtml(
         response,
@@ -199,8 +207,18 @@ async function startSmokeServer({
     throw new Error("Expected desktop smoke server to listen on a TCP port");
   }
 
+  const shared =
+    process.platform === "darwin"
+      ? await claimSharedRuntime({
+          dataDir,
+          serverPort: address.port,
+          hostDaemonPort: address.port,
+          appPort: address.port,
+        })
+      : null;
   return {
     close: async () => {
+      await shared?.close();
       await new Promise((resolvePromise, rejectPromise) => {
         server.close((error) => {
           if (error) {

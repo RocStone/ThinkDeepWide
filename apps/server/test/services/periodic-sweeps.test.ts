@@ -18,6 +18,7 @@ import {
   resetEventLoopWorkForTests,
   takeEventLoopWorkWindowSnapshot,
 } from "../../src/services/system/event-loop-work.js";
+import * as queuedMessages from "../../src/services/threads/queued-messages.js";
 import {
   type PeriodicSweepJob,
   runPeriodicSweepJobs,
@@ -96,35 +97,34 @@ describe("runPeriodicSweeps", () => {
     await withTestHarness(async (harness) => {
       let releaseIdleRecovery: ReleaseCallback | null = null;
       let resolveIdleRecoveryStarted: ReleaseCallback | null = null;
-      let resolveSecondAttempt: ((kind: "idle" | "scheduled") => void) | null =
-        null;
+      let scheduledAttempted = false;
       const idleRecoveryStarted = new Promise<void>((resolve) => {
         resolveIdleRecoveryStarted = resolve;
       });
       const idleRecoveryRelease = new Promise<void>((resolve) => {
         releaseIdleRecovery = resolve;
       });
-      const secondAttempt = new Promise<"idle" | "scheduled">((resolve) => {
-        resolveSecondAttempt = resolve;
-      });
-      let attempts = 0;
+      let idleBlocked = false;
+      const sendNext = queuedMessages.sendNextQueuedMessageIfPresent;
+      const idleDispatch = vi
+        .spyOn(queuedMessages, "sendNextQueuedMessageIfPresent")
+        .mockImplementation(async (deps, args) => {
+          if (!idleBlocked) {
+            idleBlocked = true;
+            resolveIdleRecoveryStarted?.();
+            await idleRecoveryRelease;
+          }
+          return sendNext(deps, args);
+        });
       installHooks({
         "message.dispatch": [
           {
             pluginId: "slow-idle-recovery",
             handler: async (context) => {
-              attempts += 1;
               const kind = context.input.text.includes("overlapping tick")
                 ? "scheduled"
                 : "idle";
-              if (attempts === 1) {
-                if (resolveIdleRecoveryStarted) {
-                  resolveIdleRecoveryStarted();
-                }
-                await idleRecoveryRelease;
-              } else if (attempts === 2 && resolveSecondAttempt) {
-                resolveSecondAttempt(kind);
-              }
+              if (kind === "scheduled") scheduledAttempted = true;
               return kind === "scheduled"
                 ? ({ action: "proceed" } as const)
                 : ({ action: "wait", reason: "Slow idle recovery" } as const);
@@ -161,16 +161,16 @@ describe("runPeriodicSweeps", () => {
       const firstSweep = runPeriodicSweeps(deps);
       await idleRecoveryStarted;
       const overlappingSweep = runPeriodicSweeps(deps);
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      releaseRunningJob(releaseIdleRecovery);
       try {
-        await expect(secondAttempt).resolves.toBe("scheduled");
+        await vi.waitFor(() => expect(scheduledAttempted).toBe(true));
         await overlappingSweep;
         expect(
           listQueuedThreadMessages(harness.db, scheduledThread.id),
         ).toEqual([]);
       } finally {
+        releaseRunningJob(releaseIdleRecovery);
         await Promise.all([firstSweep, overlappingSweep]);
+        idleDispatch.mockRestore();
       }
     });
   });

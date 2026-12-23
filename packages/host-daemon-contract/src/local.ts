@@ -140,8 +140,59 @@ export const pathsExistResponseSchema = z.object({
 });
 export type PathsExistResponse = z.infer<typeof pathsExistResponseSchema>;
 
-export const hostPlatformSchema = z.enum(["darwin", "linux", "wsl", "unknown"]);
+export const hostPlatformSchema = z.enum([
+  "darwin",
+  "linux",
+  "win32",
+  "wsl",
+  "unknown",
+]);
 export type HostPlatform = z.infer<typeof hostPlatformSchema>;
+
+const bundledRuntimeReleaseIdSchema = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9._-]{0,95}$/u);
+const bundledRuntimeVersionPattern =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/u;
+const bundledRuntimeVersionSchema = z
+  .string()
+  .max(96)
+  .regex(bundledRuntimeVersionPattern)
+  .refine((value) => {
+    const match = bundledRuntimeVersionPattern.exec(value);
+    return (
+      match !== null &&
+      match
+        .slice(1, 4)
+        .every((component) => Number.isSafeInteger(Number(component)))
+    );
+  }, "Unsafe version component");
+const bundledRuntimeSha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
+const bundledRuntimeAbsolutePathSchema = z
+  .string()
+  .min(1)
+  .refine(
+    (value) =>
+      value.startsWith("/") ||
+      /^[A-Za-z]:[\\/]/u.test(value) ||
+      /^\\\\[^\\/]+[\\/]+[^\\/]+/u.test(value),
+    "Path must be absolute",
+  );
+
+const bundledRuntimeIdentityFields = {
+  releaseId: bundledRuntimeReleaseIdSchema,
+  candidateId: z.uuid().refine((value) => value === value.toLowerCase()),
+  hostVersion: bundledRuntimeVersionSchema,
+  bundleSha256: bundledRuntimeSha256Schema,
+  launchNonce: bundledRuntimeSha256Schema,
+};
+
+export const bundleRuntimeSchema = z.strictObject({
+  ...bundledRuntimeIdentityFields,
+  nodePath: bundledRuntimeAbsolutePathSchema,
+  daemonPath: bundledRuntimeAbsolutePathSchema,
+});
+export type BundleRuntime = z.infer<typeof bundleRuntimeSchema>;
 
 export const statusResponseSchema = z.object({
   hostId: z.string().min(1),
@@ -150,6 +201,7 @@ export const statusResponseSchema = z.object({
   serverUrl: z.string(),
   supportsNativeFolderPicker: z.boolean(),
   platform: hostPlatformSchema,
+  bundleRuntime: bundleRuntimeSchema.optional(),
 });
 export type StatusResponse = z.infer<typeof statusResponseSchema>;
 

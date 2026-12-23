@@ -1,6 +1,9 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import "@bb/shared-ui/icon-extended";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { SshConnection } from "@bb/server-contract";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import type { Host, PermissionMode } from "@bb/domain";
+import type { AppLocale, Host, PermissionMode } from "@bb/domain";
 import type { HostPlatform } from "@bb/host-daemon-contract";
 import { Button } from "@bb/shared-ui/button";
 import { DialogFooter, DialogHeader, DialogTitle } from "@bb/shared-ui/dialog";
@@ -26,6 +29,10 @@ import {
   useRetryHostUpdate,
   useUpdateHostPermissionCeiling,
 } from "@/hooks/mutations/host-mutations";
+import {
+  invalidateHostListQueries,
+  invalidateSshConnectionQueries,
+} from "@/hooks/cache-owners/mutation-cache-effects";
 import { useHosts } from "@/hooks/queries/host-queries";
 import { useSidebarNavigation } from "@/hooks/queries/sidebar-navigation-query";
 import {
@@ -35,6 +42,7 @@ import {
 import { isProviderCliUpdateIssue } from "@/components/provider-cli/provider-cli-install";
 import { useUpdateInventory } from "@/hooks/useUpdateInventory";
 import { useHostDaemon } from "@/hooks/useHostDaemon";
+import { sdk } from "@/lib/sdk";
 import {
   formatHostUpdateStatus,
   hostCanRetryUpdate,
@@ -44,12 +52,18 @@ import { PERMISSION_MODE_OPTIONS } from "@/lib/permission-mode-options";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { ProviderIconMark } from "@/components/settings/ProviderIconMark";
 import { getProviderIconInfo } from "@/lib/provider-icon";
+import { isBundledEngineProvider } from "@/lib/bundled-engine-providers";
+import { appSettingsMessage, localizeSettingsText } from "@/lib/app-i18n";
+import { useAppLocale } from "@/lib/app-locale";
+import {
+  formatSshHostProgress,
+  sshHostIsPreparing,
+  sshProgressRefetchIntervalMs,
+} from "@/lib/ssh-host-progress";
 import {
   getProjectSettingsRoutePath,
   getSettingsRoutePath,
 } from "@/lib/route-paths";
-
-const PRIMARY_REMOVE_DISABLED_REASON = "bb's primary machine can't be removed.";
 
 const PERMISSION_LIMIT_DESCRIPTION =
   "Highest permission mode any thread on the selected machine may run with. Threads that ask for more resolve down to it, and a provider that supports nothing this low can't run here.";
@@ -57,6 +71,7 @@ const PERMISSION_LIMIT_DESCRIPTION =
 const PLATFORM_LABELS: Record<HostPlatform, string | null> = {
   darwin: "macOS",
   linux: "Linux",
+  win32: "Windows",
   wsl: "WSL",
   unknown: null,
 };
@@ -70,37 +85,61 @@ function headerMeta({
   host,
   platformLabel,
   now,
+  sshConnection,
+  locale,
 }: {
   host: Host;
   platformLabel: string | null;
   now: number;
+  sshConnection?: SshConnection;
+  locale: AppLocale;
 }): string {
-  const parts: string[] = [host.status === "connected" ? "Online" : "Offline"];
-  if (host.status !== "connected" && host.lastSeenAt !== null) {
+  const sshProgress = formatSshHostProgress({
+    host,
+    locale,
+    sshConnection,
+  });
+  const preparing = sshHostIsPreparing({ host, sshConnection });
+  const parts: string[] = [
+    sshProgress ??
+      (host.status === "connected"
+        ? appSettingsMessage(locale, "Online")
+        : appSettingsMessage(locale, "Offline")),
+  ];
+  if (!preparing && host.status !== "connected" && host.lastSeenAt !== null) {
     parts.push(
-      `last seen ${formatRelativeTime({ timestamp: host.lastSeenAt, now })}`,
+      appSettingsMessage(locale, "last seen {time}", {
+        time: formatRelativeTime({ timestamp: host.lastSeenAt, now }),
+      }),
     );
   }
   if (platformLabel !== null) parts.push(platformLabel);
   parts.push(
-    `paired ${formatRelativeTime({ timestamp: host.createdAt, now })}`,
+    appSettingsMessage(locale, "paired {time}", {
+      time: formatRelativeTime({ timestamp: host.createdAt, now }),
+    }),
   );
   return parts.join(" · ");
 }
 
 interface PermissionLimitCardProps {
   disabled: boolean;
+  locale: AppLocale;
   onSelect: (permissionMode: PermissionMode) => void;
   value: PermissionMode;
 }
 
 function PermissionLimitCards({
   disabled,
+  locale,
   onSelect,
   value,
 }: PermissionLimitCardProps) {
   return (
-    <div role="radiogroup" aria-label="Permission limit">
+    <div
+      role="radiogroup"
+      aria-label={appSettingsMessage(locale, "Permission limit")}
+    >
       <SettingsRowList>
         {PERMISSION_MODE_OPTIONS.map((option) => {
           const selected = option.value === value;
@@ -131,11 +170,11 @@ function PermissionLimitCards({
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm text-foreground">
-                    {option.label}
+                    {localizeSettingsText(locale, option.label)}
                   </span>
                   {option.description ? (
                     <span className="mt-0.5 block text-xs leading-snug text-subtle-foreground/75">
-                      {option.description}
+                      {localizeSettingsText(locale, option.description)}
                     </span>
                   ) : null}
                 </span>
@@ -165,6 +204,7 @@ function DetailRow({ label, children }: DetailRowProps) {
 }
 
 export function MachineSettingsView() {
+  const locale = useAppLocale();
   const { hostId } = useParams<{ hostId: string }>();
   const navigate = useNavigate();
   const hostsQuery = useHosts();
@@ -178,9 +218,35 @@ export function MachineSettingsView() {
   const updatePermissionCeiling = useUpdateHostPermissionCeiling();
   const [renameOpen, setRenameOpen] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
+  const queryClient = useQueryClient();
+  const sshQuery = useQuery({
+    queryKey: ["sshConnections"],
+    queryFn: () => sdk.sshConnections.list(),
+    staleTime: 5_000,
+    refetchInterval: (query) =>
+      sshProgressRefetchIntervalMs(query.state.data?.connections),
+  });
+  const restartSsh = useMutation({
+    mutationFn: (id: string) => sdk.sshConnections.restart({ id }),
+    onSettled: () => invalidateSshConnectionQueries({ queryClient }),
+  });
 
   const hosts = hostsQuery.data;
   const host = hosts?.find((candidate) => candidate.id === hostId) ?? null;
+  const sshConnection: SshConnection | undefined = hostId
+    ? sshQuery.data?.connections.find(
+        (connection) => connection.hostId === hostId,
+      )
+    : undefined;
+  const sshConnecting =
+    host !== null && sshHostIsPreparing({ host, sshConnection });
+  useEffect(() => {
+    if (!sshConnecting) return;
+    const timer = setInterval(() => {
+      invalidateHostListQueries({ queryClient });
+    }, 2_000);
+    return () => clearInterval(timer);
+  }, [queryClient, sshConnecting]);
   const primaryHostId = systemConfig.data?.primaryHostId ?? null;
   const isPrimary = host !== null && host.id === primaryHostId;
   const showMachineIdentityBadges = (hosts?.length ?? 0) > 1;
@@ -221,6 +287,12 @@ export function MachineSettingsView() {
       ];
     });
   }, [machine?.providerStatus, providerRoster]);
+  const bundledProviders = installedProviders.filter((entry) =>
+    isBundledEngineProvider(entry.providerId),
+  );
+  const optionalProviders = installedProviders.filter(
+    (entry) => !isBundledEngineProvider(entry.providerId),
+  );
 
   const now = Date.now();
   const platformLabel =
@@ -236,7 +308,9 @@ export function MachineSettingsView() {
     return (
       <PageShell contentClassName="pt-4 md:pt-5">
         <div className="mx-auto w-full max-w-3xl">
-          <p className="text-sm text-muted-foreground">Loading…</p>
+          <p className="text-sm text-muted-foreground">
+            {appSettingsMessage(locale, "Loading…")}
+          </p>
         </div>
       </PageShell>
     );
@@ -251,17 +325,17 @@ export function MachineSettingsView() {
             className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
           >
             <Icon name="ChevronLeft" className="size-3.5" />
-            Machines
+            {appSettingsMessage(locale, "Machines")}
           </Link>
           <p className="text-sm text-muted-foreground">
-            Machine is no longer paired.
+            {appSettingsMessage(locale, "Machine is no longer paired.")}
           </p>
         </div>
       </PageShell>
     );
   }
 
-  const updateStatus = formatHostUpdateStatus(host);
+  const updateStatus = formatHostUpdateStatus(host, locale);
 
   return (
     <PageShell contentClassName="pt-4 md:pt-5">
@@ -272,7 +346,7 @@ export function MachineSettingsView() {
             className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
           >
             <Icon name="ChevronLeft" className="size-3.5" />
-            Machines
+            {appSettingsMessage(locale, "Machines")}
           </Link>
           <div className="flex min-w-0 items-start justify-between gap-3">
             <div className="min-w-0">
@@ -281,41 +355,75 @@ export function MachineSettingsView() {
                   {host.name}
                 </h1>
                 {isThisMachine ? (
-                  <SettingsBadge>This machine</SettingsBadge>
+                  <SettingsBadge>
+                    {appSettingsMessage(locale, "This machine")}
+                  </SettingsBadge>
                 ) : null}
+                {sshConnection ? <SettingsBadge>SSH</SettingsBadge> : null}
                 {showMachineIdentityBadges && isPrimary ? (
-                  <SettingsBadge>Primary</SettingsBadge>
+                  <SettingsBadge>
+                    {appSettingsMessage(locale, "Primary")}
+                  </SettingsBadge>
                 ) : null}
               </div>
-              <div className="mt-1 flex min-w-0 items-center gap-2">
-                <MachineStatusDot connected={host.status === "connected"} />
+              <div
+                className="mt-1 flex min-w-0 items-center gap-2"
+                aria-live="polite"
+              >
+                {sshConnecting ? (
+                  <Icon
+                    name="Loading"
+                    className="size-3 animate-spin text-muted-foreground"
+                    aria-hidden
+                  />
+                ) : (
+                  <MachineStatusDot connected={host.status === "connected"} />
+                )}
                 <p className="min-w-0 text-xs text-subtle-foreground/75">
-                  {headerMeta({ host, platformLabel, now })}
+                  {headerMeta({
+                    host,
+                    platformLabel,
+                    now,
+                    sshConnection,
+                    locale,
+                  })}
                 </p>
               </div>
             </div>
             <ResourceOverflowMenu
-              label={`${host.name} actions`}
+              label={appSettingsMessage(locale, "{name} actions", {
+                name: host.name,
+              })}
               items={[
                 {
-                  label: "Rename",
+                  label: appSettingsMessage(locale, "Rename"),
                   icon: "Edit",
                   onSelect: () => {
                     renameHost.reset();
                     setRenameOpen(true);
                   },
                 },
+                ...(sshConnection
+                  ? [
+                      {
+                        label: appSettingsMessage(locale, "Restart"),
+                        icon: "RotateCcw" as const,
+                        onSelect: () => restartSsh.mutate(sshConnection.id),
+                      },
+                    ]
+                  : []),
               ]}
             />
           </div>
         </div>
 
         <SettingsSection
-          title="Permission limit"
-          description={PERMISSION_LIMIT_DESCRIPTION}
+          title={appSettingsMessage(locale, "Permission limit")}
+          description={appSettingsMessage(locale, PERMISSION_LIMIT_DESCRIPTION)}
         >
           <PermissionLimitCards
             value={host.maxPermissionMode}
+            locale={locale}
             disabled={updatePermissionCeiling.isPending}
             onSelect={(maxPermissionMode) =>
               updatePermissionCeiling.mutate(
@@ -325,7 +433,11 @@ export function MachineSettingsView() {
                     appToast.error(
                       getMutationErrorMessage({
                         error,
-                        fallbackMessage: `Couldn't change the permission limit for ${host.name}.`,
+                        fallbackMessage: appSettingsMessage(
+                          locale,
+                          "Couldn't change the permission limit for {name}.",
+                          { name: host.name },
+                        ),
                       }),
                     );
                   },
@@ -335,20 +447,73 @@ export function MachineSettingsView() {
           />
         </SettingsSection>
 
-        <SettingsSection title="Provider CLIs">
+        <SettingsSection title={appSettingsMessage(locale, "Bundled engines")}>
           <SettingsRowList>
-            <DetailRow label="Installed">
+            <DetailRow label={appSettingsMessage(locale, "Installed")}>
               {host.status !== "connected" ? (
-                <span>Unavailable while offline</span>
+                <span>
+                  {appSettingsMessage(locale, "Unavailable while offline")}
+                </span>
               ) : machine?.statusPending ? (
-                <span>Checking…</span>
+                <span>{appSettingsMessage(locale, "Checking…")}</span>
               ) : machine?.statusError ? (
-                <span>Status unavailable</span>
+                <span>{appSettingsMessage(locale, "Status unavailable")}</span>
+              ) : bundledProviders.length > 0 ? (
+                <span className="flex min-w-0 flex-wrap items-center justify-start gap-x-3 gap-y-1 sm:justify-end">
+                  {bundledProviders.map((entry) => (
+                    <span
+                      key={entry.providerId}
+                      className="inline-flex min-w-0 items-center gap-1.5"
+                    >
+                      {entry.ProviderIcon ? (
+                        <span
+                          data-provider-icon={entry.providerId}
+                          aria-hidden
+                          className="flex size-3.5 shrink-0 items-center justify-center"
+                        >
+                          {entry.provider === undefined ? (
+                            <entry.ProviderIcon className="size-3.5" />
+                          ) : (
+                            <ProviderIconMark
+                              provider={entry.provider}
+                              icon={entry.ProviderIcon}
+                              className="size-3.5"
+                            />
+                          )}
+                        </span>
+                      ) : null}
+                      <span>
+                        {localizeSettingsText(locale, entry.displayName)}
+                      </span>
+                      {entry.currentVersion ? (
+                        <span>{entry.currentVersion}</span>
+                      ) : null}
+                    </span>
+                  ))}
+                </span>
+              ) : (
+                <span>{appSettingsMessage(locale, "None installed")}</span>
+              )}
+            </DetailRow>
+          </SettingsRowList>
+        </SettingsSection>
+
+        <SettingsSection title={appSettingsMessage(locale, "Optional CLIs")}>
+          <SettingsRowList>
+            <DetailRow label={appSettingsMessage(locale, "Installed")}>
+              {host.status !== "connected" ? (
+                <span>
+                  {appSettingsMessage(locale, "Unavailable while offline")}
+                </span>
+              ) : machine?.statusPending ? (
+                <span>{appSettingsMessage(locale, "Checking…")}</span>
+              ) : machine?.statusError ? (
+                <span>{appSettingsMessage(locale, "Status unavailable")}</span>
               ) : (
                 <>
-                  {installedProviders.length > 0 ? (
+                  {optionalProviders.length > 0 ? (
                     <span className="flex min-w-0 flex-wrap items-center justify-start gap-x-3 gap-y-1 sm:justify-end">
-                      {installedProviders.map((entry) => (
+                      {optionalProviders.map((entry) => (
                         <span
                           key={entry.providerId}
                           className="inline-flex min-w-0 items-center gap-1.5"
@@ -370,7 +535,9 @@ export function MachineSettingsView() {
                               )}
                             </span>
                           ) : null}
-                          <span>{entry.displayName}</span>
+                          <span>
+                            {localizeSettingsText(locale, entry.displayName)}
+                          </span>
                           {entry.currentVersion ? (
                             <span>{entry.currentVersion}</span>
                           ) : null}
@@ -378,7 +545,7 @@ export function MachineSettingsView() {
                       ))}
                     </span>
                   ) : (
-                    <span>None installed</span>
+                    <span>{appSettingsMessage(locale, "None installed")}</span>
                   )}
                   {updateIssueCount > 0 ? (
                     <Link
@@ -390,7 +557,9 @@ export function MachineSettingsView() {
                         size="sm"
                         className="border-attention/50 bg-surface-attention text-warning-text transition-colors hover:border-attention hover:text-foreground"
                       >
-                        {updateIssueCount} to fix
+                        {appSettingsMessage(locale, "{count} to fix", {
+                          count: updateIssueCount,
+                        })}
                       </Pill>
                     </Link>
                   ) : null}
@@ -400,11 +569,13 @@ export function MachineSettingsView() {
           </SettingsRowList>
         </SettingsSection>
 
-        <SettingsSection title="Machine information">
+        <SettingsSection
+          title={appSettingsMessage(locale, "Machine information")}
+        >
           <SettingsRowList>
-            <DetailRow label="Projects">
+            <DetailRow label={appSettingsMessage(locale, "Projects")}>
               {projects.length === 0 ? (
-                <span>None</span>
+                <span>{appSettingsMessage(locale, "None")}</span>
               ) : (
                 <span className="min-w-0 truncate">
                   {projects.map((project, index) => (
@@ -421,8 +592,10 @@ export function MachineSettingsView() {
                 </span>
               )}
             </DetailRow>
-            <DetailRow label="Updates">
-              <span>{updateStatus ?? "Up to date"}</span>
+            <DetailRow label={appSettingsMessage(locale, "Updates")}>
+              <span>
+                {updateStatus ?? appSettingsMessage(locale, "Up to date")}
+              </span>
               {hostCanRetryUpdate(host) ? (
                 <Button
                   type="button"
@@ -434,13 +607,19 @@ export function MachineSettingsView() {
                     retryHostUpdate.mutate(host.id, {
                       onSuccess: () => {
                         appToast.success(
-                          `Update retry requested for ${host.name}`,
+                          appSettingsMessage(
+                            locale,
+                            "Update retry requested for {name}",
+                            { name: host.name },
+                          ),
                         );
                       },
                     })
                   }
                 >
-                  {retryHostUpdate.isPending ? "Retrying…" : "Retry update"}
+                  {retryHostUpdate.isPending
+                    ? appSettingsMessage(locale, "Retrying…")
+                    : appSettingsMessage(locale, "Retry update")}
                 </Button>
               ) : null}
             </DetailRow>
@@ -448,11 +627,24 @@ export function MachineSettingsView() {
         </SettingsSection>
 
         <SettingsSection
-          title="Danger zone"
+          title={appSettingsMessage(locale, "Danger zone")}
           description={
             isPrimary
-              ? PRIMARY_REMOVE_DISABLED_REASON
-              : `Revokes ${host.name}'s access to this server. Project checkouts stay on its disk.`
+              ? appSettingsMessage(
+                  locale,
+                  "ThinkDeepWide's primary machine can't be removed.",
+                )
+              : sshConnection
+                ? appSettingsMessage(
+                    locale,
+                    "Removes {name} from ThinkDeepWide. Project folders stay on its disk. ThinkDeepWide project records on this machine are deleted.",
+                    { name: host.name },
+                  )
+                : appSettingsMessage(
+                    locale,
+                    "Revokes {name}'s access to this server. Project checkouts stay on its disk.",
+                    { name: host.name },
+                  )
           }
         >
           <SettingsRowList>
@@ -467,7 +659,7 @@ export function MachineSettingsView() {
                   setRemoveOpen(true);
                 }}
               >
-                Remove machine
+                {appSettingsMessage(locale, "Remove machine")}
               </Button>
             </SettingsRow>
           </SettingsRowList>
@@ -481,7 +673,10 @@ export function MachineSettingsView() {
           renameHost.isError
             ? getMutationErrorMessage({
                 error: renameHost.error,
-                fallbackMessage: "Couldn't rename the machine.",
+                fallbackMessage: appSettingsMessage(
+                  locale,
+                  "Couldn't rename the machine.",
+                ),
               })
             : null
         }
@@ -503,18 +698,32 @@ export function MachineSettingsView() {
         }}
       >
         <DialogHeader>
-          <DialogTitle>Remove {host.name}?</DialogTitle>
+          <DialogTitle>
+            {appSettingsMessage(locale, "Remove {name}?", { name: host.name })}
+          </DialogTitle>
           <DialogDescription>
-            This revokes {host.name}'s access to this server. Project checkouts
-            stay on its disk, but its environments become read-only history and
-            it can't run new work until it's paired again.
+            {sshConnection
+              ? appSettingsMessage(
+                  locale,
+                  "This removes {name} from ThinkDeepWide. Project folders stay on its disk. ThinkDeepWide project records on this machine are deleted, and it can't run new work until you add it again.",
+                  { name: host.name },
+                )
+              : appSettingsMessage(
+                  locale,
+                  "This revokes {name}'s access to this server. Project checkouts stay on its disk, but its environments become read-only history and it can't run new work until it's paired again.",
+                  { name: host.name },
+                )}
           </DialogDescription>
         </DialogHeader>
         {removeHost.isError ? (
           <p className="text-sm text-destructive" role="alert">
             {getMutationErrorMessage({
               error: removeHost.error,
-              fallbackMessage: `Couldn't remove ${host.name}.`,
+              fallbackMessage: appSettingsMessage(
+                locale,
+                "Couldn't remove {name}.",
+                { name: host.name },
+              ),
             })}
           </p>
         ) : null}
@@ -532,7 +741,7 @@ export function MachineSettingsView() {
               })
             }
           >
-            Remove machine
+            {appSettingsMessage(locale, "Remove machine")}
           </Button>
         </DialogFooter>
       </ConfirmDeleteDialog>

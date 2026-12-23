@@ -1,14 +1,30 @@
 {
-  "_comment": "Provider-literal ratchet (G1). Per-file occurrence count of provider-ID references in core. May only go DOWN. Regenerate: node scripts/check-provider-literal-ratchet.mjs --write. Every counted file must have an `allowlist` entry (count, reason, owner, diesAt); the entries are authored by hand and survive --write. Delete this file and the guard when empty.",
-  "total": 15,
+  "_comment": "Provider-literal ratchet (G1). Per-file occurrence count of provider-ID references in core. May only go DOWN. Regenerate: node scripts/check-provider-literal-ratchet.mjs --write. Every counted file must have an `allowlist` entry (count, reason, owner, diesAt); entries in `baseExceptions` additionally need a capabilityId and evidence before they may pass a base-branch increase. The entries are authored by hand and survive --write. Delete this file and the guard when empty.",
+  "total": 37,
   "files": {
+    "apps/app/src/lib/bundled-engine-providers.ts": 1,
+    "apps/app/src/lib/provider-icon.ts": 1,
     "apps/demo-server/src/fixtures/providers.ts": 3,
     "apps/demo-server/src/fixtures/world.ts": 2,
+    "apps/desktop/src/production-data-migration.ts": 2,
+    "apps/host-daemon/src/codex-launch.ts": 1,
+    "apps/host-daemon/src/codex-storage-paths.ts": 1,
+    "apps/host-daemon/src/command-dispatch.ts": 2,
+    "apps/host-daemon/src/computer-use/observation-options.ts": 1,
+    "apps/server/src/routes/hosts.ts": 2,
+    "apps/server/src/routes/threads/actions.ts": 3,
+    "apps/server/src/services/computer-use/computer-use-control.ts": 1,
     "apps/server/src/services/threads/thread-edit-message.ts": 1,
+    "apps/server/src/services/threads/thread-runtime-config.ts": 1,
+    "packages/agent-runtime/src/codex-launch-env.ts": 1,
+    "packages/agent-runtime/src/provider-registry.ts": 1,
+    "packages/agent-runtime/src/runtime-provider-process.ts": 1,
     "packages/config/src/bb-app-managed-config.ts": 4,
     "packages/scripts/src/commands/archive-codex-tmp-bb-sessions.ts": 1,
     "packages/scripts/src/lib/seed-perf-fixture.ts": 3,
-    "packages/thread-view/src/model-fallback-extraction.ts": 1
+    "packages/thread-view/src/model-fallback-extraction.ts": 1,
+    "plugins/chat-tree/src/native-export-contract.ts": 1,
+    "plugins/chat-tree/src/native-export-host.ts": 2
   },
   "allowlist": {
     "apps/demo-server/src/fixtures/providers.ts": {
@@ -23,11 +39,71 @@
       "owner": "owner-accepted (demo fixture)",
       "diesAt": "never (demo fixture)"
     },
+    "apps/host-daemon/src/codex-launch.ts": {
+      "count": 1,
+      "reason": "modified Engine launch boundary: the daemon must choose the standalone App Server or the complete Codex CLI fallback from explicit configuration.",
+      "owner": "provider-codex (Engine launch boundary)",
+      "diesAt": "when the provider bridge owns the Engine launch contract"
+    },
+    "apps/host-daemon/src/codex-storage-paths.ts": {
+      "count": 1,
+      "reason": "modified Engine isolation: the daemon keeps Codex rollout state and SQLite state in distinct BBE-owned directories.",
+      "owner": "provider-codex (isolated Engine state)",
+      "diesAt": "when provider-owned state paths are represented by the generic provider runtime"
+    },
+    "apps/host-daemon/src/command-dispatch.ts": {
+      "count": 2,
+      "reason": "Codex lifecycle repair: retained fork ancestors require archive fallback and Codex-private rollout artifacts require explicit cleanup after permanent deletion.",
+      "owner": "provider-codex (fork lineage and rollout cleanup)",
+      "diesAt": "when provider maintenance exposes retained-lineage and private-artifact cleanup generically"
+    },
+    "apps/server/src/routes/hosts.ts": {
+      "count": 2,
+      "reason": "workspace path preflight verifies the configured Codex Engine can list models before a Host accepts a Codex workspace path.",
+      "owner": "provider-codex (Host workspace preflight)",
+      "diesAt": "when workspace preflight is selected through the provider registry"
+    },
+    "apps/server/src/routes/threads/actions.ts": {
+      "count": 3,
+      "reason": "Goal controls are a documented Codex App Server capability; other providers return the explicit unsupported response.",
+      "owner": "provider-codex (native Goal controls)",
+      "diesAt": "when Goal capability is declared by provider plugins"
+    },
+    "apps/server/src/services/computer-use/computer-use-control.ts": {
+      "count": 1,
+      "reason": "Computer Use is a documented Codex-only typed Host capability and must report unsupported for other providers.",
+      "owner": "provider-codex (Computer Use capability)",
+      "diesAt": "when Computer Use capability is declared by provider plugins"
+    },
     "apps/server/src/services/threads/thread-edit-message.ts": {
       "count": 1,
       "reason": "legacy persisted data: pre-v3 codex timelines recorded the native turn id with no checkpoint; the fallback reads them.",
       "owner": "provider-codex",
       "diesAt": "legacy-tool-item-backfill migration (stamps the checkpoint onto old rows)"
+    },
+    "apps/server/src/services/threads/thread-runtime-config.ts": {
+      "count": 1,
+      "reason": "the built-in Computer Use scroll tool is injected only for an enabled Codex thread because its typed Host client owns that protocol.",
+      "owner": "provider-codex (Computer Use runtime tools)",
+      "diesAt": "when Computer Use tools are contributed through provider plugins"
+    },
+    "packages/agent-runtime/src/codex-launch-env.ts": {
+      "count": 1,
+      "reason": "modified Engine bridge launch environment selects the configured Codex command only when Codex-specific path settings are present.",
+      "owner": "provider-codex (bridge launch configuration)",
+      "diesAt": "when the provider bridge owns its launch environment"
+    },
+    "packages/agent-runtime/src/provider-registry.ts": {
+      "count": 1,
+      "reason": "the generic registry attaches the modified Engine launch environment only to the Codex bridge; every other bridge remains configuration-neutral.",
+      "owner": "provider-codex (bridge launch configuration)",
+      "diesAt": "when launch-environment contribution is a provider-plugin hook"
+    },
+    "packages/agent-runtime/src/runtime-provider-process.ts": {
+      "count": 1,
+      "reason": "Codex bridge process settings take precedence over inherited environment so configured modified-Engine paths cannot be overwritten by the parent process.",
+      "owner": "provider-codex (bridge process environment)",
+      "diesAt": "when provider-specific environment precedence is represented by bridge metadata"
     },
     "packages/config/src/bb-app-managed-config.ts": {
       "count": 4,
@@ -52,6 +128,124 @@
       "reason": "legacy persisted data: claude `sdk/message` model-fallback rows persisted before bb normalized them as provider/modelFallback.",
       "owner": "provider-claude-code",
       "diesAt": "legacy-tool-item-backfill migration (converts the old rows)"
+    },
+    "plugins/chat-tree/src/native-export-contract.ts": {
+      "count": 1,
+      "reason": "Owner-requested native conversation export: the fork-owned ThinkDeepWide plugin selects and validates the two supported native import formats; no provider-id branches are added to bb core.",
+      "owner": "chat-tree (native conversation export)",
+      "diesAt": "when provider plugins expose an equivalent discoverable native-conversation import capability"
+    },
+    "plugins/chat-tree/src/native-export-host.ts": {
+      "count": 2,
+      "reason": "Owner-requested native conversation export: the fork-owned ThinkDeepWide plugin selects and validates the two supported native import formats; no provider-id branches are added to bb core.",
+      "owner": "chat-tree (native conversation export)",
+      "diesAt": "when provider plugins expose an equivalent discoverable native-conversation import capability"
+    },
+    "apps/host-daemon/src/computer-use/observation-options.ts": {
+      "count": 1,
+      "reason": "Host 仅对 Codex 注入经签名验证的只读观察进程，并剥离不可信调用方路径。",
+      "owner": "provider-codex (Host-owned observation); rbbt-xzh",
+      "diesAt": "rbbt-xzh 将观察能力声明迁移到 Provider 插件合约后删除此分支"
+    },
+    "apps/desktop/src/production-data-migration.ts": {
+      "count": 2,
+      "reason": "首次导入在 Host 和插件启动前识别旧 runtime/codex/session-state 与 runtime/codex/sqlite 存储格式，只排除瞬态文件并重写旧索引，不据此选择运行提供方。",
+      "owner": "private-production-data-migration / Desktop 首次导入",
+      "diesAt": "停止支持旧 ~/.bb 导入，或启动前提供方迁移接口接管旧格式时移除；跟踪 rbbt-r4b。"
+    },
+    "apps/app/src/lib/bundled-engine-providers.ts": {
+      "count": 1,
+      "reason": "用户明确限定第一棵设置与默认模型仅含产品随包交付的两个修改版 Engine；该产品展示分组集中在一个函数，不用于 Host 启动或 Provider 协议选择。",
+      "owner": "ThinkDeepWide 产品提供方展示",
+      "diesAt": "提供方登记支持由产品配置声明 bundled 分类后，改读登记数据并删除此例外。"
+    },
+    "apps/app/src/lib/provider-icon.ts": {
+      "count": 1,
+      "reason": "已接受的 Codex 标志回退：缓存或不完整的 ProviderInfo 缺少 logo 时保持现有图标可见；正常插件声明优先。",
+      "owner": "ThinkDeepWide 已接受的消息和模型展示",
+      "diesAt": "ProviderInfo 缓存保证保留插件图标声明并能在插件资源不可达时提供图标后移除。"
+    }
+  },
+  "baseExceptions": {
+    "apps/host-daemon/src/codex-launch.ts": {
+      "count": 1,
+      "capabilityId": "explicit-codex-launch-paths-session-storage",
+      "evidence": "docs/fork-delta/provider-engine-and-runtime.md:63"
+    },
+    "apps/host-daemon/src/codex-storage-paths.ts": {
+      "count": 1,
+      "capabilityId": "explicit-codex-launch-paths-session-storage",
+      "evidence": "docs/fork-delta/provider-engine-and-runtime.md:63"
+    },
+    "apps/host-daemon/src/command-dispatch.ts": {
+      "count": 2,
+      "capabilityId": "durable-permanent-task-deletion",
+      "evidence": "docs/fork-delta/server-host-workspace.md:119"
+    },
+    "apps/server/src/routes/hosts.ts": {
+      "count": 2,
+      "capabilityId": "remote-workspace-entry-preview",
+      "evidence": "docs/fork-delta/server-host-workspace.md:133"
+    },
+    "apps/server/src/routes/threads/actions.ts": {
+      "count": 3,
+      "capabilityId": "codex-goal-control-projection",
+      "evidence": "docs/fork-delta/provider-engine-and-runtime.md:170"
+    },
+    "apps/server/src/services/computer-use/computer-use-control.ts": {
+      "count": 1,
+      "capabilityId": "official-macos-computer-use-bridge",
+      "evidence": "docs/fork-delta/provider-engine-and-runtime.md:152"
+    },
+    "apps/server/src/services/threads/thread-runtime-config.ts": {
+      "count": 1,
+      "capabilityId": "official-macos-computer-use-bridge",
+      "evidence": "docs/fork-delta/provider-engine-and-runtime.md:152"
+    },
+    "packages/agent-runtime/src/codex-launch-env.ts": {
+      "count": 1,
+      "capabilityId": "explicit-codex-launch-paths-session-storage",
+      "evidence": "docs/fork-delta/provider-engine-and-runtime.md:63"
+    },
+    "packages/agent-runtime/src/provider-registry.ts": {
+      "count": 1,
+      "capabilityId": "explicit-codex-launch-paths-session-storage",
+      "evidence": "docs/fork-delta/provider-engine-and-runtime.md:63"
+    },
+    "packages/agent-runtime/src/runtime-provider-process.ts": {
+      "count": 1,
+      "capabilityId": "explicit-codex-launch-paths-session-storage",
+      "evidence": "docs/fork-delta/provider-engine-and-runtime.md:63"
+    },
+    "plugins/chat-tree/src/native-export-contract.ts": {
+      "count": 1,
+      "capabilityId": "conversation-markdown-export-local-destination",
+      "evidence": "docs/fork-delta/tree-plugin-projection.md"
+    },
+    "plugins/chat-tree/src/native-export-host.ts": {
+      "count": 2,
+      "capabilityId": "conversation-markdown-export-local-destination",
+      "evidence": "docs/fork-delta/tree-plugin-projection.md"
+    },
+    "apps/host-daemon/src/computer-use/observation-options.ts": {
+      "count": 1,
+      "capabilityId": "official-macos-computer-use-bridge",
+      "evidence": "docs/fork-delta/provider-engine-and-runtime.md:152"
+    },
+    "apps/desktop/src/production-data-migration.ts": {
+      "count": 2,
+      "capabilityId": "private-production-data-migration",
+      "evidence": "docs/fork-delta/governance-and-maintenance.md:163"
+    },
+    "apps/app/src/lib/bundled-engine-providers.ts": {
+      "count": 1,
+      "capabilityId": "first-class-grok-provider",
+      "evidence": "docs/fork-delta/provider-engine-and-runtime.md"
+    },
+    "apps/app/src/lib/provider-icon.ts": {
+      "count": 1,
+      "capabilityId": "prototype-node-response-affordances",
+      "evidence": "docs/fork-delta/tree-plugin-projection.md"
     }
   }
 }

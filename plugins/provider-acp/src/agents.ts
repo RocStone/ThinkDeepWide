@@ -23,10 +23,11 @@ export interface AcpAgentDefinition {
   reasoningProbePriorityModelIds?: readonly string[];
   visibility?: "always" | "installed";
   signInCommand?: string;
+  inAppSignIn?: boolean;
   installUrl?: string;
   iconTint?: { light: string; dark: string };
   supportsManualCompaction?: boolean;
-  fork?: "none" | "tip";
+  fork?: "none" | "tip" | "checkpoint";
   reasoningLevels?: readonly PluginProviderReasoningLevel[];
   providerUsage?: boolean;
   providerInstallation?: boolean;

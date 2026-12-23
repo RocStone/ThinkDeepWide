@@ -26,6 +26,7 @@ import type {
   EnvironmentDiffFilesResponse,
   EnvironmentDiffPatchResponse,
   EnvironmentStatusResponse,
+  ForkThreadRequest,
   ProjectResponse,
   ResolvePendingInteractionRequest,
   SendMessageRequest,
@@ -244,6 +245,25 @@ export async function deleteThread(
     json: { childThreadsConfirmed: false },
   });
   await expectStatus(response, 200, `delete thread ${threadId}`);
+}
+
+export async function deleteProject(
+  api: PublicApiClient,
+  projectId: string,
+): Promise<void> {
+  const response = await api.projects[":id"].$delete({
+    param: { id: projectId },
+  });
+  await expectStatus(response, 200, `delete project ${projectId}`);
+}
+
+export async function forkThread(
+  api: PublicApiClient,
+  request: ForkThreadRequest,
+): Promise<Thread> {
+  const response = await api.threads.fork.$post({ json: request });
+  await expectStatus(response, 201, `fork thread ${request.sourceThreadId}`);
+  return threadSchema.parse(await response.json());
 }
 
 export async function getEnvironment(

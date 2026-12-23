@@ -27,6 +27,7 @@ import {
   type PluginComposerHost,
 } from "@/components/plugin/plugin-composer-host";
 import { ThreadPendingInteractionBanner } from "@/components/thread/pending-interactions/ThreadPendingInteractionBanner";
+import { ThreadComputerUseStatusStrip } from "@/components/thread/computer-use/ThreadComputerUseStatusStrip";
 import {
   QueuedMessagesList,
   type QueuedMessageInlineEditor,
@@ -1100,6 +1101,7 @@ function EmbeddedThreadChatWithComposer({
     () =>
       queuedMessages.length > 0 && !pendingInteractionOccupiesComposer ? (
         <QueuedMessagesList
+          threadId={threadId}
           attachedToComposer
           queuedMessages={queuedMessages}
           resolveMentionLink={resolveMentionLink}
@@ -1130,6 +1132,7 @@ function EmbeddedThreadChatWithComposer({
       queuedMessageActionPending,
       queuedMessages,
       resolveMentionLink,
+      threadId,
     ],
   );
 
@@ -1154,6 +1157,7 @@ function EmbeddedThreadChatWithComposer({
     <div className={cn("relative", surfaceClassName)}>
       <OverflowFade placement="above" tone={surfaceTone} />
       <div className="px-4 pb-4 pt-2">
+        <ThreadComputerUseStatusStrip threadId={threadId} />
         <FollowUpPromptBox
           attachments={bottomAttachmentsConfig}
           stack={queuedMessagesStack}

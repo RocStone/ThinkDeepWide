@@ -25,7 +25,9 @@ import {
 } from "./query-keys";
 import {
   COMPACT_THREAD_TIMELINE_SEGMENT_LIMIT,
+  buildThreadTimelineSnapshotRequest,
   didThreadDetailBootstrapRefreshAfterMount,
+  fetchThreadTimelineSnapshot,
   isPendingInteractionStateUnknown,
   useArchivedThreads,
   useChildThreads,
@@ -37,6 +39,7 @@ import {
   useThreadQueuedMessages,
   useThreadStorageLocation,
   useThreadTimeline,
+  threadDetailBootstrapQueryOptions,
 } from "./thread-queries";
 import {
   makeProjectWithThreadsResponse,
@@ -305,6 +308,37 @@ describe("useThreadDetailBootstrap", () => {
       expect(result.result.current.isSuccess).toBe(true);
     });
     expect(sdk.threads.get).not.toHaveBeenCalled();
+  });
+
+  it("shares a preloaded complete bootstrap with mounted observers", async () => {
+    const { queryClient, wrapper } = createQueryClientTestHarness();
+    await queryClient.fetchQuery(
+      threadDetailBootstrapQueryOptions("thread-1", queryClient),
+    );
+    expect(sdk.threads.get).toHaveBeenCalledTimes(1);
+    expect(sdk.threads.get).toHaveBeenCalledWith({
+      include: "environment,host",
+      signal: expect.any(AbortSignal),
+      threadId: "thread-1",
+    });
+
+    const result = renderHook(
+      () => {
+        const bootstrap = useThreadDetailBootstrap("thread-1");
+        return useThread("thread-1", {
+          enabled: bootstrap.isSuccess,
+          refetchOnMount: didThreadDetailBootstrapRefreshAfterMount(bootstrap)
+            ? false
+            : "always",
+        });
+      },
+      { wrapper },
+    );
+
+    await waitFor(() => {
+      expect(result.result.current.isSuccess).toBe(true);
+    });
+    expect(sdk.threads.get).toHaveBeenCalledTimes(1);
   });
 
   it("refreshes the thread read for an old cached bootstrap", async () => {
@@ -817,6 +851,40 @@ describe("useThreadTimeline segment limit", () => {
     expect(vi.mocked(sdk.threads.timeline).mock.calls[0]?.[0]).toEqual({
       threadId: "thread-1",
       signal: expect.any(AbortSignal),
+    });
+  });
+});
+
+describe("conversation-selection timeline snapshots", () => {
+  it("uses an isolated cutoff request without the live delta field", async () => {
+    mockMatchMedia([COMPACT_VIEWPORT_QUERY]);
+    const signal = new AbortController().signal;
+    expect(
+      buildThreadTimelineSnapshotRequest({
+        threadId: "thread-1",
+        throughSequence: 0,
+        signal,
+      }),
+    ).toEqual({
+      threadId: "thread-1",
+      throughSequence: "0",
+      segmentLimit: String(COMPACT_THREAD_TIMELINE_SEGMENT_LIMIT),
+      signal,
+    });
+
+    vi.mocked(sdk.threads.timeline).mockResolvedValue(
+      makeThreadTimelineResponse(),
+    );
+    await fetchThreadTimelineSnapshot({
+      threadId: "thread-1",
+      throughSequence: 5,
+      signal,
+    });
+    expect(vi.mocked(sdk.threads.timeline)).toHaveBeenLastCalledWith({
+      threadId: "thread-1",
+      throughSequence: "5",
+      segmentLimit: String(COMPACT_THREAD_TIMELINE_SEGMENT_LIMIT),
+      signal,
     });
   });
 });

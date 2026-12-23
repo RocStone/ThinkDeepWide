@@ -80,8 +80,7 @@ describe.concurrent("cross-provider and multi-thread scenarios", () => {
         expect(getThreadText(ctx.events, threadA)).toContain("THREAD_A_OK");
         expect(getThreadText(ctx.events, threadB)).toContain("THREAD_B_OK");
       } finally {
-        await ctx.runtime.shutdown();
-        cleanup(ctx);
+        await cleanup(ctx);
       }
     }, 90_000);
   });
@@ -150,8 +149,7 @@ describe.concurrent("cross-provider and multi-thread scenarios", () => {
         expect(codexEvents.length).toBeGreaterThan(0);
         expect(claudeEvents.length).toBeGreaterThan(0);
       } finally {
-        await ctx.runtime.shutdown();
-        cleanup(ctx);
+        await cleanup(ctx);
       }
     }, 45_000);
   });
@@ -164,7 +162,6 @@ describe.concurrent("multi-provider resume scenarios", () => {
     const claudeThreadId1 = newThreadId();
     let codexProviderThreadId: string | undefined;
     let claudeProviderThreadId: string | undefined;
-    let ctx1Shutdown = false;
 
     try {
       const codexOptions = await resolveRuntimeOptions({
@@ -251,7 +248,6 @@ describe.concurrent("multi-provider resume scenarios", () => {
       }
 
       await ctx1.runtime.shutdown();
-      ctx1Shutdown = true;
 
       const ctx2 = createTestRuntime("codex", { workspacePath: ctx1.tmpDir });
       const codexThreadId2 = newThreadId();
@@ -316,14 +312,10 @@ describe.concurrent("multi-provider resume scenarios", () => {
         expect(codexText).toContain("APPLE");
         expect(claudeText).toContain("ORANGE");
       } finally {
-        await ctx2.runtime.shutdown();
-        cleanup(ctx2);
+        await cleanup(ctx2);
       }
     } finally {
-      if (!ctx1Shutdown) {
-        await ctx1.runtime.shutdown();
-      }
-      cleanup(ctx1);
+      await cleanup(ctx1);
     }
   }, 90_000);
 });

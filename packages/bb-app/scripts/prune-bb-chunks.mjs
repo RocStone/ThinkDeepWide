@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { pruneUnreferencedChunks } from "../../../scripts/build-utils.mjs";
 
 /**
- * Delete the bb CLI chunks that host-daemon/dist/bb does not reach.
+ * Delete the ThinkDeepWide CLI chunks that host-daemon/dist/tdw does not reach.
  *
  * Bundled into dist/prune-bb-chunks.mjs: the build runs that copy after
  * assembling the package, and npm prepack runs it again at the pack boundary.
@@ -12,12 +12,12 @@ import { pruneUnreferencedChunks } from "../../../scripts/build-utils.mjs";
  */
 const packageRoot = process.cwd();
 const distDir = resolve(packageRoot, "host-daemon", "dist");
-const entry = resolve(distDir, "bb");
-const chunkDir = resolve(distDir, "bb-chunks");
+const entry = resolve(distDir, "tdw");
+const chunkDir = resolve(distDir, "tdw-chunks");
 
 for (const [label, pathToCheck] of [
-  ["bundled bb CLI", entry],
-  ["bundled bb CLI chunks", chunkDir],
+  ["bundled ThinkDeepWide CLI", entry],
+  ["bundled ThinkDeepWide CLI chunks", chunkDir],
 ]) {
   try {
     await access(pathToCheck);
@@ -34,6 +34,6 @@ if (removed.length > 0) {
   // own, and `npm pack --json` (which scripts/smoke-tarball.mjs parses)
   // must stay pure JSON.
   process.stderr.write(
-    `bb-app: pruned ${removed.length} stale bb CLI chunk file(s)\n`,
+    `bb-app: pruned ${removed.length} stale ThinkDeepWide CLI chunk file(s)\n`,
   );
 }

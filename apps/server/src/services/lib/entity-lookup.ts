@@ -283,7 +283,7 @@ export function requireThreadEnvironment(
   return result;
 }
 
-function requirePublicThreadEnvironmentAllowingDestroyed(
+export function requirePublicThreadEnvironmentAllowingDestroyed(
   db: DbConnection,
   threadId: string,
 ): ThreadEnvironmentLookupResult {

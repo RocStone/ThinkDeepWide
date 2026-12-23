@@ -22,7 +22,7 @@ function shellQuote(value: string): string {
   return `'${value.replace(/'/gu, "'\\''")}'`;
 }
 
-describe("bb bin wrapper", () => {
+describe("tdw bin wrapper", () => {
   let tempRoot: string;
 
   beforeEach(async () => {
@@ -42,10 +42,10 @@ describe("bb bin wrapper", () => {
       JSON.stringify({ name: "bb", private: true }),
     );
     await copyFile(
-      join(repoRoot, "apps", "cli", "bin", "bb"),
-      join(fakeBinDir, "bb"),
+      join(repoRoot, "apps", "cli", "bin", "tdw"),
+      join(fakeBinDir, "tdw"),
     );
-    await chmod(join(fakeBinDir, "bb"), 0o755);
+    await chmod(join(fakeBinDir, "tdw"), 0o755);
     return fakeRepoRoot;
   }
 
@@ -79,7 +79,7 @@ NODE
 `);
 
     const result = await execFileAsync(
-      join(fakeRepoRoot, "apps", "cli", "bin", "bb"),
+      join(fakeRepoRoot, "apps", "cli", "bin", "tdw"),
       ["status", "--json"],
       {
         cwd: fakeRepoRoot,
@@ -114,7 +114,7 @@ exit 42
     );
 
     const result = await execFileAsync(
-      join(fakeRepoRoot, "apps", "cli", "bin", "bb"),
+      join(fakeRepoRoot, "apps", "cli", "bin", "tdw"),
       ["--help"],
       {
         cwd: fakeRepoRoot,

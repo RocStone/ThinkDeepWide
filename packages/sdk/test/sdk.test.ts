@@ -102,6 +102,27 @@ function createFetchQueue(
 }
 
 describe("@bb/sdk", () => {
+  it("serializes historical timeline cutoffs with older-page cursors", async () => {
+    const queue = createFetchQueue([{ body: {} }]);
+    const sdk = createBbSdk({
+      transport: createHttpTransport({
+        baseUrl: "http://bb.test",
+        fetch: queue.fetch,
+        runtime: "node",
+      }),
+    });
+    await sdk.threads.timeline({
+      threadId: "thread-snapshot",
+      throughSequence: "25",
+      beforeAnchorSeq: "16",
+      beforeAnchorId: "thread-snapshot:user-seed:16",
+    });
+    const url = new URL(queue.requests[0]!.url);
+    expect(url.searchParams.get("throughSequence")).toBe("25");
+    expect(url.searchParams.get("beforeAnchorSeq")).toBe("16");
+    expect(url.searchParams.has("afterSequence")).toBe(false);
+  });
+
   it("sends thread pane presentation actions through the typed transport", async () => {
     const queue = createFetchQueue([{ body: { delivered: 3 } }]);
     const sdk = createBbSdk({

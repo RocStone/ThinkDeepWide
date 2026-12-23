@@ -5,7 +5,7 @@ GitHub issues and pull requests inside BB, with one-click agent dispatch.
 Install it from the BB Official catalog:
 
 ```sh
-bb plugin install github
+tdw plugin install github
 ```
 
 ## What it does
@@ -22,7 +22,7 @@ bb plugin install github
 - **Homepage section**: recent open issues with the same Send agent buttons.
 - **Mentions**: `@` or `#` in any composer completes GitHub issues and PRs; the
   selected item's title/body/state is attached as agent context at send time.
-- **`bb github` CLI**: `repos`, `issues [repo]`, `prs [repo]`, `sync` — also
+- **`tdw github` CLI**: `repos`, `issues [repo]`, `prs [repo]`, `sync` — also
   discoverable by agents through the plugin-commands skill.
 
 ## Auth
@@ -36,17 +36,17 @@ it reports needs-configuration. No tokens are stored by the plugin.
   (repo → project mapping is also how spawn picks the project).
 - Plus the `extraRepos` setting: comma-separated `owner/repo` list. Entries that
   are not `owner/repo` — a `owner/*` wildcard, a bare owner, a typo — are not
-  tracked; `bb github repos` names them on stderr and the plugin log warns once
+  tracked; `tdw github repos` names them on stderr and the plugin log warns once
   per distinct set. Wildcards are not supported.
 - `defaultProject` setting: where threads spawn for repos with no project.
 
 ```
-bb plugin config github set extraRepos "owner/repo, owner/other"
-bb plugin reload github
+tdw plugin config github set extraRepos "owner/repo, owner/other"
+tdw plugin reload github
 ```
 
 A background service refreshes the issue/PR cache every 5 minutes; the
-panel's Refresh button (or `bb github sync`) forces it.
+panel's Refresh button (or `tdw github sync`) forces it.
 
 ## Development
 

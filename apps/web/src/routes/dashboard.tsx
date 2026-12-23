@@ -53,7 +53,7 @@ function validateDashboardSearch(
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({
-    meta: [{ title: "bb connect" }],
+    meta: [{ title: "tdw connect" }],
     links: [{ rel: "stylesheet", href: appCss }],
   }),
   validateSearch: validateDashboardSearch,
@@ -76,7 +76,7 @@ function BrandRow() {
         className="bb-mark h-[30px] w-[30px] rounded-lg"
       />
       <div className="leading-tight">
-        <b className="block text-sm font-semibold">bb connect</b>
+        <b className="block text-sm font-semibold">tdw connect</b>
         <span className="text-xs text-muted-foreground">
           Your bb, reachable anywhere
         </span>
@@ -691,7 +691,7 @@ function SetupCodePanel({
   }, [code, fetchCode]);
 
   const cli = code
-    ? `npx -p bb-app@latest bb connect --code ${code.code} --server ${code.serverUrl}`
+    ? `npx -p bb-app@latest tdw connect --code ${code.code} --server ${code.serverUrl}`
     : "";
 
   return (

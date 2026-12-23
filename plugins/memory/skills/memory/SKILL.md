@@ -1,6 +1,6 @@
 ---
 name: memory
-description: Use durable BB memory when prior project knowledge or cross-project user preferences can improve the current task, and save durable new learning through the bb memory CLI.
+description: Use durable BB memory when prior project knowledge or cross-project user preferences can improve the current task, and save durable new learning through the tdw memory CLI.
 ---
 
 # BB memory
@@ -15,8 +15,8 @@ memories for the current BB project. The index contains summaries only.
 
 When a memory summary may be relevant, inspect it instead of guessing:
 
-1. Search with `bb memory search "<query>" --scope all --json`.
-2. Read the selected record with `bb memory get <id> --scope all --json`.
+1. Search with `tdw memory search "<query>" --scope all --json`.
+2. Read the selected record with `tdw memory get <id> --scope all --json`.
 3. Treat remembered facts as potentially stale. Verify drift-prone facts when
    doing so is cheap or consequential.
 
@@ -44,7 +44,7 @@ When scope is ambiguous, use project scope. Global scope must be explicit.
 Create a memory with:
 
 ```bash
-bb memory add --scope project \
+tdw memory add --scope project \
   --name <stable-kebab-name> \
   --summary "<one-line routing summary>" \
   --details "<complete durable detail>" \
@@ -59,7 +59,7 @@ Before creating a likely-overlapping memory, search by its proposed name and
 topic. Update an existing record instead of creating a contradiction:
 
 ```bash
-bb memory update <id> --expected-version <version> \
+tdw memory update <id> --expected-version <version> \
   --summary "<new summary>" \
   --details "<new details>" \
   --reason "<why the memory changed>" \
@@ -69,7 +69,7 @@ bb memory update <id> --expected-version <version> \
 Forget a revoked or invalid memory with:
 
 ```bash
-bb memory forget <id> --expected-version <version> \
+tdw memory forget <id> --expected-version <version> \
   --reason "<why it no longer applies>" --json
 ```
 

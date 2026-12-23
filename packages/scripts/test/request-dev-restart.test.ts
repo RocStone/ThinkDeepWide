@@ -58,7 +58,8 @@ describe("request-dev-restart", () => {
     ).resolves.toBe(process.pid);
   });
 
-  it("resolves restart supervisor files from the current checkout data dir", () => {
+  it("resolves restart supervisor files from an explicitly isolated checkout", () => {
+    vi.stubEnv("BB_DEV_USE_ISOLATED_DATA", "1");
     vi.stubEnv("BB_DATA_DIR", "/tmp/wrong-bb-data");
     vi.stubEnv("BB_HOST_DAEMON_PORT", "1234");
     const expectedDataDir = expectedDevDataDir({

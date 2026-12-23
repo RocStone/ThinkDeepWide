@@ -10,7 +10,11 @@ import {
 } from "@testing-library/react";
 import { defaultAppSettings } from "@bb/domain";
 import { Popover, PopoverContent, PopoverTrigger } from "@bb/shared-ui/popover";
-import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
+import {
+  useEffect,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+} from "react";
 import { Link, MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppCommandProvider } from "@/components/commands/AppCommandProvider";
@@ -54,6 +58,19 @@ vi.mock("@/hooks/queries/system-queries", () => ({
           shortcut: {
             key: "Escape",
             mod: false,
+            meta: false,
+            control: false,
+            alt: false,
+            shift: false,
+          },
+          when: { all: ["mainSurface"], none: ["modalOpen"] },
+        },
+        {
+          command: "settings.open",
+          desktopOnly: false,
+          shortcut: {
+            key: ",",
+            mod: true,
             meta: false,
             control: false,
             alt: false,
@@ -166,6 +183,7 @@ function RouteContent() {
   const location = useLocation();
   return (
     <>
+      <div data-testid="route-state">{JSON.stringify(location.state)}</div>
       <div data-testid="location">
         {location.pathname}
         {location.search}
@@ -180,9 +198,15 @@ function RouteContent() {
   );
 }
 
-function renderLayout(initialPath = "/", children: ReactNode = null) {
+function renderLayout(
+  initialPath = "/",
+  children: ReactNode = null,
+  initialState: unknown = null,
+) {
   return render(
-    <MemoryRouter initialEntries={[initialPath]}>
+    <MemoryRouter
+      initialEntries={[{ pathname: initialPath, state: initialState }]}
+    >
       <AppCommandProvider>
         <AppLayout>
           <RouteContent />
@@ -201,6 +225,62 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   window.localStorage.clear();
+});
+
+function dispatchSettingsShortcut(): void {
+  const isMac = /Mac|iPhone|iPad|iPod/u.test(navigator.platform);
+  fireEvent.keyDown(document, {
+    key: ",",
+    metaKey: isMac,
+    ctrlKey: !isMac,
+  });
+}
+
+describe("AppLayout Settings overlay geometry ownership", () => {
+  it("keeps the workspace and its header unchanged while Settings owns its own header", () => {
+    let mounts = 0;
+    function Workspace() {
+      useEffect(() => {
+        mounts += 1;
+      }, []);
+      return <input data-testid="retained-draft" defaultValue="Unsent draft" />;
+    }
+    render(
+      <MemoryRouter initialEntries={[APP_ROUTE]}>
+        <AppCommandProvider>
+          <AppLayout
+            settings={<div data-testid="settings-content">Settings</div>}
+          >
+            <Workspace />
+          </AppLayout>
+          <RouteContent />
+        </AppCommandProvider>
+      </MemoryRouter>,
+    );
+    const layer = screen.getByTestId("workspace-layer");
+    const draft = screen.getByTestId("retained-draft");
+    const main = layer.querySelector("main");
+    expect(layer.querySelector("header")).toBeNull();
+    fireEvent.change(draft, { target: { value: "Keep my edited draft" } });
+
+    dispatchSettingsShortcut();
+
+    expect(layer.getAttribute("aria-hidden")).toBe("true");
+    expect(layer.querySelector("header")).toBeNull();
+    expect(layer.querySelector("main")).toBe(main);
+    expect(
+      screen.getByTestId("settings-layer").querySelector("header"),
+    ).not.toBeNull();
+    expect(mounts).toBe(1);
+
+    dispatchSettingsShortcut();
+
+    expect(layer.getAttribute("aria-hidden")).toBe("false");
+    expect(layer.querySelector("main")).toBe(main);
+    expect(screen.getByTestId("retained-draft")).toBe(draft);
+    expect(draft).toHaveProperty("value", "Keep my edited draft");
+    expect(mounts).toBe(1);
+  });
 });
 
 describe("AppLayout Back to app", () => {
@@ -228,6 +308,36 @@ describe("AppLayout Back to app", () => {
     expect(screen.getByTestId("location").textContent).toBe(EXTENSIONS_ROUTE);
 
     fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByTestId("location").textContent).toBe(APP_ROUTE);
+  });
+
+  it.each(["shortcut", "escape"])(
+    "preserves the selected conversation when leaving Settings by %s",
+    (method) => {
+      const state = {
+        pluginThreadConversationSelection: {
+          selectedNodeId: "node-b",
+          activeThreadId: "thread-branch",
+        },
+      };
+      renderLayout(APP_ROUTE, null, state);
+      dispatchSettingsShortcut();
+      expect(screen.getByTestId("location").textContent).toBe("/settings");
+      if (method === "shortcut") dispatchSettingsShortcut();
+      else fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.getByTestId("location").textContent).toBe(APP_ROUTE);
+      expect(
+        JSON.parse(screen.getByTestId("route-state").textContent!),
+      ).toEqual(state);
+    },
+  );
+
+  it("toggles Settings with the same shortcut", () => {
+    renderLayout(APP_ROUTE);
+    dispatchSettingsShortcut();
+    expect(screen.getByTestId("location").textContent).toBe("/settings");
+
+    dispatchSettingsShortcut();
     expect(screen.getByTestId("location").textContent).toBe(APP_ROUTE);
   });
 

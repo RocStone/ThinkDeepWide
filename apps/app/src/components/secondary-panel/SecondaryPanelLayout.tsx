@@ -280,6 +280,7 @@ export function SecondaryPanelLayout({
       isOpen: open,
       panel: renderHostedPanel?.(inlinePanel) ?? inlinePanel,
       onToggle,
+      suppressMainCollapseTransition: false,
       transitionsReady,
     }),
     [
@@ -336,6 +337,7 @@ export function SecondaryPanelLayout({
         >
           <Panel
             id={mainPanelId}
+            style={{ pointerEvents: "auto" }}
             {...(collapse === undefined
               ? {}
               : { collapsible: true, collapsedSize: 0 })}

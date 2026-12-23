@@ -10,7 +10,7 @@ ships runtime JavaScript and portable
 declarations for all three testing entrypoints. A current scaffold already declares
 `@get-bb/plugin-sdk` as an exact devDependency, so the harness is on disk after
 `npm install`; an older plugin that still vendors `types/` must add that
-devDependency (or run `bb plugin migrate`) before tests can import the harness.
+devDependency (or run `tdw plugin migrate`) before tests can import the harness.
 Either way, install its optional peers too: `better-sqlite3` for backend tests,
 and React, React DOM, and Testing Library for frontend tests. Add jsdom as a
 test-runner development dependency.
@@ -200,17 +200,17 @@ arbitration. Use a live loop for those host boundaries.
 
 ### Live loop against a running bb
 
-- `bb plugin dev` is the loop: save → rebuild declared `bb.app` and `bb.host`
+- `tdw plugin dev` is the loop: save → rebuild declared `bb.app` and `bb.host`
   artifacts → reload; open app pages pick new UI up live and
   host workers move to the new generation on their next call. Build/reload
   failures print and keep watching. The dev loop writes readable (unminified)
-  `dist/app.js` + `app.css`; `bb plugin build` and installs minify them.
-- `bb plugin list` shows status, services, schedules (with last_error),
-  handler stats, and the CLI command; `bb plugin logs <id> -f` follows
+  `dist/app.js` + `app.css`; `tdw plugin build` and installs minify them.
+- `tdw plugin list` shows status, services, schedules (with last_error),
+  handler stats, and the CLI command; `tdw plugin logs <id> -f` follows
   `bb.log` output. Use `--json` only when live help lists that option.
 - Exercise wire surfaces directly: `curl -X POST -H "content-type:
 application/json" -d '{}' <server>/api/v1/plugins/<id>/rpc/<method>`,
-  `bb <command> …` for the CLI, `bb plugin run <id> …` as the explicit form.
+  `tdw <command> …` for the CLI, `tdw plugin run <id> …` as the explicit form.
 - Keep pure logic in plain functions/modules so it is unit-testable without
   a bb server; the factory file should mostly wire registrations.
 
@@ -221,7 +221,7 @@ BB Official plugins in `plugins/` (a bb checkout):
   Tabs/Select/DropdownMenu/Badge/Skeleton + sonner toast throughout (in-repo
   plugins import `@bb/shared-ui`; out-of-repo authors vendor the same
   components from the registry), background sync service, rpc + realtime,
-  project setting, a `bb github` CLI command, and agent-spawn buttons.
+  project setting, a `tdw github` CLI command, and agent-spawn buttons.
 - `docs` (stable plugin id `simple-notes`) — multi-host Docs vaults over
   `bb.sdk.files`, with a Tiptap
   markdown WYSIWYG, nested navigation, images and sandboxed HTML, CLI/HTTP
@@ -248,7 +248,7 @@ Remaining reference examples in `examples/plugins/`:
 - `storage.migrate` is append-only by statement index.
 - Settings saves do not reload healthy or degraded plugins; live `onChange`
   listeners receive those updates. A save automatically retries load when the
-  plugin is `needs-configuration`; `bb plugin reload <id>` remains available
+  plugin is `needs-configuration`; `tdw plugin reload <id>` remains available
   for other recovery cases.
 - Descriptors without `default` produce `| undefined` values.
 - Thread events are observe-only; there are exactly six
@@ -261,7 +261,7 @@ Remaining reference examples in `examples/plugins/`:
   runner is not).
 - CLI `run(argv)` argv excludes the command name; core bb command names
   are reserved; workspace-sandboxed agent threads (Accept Edits / Approve
-  for me) may fail to reach the bb CLI when the provider sandbox blocks
+  for me) may fail to reach the tdw CLI when the provider sandbox blocks
   loopback network (Claude's macOS sandbox permits it; Linux and other
   providers may not).
 - Mention `search` is 2s-time-boxed; mention `resolve` runs at send time
@@ -270,7 +270,7 @@ Remaining reference examples in `examples/plugins/`:
   mid-session; cross-plugin tool-name collisions drop the later registration.
 - RPC results must be strict JSON values and pass their output schema;
   realtime payloads must survive JSON.stringify.
-- Handler stats shown by `bb plugin list` persist across reloads (reset on
+- Handler stats shown by `tdw plugin list` persist across reloads (reset on
   remove).
 - The frontend Tailwind pass emits default-theme utilities only — style
   with host token classes, no custom `@theme` colors, no hand-set oklch.
@@ -282,8 +282,8 @@ Remaining reference examples in `examples/plugins/`:
   scaffold tsconfig typechecks both `server.ts` and `app.tsx`.
 - The declarations you read are pinned to one SDK version, not a live view:
   new plugins get them from the exact `@get-bb/plugin-sdk` devDependency, older
-  ones from a vendored `types/*.d.ts` copy. Run `bb plugin types` before
+  ones from a vendored `types/*.d.ts` copy. Run `tdw plugin types` before
   trusting either — it repins the devDependency or rewrites `types/` as
   appropriate — and never fall back to a minified `dist/` bundle — see
-  "Looking up the exact API". `bb plugin migrate` moves an older plugin off the
+  "Looking up the exact API". `tdw plugin migrate` moves an older plugin off the
   vendored copy, but only when the user asks for it.

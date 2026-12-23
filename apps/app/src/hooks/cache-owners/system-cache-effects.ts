@@ -22,12 +22,14 @@ import {
   allThreadStorageLocationsQueryKeyPrefix,
   allThreadStoragePathsQueryKeyPrefix,
   allThreadTimelineQueryKeyPrefix,
+  allThreadTimelineSnapshotQueryKeyPrefix,
   allThreadTimelineTurnSummaryDetailsQueryKeyPrefix,
   hostPathExistenceQueryKeyPrefix,
   hostsQueryKey,
   projectsQueryKey,
   sidebarNavigationQueryKey,
   systemConfigQueryKey,
+  systemMcpQueryKey,
   threadPromptHistoryQueryKeyPrefix,
   threadSearchQueryKeyPrefix,
   threadsQueryKey,
@@ -97,6 +99,15 @@ export function invalidateRealtimeQueriesFetchedBeforeInitialConnect({
   }
 }
 
+export function invalidateSystemMcp({
+  queryClient,
+  scope,
+}: QueryClientArg & {
+  scope: Parameters<typeof systemMcpQueryKey>[0];
+}): Promise<void> {
+  return queryClient.invalidateQueries({ queryKey: systemMcpQueryKey(scope) });
+}
+
 export function invalidateSystemConfig({ queryClient }: QueryClientArg): void {
   queryClient.invalidateQueries({ queryKey: systemConfigQueryKey() });
 }
@@ -128,6 +139,7 @@ export function invalidateGeneralSettingsDependencies({
     queryKeys: [
       systemConfigQueryKey(),
       allThreadTimelineQueryKeyPrefix(),
+      allThreadTimelineSnapshotQueryKeyPrefix(),
       allThreadTimelineTurnSummaryDetailsQueryKeyPrefix(),
     ],
   });
@@ -154,6 +166,7 @@ function getServerReconnectInvalidationQueryKeys(): QueryKey[] {
     allThreadQueryKeyPrefix(),
     allThreadDetailBootstrapQueryKeyPrefix(),
     allThreadTimelineQueryKeyPrefix(),
+    allThreadTimelineSnapshotQueryKeyPrefix(),
     allThreadConversationOutlineQueryKeyPrefix(),
     allThreadTimelineTurnSummaryDetailsQueryKeyPrefix(),
     allThreadQueuedMessagesQueryKeyPrefix(),

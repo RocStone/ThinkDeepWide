@@ -346,6 +346,16 @@ interface PluginHostBuildResult {
   artifactDigest: string;
 }
 
+interface PluginHostReleaseBuildResult {
+  jsPath: string;
+  mapPath: null;
+  metaPath: string;
+  artifactDigest: string;
+}
+
+type PluginBuildProfile = "development" | "release";
+type PluginBuildOptions = { profile: PluginBuildProfile };
+
 async function removeStaleHostStageDirectories(distDir: string): Promise<void> {
   const entries = await readdir(distDir, { withFileTypes: true });
   const staleBefore = Date.now() - HOST_STAGE_STALE_AFTER_MS;
@@ -366,11 +376,36 @@ async function removeStaleHostStageDirectories(distDir: string): Promise<void> {
   );
 }
 
+export function buildPluginHost(
+  rootDir: string,
+  bbVersion: string,
+  toolchain: PluginBuildToolchain,
+): Promise<PluginHostBuildResult>;
+export function buildPluginHost(
+  rootDir: string,
+  bbVersion: string,
+  toolchain: PluginBuildToolchain,
+  options: { profile: "development" },
+): Promise<PluginHostBuildResult>;
+export function buildPluginHost(
+  rootDir: string,
+  bbVersion: string,
+  toolchain: PluginBuildToolchain,
+  options: { profile: "release" },
+): Promise<PluginHostReleaseBuildResult>;
+export function buildPluginHost(
+  rootDir: string,
+  bbVersion: string,
+  toolchain: PluginBuildToolchain,
+  options: PluginBuildOptions,
+): Promise<PluginHostBuildResult | PluginHostReleaseBuildResult>;
 export async function buildPluginHost(
   rootDir: string,
   bbVersion: string,
   toolchain: PluginBuildToolchain,
-): Promise<PluginHostBuildResult> {
+  options: PluginBuildOptions = { profile: "development" },
+): Promise<PluginHostBuildResult | PluginHostReleaseBuildResult> {
+  const isRelease = options.profile === "release";
   const { hostEntry, packageName, pluginVersion } =
     await readPluginHostConfig(rootDir);
   const distDir = join(rootDir, "dist");
@@ -513,7 +548,9 @@ export async function buildPluginHost(
         },
       ],
       target: "node22",
-      sourcemap: true,
+      ...(isRelease
+        ? { legalComments: "eof", minify: true, sourcemap: false }
+        : { sourcemap: true }),
       banner: { js: NODE_ESM_REQUIRE_BANNER },
       logLevel: "error",
     });
@@ -536,9 +573,15 @@ export async function buildPluginHost(
       ) + "\n",
     );
     await rename(stagedJsPath, jsPath);
-    await rename(join(stageDir, "host.js.map"), mapPath);
+    if (isRelease) {
+      await rm(mapPath, { force: true });
+    } else {
+      await rename(join(stageDir, "host.js.map"), mapPath);
+    }
     await rename(stagedMetaPath, metaPath);
-    return { jsPath, mapPath, metaPath, artifactDigest };
+    return isRelease
+      ? { jsPath, mapPath: null, metaPath, artifactDigest }
+      : { jsPath, mapPath, metaPath, artifactDigest };
   } finally {
     await rm(stageDir, { recursive: true, force: true });
   }

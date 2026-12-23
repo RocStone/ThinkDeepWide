@@ -8,6 +8,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
+import { KeepAliveRouteLayers } from "./keep-alive-route-layers";
 import { atom, useAtom, useAtomValue, useStore } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { Link, matchPath, useLocation, useNavigate } from "react-router-dom";
@@ -47,6 +48,9 @@ import { useRouteState } from "@/hooks/useRouteState";
 import { getThreadDisplayTitle } from "@/lib/thread-title";
 import { cn } from "@bb/shared-ui/lib/utils";
 import { APP_OVERLAY_LAYER } from "@/components/ui/app-overlay-layers";
+import { appSettingsMessage } from "@/lib/app-i18n";
+import { treePlaybackFrameAtom } from "@/lib/tree-playback-frame";
+import { useAppLocale } from "@/lib/app-locale";
 import {
   getCompactSecondaryPanelPresentation,
   subscribeCompactSecondaryPanelShelfShowing,
@@ -84,6 +88,7 @@ import {
   getProjectSettingsRoutePath,
   getRootComposeRoutePath,
   getThreadRoutePath,
+  isGlobalSettingsPath,
   isProjectlessProjectId,
   isToolsRoutePath,
   PLUGIN_PANEL_ROUTE_PATH,
@@ -167,8 +172,10 @@ type SidebarOpenChangeHandler = (open: boolean) => void;
 
 function SidebarStateBridge({ children }: SidebarStateBridgeProps) {
   const [open, setOpen] = useAtom(sidebarOpenAtom);
+  const playbackFrame = useAtomValue(treePlaybackFrameAtom);
   const sidebarWidth = useAtomValue(sidebarWidthAtom);
   const sidebarLiveWidth = useAtomValue(sidebarLiveWidthAtom);
+  const sidebarBeforePlaybackRef = useRef<boolean | null>(null);
   const handleOpenChange = useCallback<SidebarOpenChangeHandler>(
     (nextOpen) => {
       setOpen(nextOpen);
@@ -176,6 +183,20 @@ function SidebarStateBridge({ children }: SidebarStateBridgeProps) {
     },
     [setOpen],
   );
+  useEffect(() => {
+    if (playbackFrame?.collapseSidebar === true) {
+      if (sidebarBeforePlaybackRef.current === null) {
+        sidebarBeforePlaybackRef.current = open;
+      }
+      if (open) handleOpenChange(false);
+      return;
+    }
+    if (sidebarBeforePlaybackRef.current !== null) {
+      const restore = sidebarBeforePlaybackRef.current;
+      sidebarBeforePlaybackRef.current = null;
+      if (open !== restore) handleOpenChange(restore);
+    }
+  }, [handleOpenChange, open, playbackFrame?.collapseSidebar]);
   useAppCommandHandler("sidebar.toggle", () => {
     handleOpenChange(!open);
     return true;
@@ -271,17 +292,25 @@ function SidebarTriggerOverlay({
 }
 
 const routeTitles: Record<string, { title: string }> = {
-  "/": { title: "bb" },
+  "/": { title: "ThinkDeepWide" },
   "/settings": { title: "Settings" },
   "/automations": { title: "Automations" },
   "/skills": { title: "Skills" },
 };
 
-function resolveRouteTitle(pathname: string): { title: string } | undefined {
-  if (matchPath(`${SETTINGS_ROUTE_PATH}/*`, pathname)) {
-    return routeTitles[SETTINGS_ROUTE_PATH];
+function resolveRouteTitle(
+  pathname: string,
+  locale: ReturnType<typeof useAppLocale>,
+): { title: string } | undefined {
+  const title =
+    matchPath(`${SETTINGS_ROUTE_PATH}/*`, pathname) !== null
+      ? routeTitles[SETTINGS_ROUTE_PATH]
+      : routeTitles[pathname];
+  if (title === undefined) return undefined;
+  if (title.title === "Settings" || title.title === "Skills") {
+    return { title: appSettingsMessage(locale, title.title) };
   }
-  return routeTitles[pathname];
+  return title;
 }
 
 interface AppHeaderProps {
@@ -370,9 +399,11 @@ function AppHeader({
 
 interface AppLayoutProps {
   children: ReactNode;
+  settings?: ReactNode;
 }
 
-export function AppLayout({ children }: AppLayoutProps) {
+export function AppLayout({ children, settings }: AppLayoutProps) {
+  const locale = useAppLocale();
   const quickCreateProject = useQuickCreateProjectController();
   const isCompactViewport = useIsCompactViewport();
   const store = useStore();
@@ -427,10 +458,13 @@ export function AppLayout({ children }: AppLayoutProps) {
   const navigate = useNavigate();
   const {
     appRoutePath,
+    appRouteState,
     settingsRoutePath,
     toolsBackRoutePath,
+    toolsBackRouteState,
     toolsRoutePath,
   } = useAppSettingsRouteMemory();
+  const isGlobalSettingsView = isGlobalSettingsPath(location.pathname);
   const setRootComposeProjectId = useSetRootComposeProjectId();
   useEffect(
     () =>
@@ -466,6 +500,10 @@ export function AppLayout({ children }: AppLayoutProps) {
     return true;
   });
   useAppCommandHandler("settings.open", () => {
+    if (isGlobalSettingsView) {
+      void navigate(appRoutePath, { state: appRouteState });
+      return true;
+    }
     void navigate(settingsRoutePath);
     return true;
   });
@@ -478,8 +516,6 @@ export function AppLayout({ children }: AppLayoutProps) {
     ? new URLSearchParams(location.search).get("sectionId")
     : null;
   const navPanelChrome = usePluginNavPanelChrome();
-  const isGlobalSettingsView =
-    matchPath(`${SETTINGS_ROUTE_PATH}/*`, location.pathname) !== null;
   const isGlobalToolsView = isToolsRoutePath(location.pathname);
   const backToAppRoutePath = isGlobalSettingsView
     ? appRoutePath
@@ -614,14 +650,16 @@ export function AppLayout({ children }: AppLayoutProps) {
                     label: projectLabel ?? projectId,
                     to: getLegacyProjectComposeRoutePath(projectId),
                   },
-                  { label: "Settings" },
+                  { label: appSettingsMessage(locale, "Settings") },
                 ],
               }
             : projectId
               ? {
                   title: projectLabel ?? projectId,
                 }
-              : (resolveRouteTitle(location.pathname) ?? { title: "" });
+              : (resolveRouteTitle(location.pathname, locale) ?? {
+                  title: "",
+                });
 
   const documentTitle = (() => {
     if (isThreadView) {
@@ -631,7 +669,8 @@ export function AppLayout({ children }: AppLayoutProps) {
       return pluginPanel.title;
     }
     if (documentTitleBreadcrumbs) {
-      const sectionLabel = documentTitleBreadcrumbs[0]?.label ?? "BB";
+      const sectionLabel =
+        documentTitleBreadcrumbs[0]?.label ?? "ThinkDeepWide";
       const pageLabel = documentTitleBreadcrumbs.at(-1)?.label ?? sectionLabel;
       return pageLabel === sectionLabel
         ? sectionLabel
@@ -646,13 +685,13 @@ export function AppLayout({ children }: AppLayoutProps) {
       return `${projectLabel ?? projectId} · Archived`;
     }
     if (isSettingsView && projectId) {
-      return `${projectLabel ?? projectId} · Settings`;
+      return `${projectLabel ?? projectId} · ${appSettingsMessage(locale, "Settings")}`;
     }
     if (projectId) {
       return projectLabel ?? projectId;
     }
-    const routeTitle = resolveRouteTitle(location.pathname)?.title;
-    return routeTitle && routeTitle.length > 0 ? routeTitle : "BB";
+    const routeTitle = resolveRouteTitle(location.pathname, locale)?.title;
+    return routeTitle && routeTitle.length > 0 ? routeTitle : "ThinkDeepWide";
   })();
   const currentThreadPendingInteractionsQuery = useThreadPendingInteractions(
     threadId ?? "",
@@ -747,13 +786,35 @@ export function AppLayout({ children }: AppLayoutProps) {
     document.title = documentTitle;
   }, [documentTitle]);
 
+  const header = showHeader ? (
+    <AppHeader
+      usesDesktopChrome={usesDesktopChrome}
+      usesProjectChromeStyle={isRootView || isArchivedView || isSettingsView}
+      isSettingsView={isSettingsView}
+      projectId={projectId}
+      project={project}
+      pluginPanel={pluginPanel}
+      pluginPanelChrome={pluginPanelChrome}
+      pluginPanelSubPath={pluginPanelSubPath}
+      meta={meta}
+    />
+  ) : null;
+  const workspaceHeader = useRef<ReactNode>(null);
+  if (!isGlobalSettingsView) workspaceHeader.current = header;
+  const mainClassName = "relative flex min-h-0 flex-1 flex-col p-4 md:p-5";
+
   return (
     <ProjectActionsProvider>
       <ThreadTitleMentionResourcesProvider {...titleMentionResources}>
         <ThreadActionsProvider>
           <SidebarStateBridge>
             {backToAppRoutePath !== null && !isSidebarResizing ? (
-              <BackToAppCommandHandler routePath={backToAppRoutePath} />
+              <BackToAppCommandHandler
+                routePath={backToAppRoutePath}
+                routeState={
+                  isGlobalSettingsView ? appRouteState : toolsBackRouteState
+                }
+              />
             ) : null}
             <AppLayoutSidebar
               mode={
@@ -766,6 +827,8 @@ export function AppLayout({ children }: AppLayoutProps) {
               onResizeMouseDown={handleResizeMouseDown}
               isResizing={isSidebarResizing}
               appRoutePath={appRoutePath}
+              appRouteState={appRouteState}
+              toolsBackRouteState={toolsBackRouteState}
               settingsRoutePath={settingsRoutePath}
               toolsBackRoutePath={toolsBackRoutePath}
               toolsRoutePath={toolsRoutePath}
@@ -776,24 +839,28 @@ export function AppLayout({ children }: AppLayoutProps) {
                 data-testid="app-layout-content-shell"
                 className="relative flex h-full min-h-0 min-w-0 w-full flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[var(--bb-safe-area-bottom,env(safe-area-inset-bottom))] pl-[env(safe-area-inset-left)]"
               >
-                {showHeader ? (
-                  <AppHeader
-                    usesDesktopChrome={usesDesktopChrome}
-                    usesProjectChromeStyle={
-                      isRootView || isArchivedView || isSettingsView
+                {settings === undefined ? (
+                  <>
+                    {header}
+                    <main className={mainClassName}>{children}</main>
+                  </>
+                ) : (
+                  <KeepAliveRouteLayers
+                    settingsOpen={isGlobalSettingsView}
+                    workspace={
+                      <>
+                        {workspaceHeader.current}
+                        <main className={mainClassName}>{children}</main>
+                      </>
                     }
-                    isSettingsView={isSettingsView}
-                    projectId={projectId}
-                    project={project}
-                    pluginPanel={pluginPanel}
-                    pluginPanelChrome={pluginPanelChrome}
-                    pluginPanelSubPath={pluginPanelSubPath}
-                    meta={meta}
+                    settings={
+                      <>
+                        {header}
+                        <main className={mainClassName}>{settings}</main>
+                      </>
+                    }
                   />
-                ) : null}
-                <main className="flex min-h-0 flex-1 flex-col p-4 md:p-5">
-                  {children}
-                </main>
+                )}
               </div>
             </SidebarInset>
             <SidebarTriggerOverlay

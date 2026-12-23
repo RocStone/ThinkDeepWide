@@ -7,7 +7,7 @@ import {
   getThreadSectionById,
   listThreadMentionRowsByIds,
   listThreadsWithPendingInteractionState,
-  markThreadDeleted,
+  getThread,
   searchThreadsWithPendingInteractionState,
   updateThread,
   type ThreadSearchResultGroup as DbThreadSearchResultGroup,
@@ -47,8 +47,13 @@ import { listRunningThreadsWithIntendedHosts } from "../../services/threads/disp
 import { dispatchThreadRenameCommand } from "../../services/threads/thread-commands.js";
 import {
   finalizeStoppedThread,
-  requestActiveRuntimeThreadStopIfNeeded,
+  requestThreadStopForCurrentState,
+  hasLiveThreadStartInFlight,
 } from "../../services/threads/thread-lifecycle.js";
+import {
+  requestThreadDeletionCleanup,
+  tombstoneThreadForDeletion,
+} from "../../services/threads/thread-deletion-cleanup.js";
 import { createThreadFromRequest } from "../../services/threads/thread-create.js";
 import { createThreadForkFromRequest } from "../../services/threads/thread-fork.js";
 import { requireChildThreadsConfirmation } from "../../services/threads/child-thread-confirmation.js";
@@ -56,6 +61,10 @@ import {
   toThreadListEntryResponses,
   toThreadResponseFromThread,
 } from "../../services/threads/thread-runtime-display.js";
+import {
+  buildThreadProjections,
+  buildThreadTurnProjections,
+} from "../../services/threads/thread-projections.js";
 import { assertValidParentThread } from "../../services/threads/thread-parent.js";
 import { handleThreadOwnershipChange } from "../../services/threads/thread-ownership.js";
 import { applyThreadExecutionOverride } from "../../services/threads/thread-execution-override.js";
@@ -285,6 +294,9 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
       ...(query.unsectioned === "true" ? { unsectioned: true } : {}),
       ...(query.originKind ? { originKind: query.originKind } : {}),
       ...(query.originPluginId ? { originPluginId: query.originPluginId } : {}),
+      ...(query.originPluginOperationId
+        ? { originPluginOperationId: query.originPluginOperationId }
+        : {}),
       includeHidden: query.includeHidden === "true",
       archived:
         query.archived === undefined ? undefined : query.archived === "true",
@@ -297,6 +309,16 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
       toThreadListEntryResponses(deps, { threads }) satisfies ThreadListEntry[],
     );
   });
+
+  post(routes.projections, (context, payload) =>
+    context.json(
+      buildThreadProjections(deps, { threadIds: payload.threadIds }),
+    ),
+  );
+
+  post(routes.turnProjections, (context, payload) =>
+    context.json(buildThreadTurnProjections(deps, { items: payload.items })),
+  );
 
   get(routes.search, (context, query) => {
     const searchQuery = query.query.trim();
@@ -461,16 +483,23 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
   });
 
   del(routes.delete, async (context, payload) => {
-    const thread = requirePublicThread(deps.db, context.req.param("id"));
+    const threadId = context.req.param("id");
+    const existing = getThread(deps.db, threadId);
+    if (
+      (existing === null && payload.childThreadsConfirmed) ||
+      existing?.deletedAt != null
+    ) {
+      requestThreadDeletionCleanup(deps, threadId);
+      return context.json({ ok: true });
+    }
+    const thread = requirePublicThread(deps.db, threadId);
     requireChildThreadsConfirmation({
       action: "delete",
       confirmed: payload.childThreadsConfirmed,
       deps,
       thread,
     });
-    const deletedThread = markThreadDeleted(deps.db, deps.hub, {
-      threadId: thread.id,
-    });
+    const deletedThread = tombstoneThreadForDeletion(deps, thread);
     if (deletedThread) emitPluginThreadDeleted(deletedThread);
     deps.terminalSessions.closeDeletedThreadTerminals({ threadId: thread.id });
     if (thread.environmentId === null) {
@@ -481,10 +510,17 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
     }
 
     const environment = requireEnvironment(deps.db, thread.environmentId);
-    requestActiveRuntimeThreadStopIfNeeded(deps, thread, environment);
-    finalizeStoppedThread(deps, {
-      threadId: thread.id,
-    });
+    requestThreadStopForCurrentState(deps, thread, environment);
+    const remaining = getThread(deps.db, thread.id);
+    if (
+      remaining !== null &&
+      remaining.status !== "active" &&
+      remaining.status !== "stopping" &&
+      !hasLiveThreadStartInFlight(thread.id)
+    ) {
+      finalizeStoppedThread(deps, { threadId: thread.id });
+    }
+    requestThreadDeletionCleanup(deps, thread.id);
     requestEnvironmentCleanup(deps, {
       environmentId: environment.id,
     });

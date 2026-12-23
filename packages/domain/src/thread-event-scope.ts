@@ -208,6 +208,11 @@ const threadEventScopeDefinitionByType = {
     rationale:
       "Thread-management operations use thread scope outside provider turns; tool-owned operations use turn scope so the operation stays with the tool call that caused it.",
   },
+  "system/github-actions/attention": {
+    policy: "thread",
+    rationale:
+      "A correlated CI failure is a Thread-visible attention fact outside a provider turn.",
+  },
   "system/interaction/lifecycle": {
     policy: "thread-or-turn",
     rationale:

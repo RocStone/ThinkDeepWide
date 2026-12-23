@@ -45,6 +45,17 @@ async function initRepo(): Promise<string> {
   return repoPath;
 }
 
+async function initBareRemoteFrom(repoPath: string): Promise<string> {
+  const remotePath = await makeTempDir("bb-workspace-remote-");
+  const barePath = `${remotePath}.git`;
+  await runGit(["clone", "--bare", repoPath, barePath], {
+    cwd: path.dirname(repoPath),
+  });
+  await runGit(["remote", "add", "origin", barePath], { cwd: repoPath });
+  await runGit(["push", "-u", "origin", "main"], { cwd: repoPath });
+  return barePath;
+}
+
 function parseFirstIntegerMatch(text: string, pattern: RegExp): number {
   const value = Number.parseInt(text.match(pattern)?.[1] ?? "0", 10);
   return Number.isFinite(value) ? value : 0;
@@ -102,7 +113,7 @@ afterEach(async () => {
       .splice(0)
       .map((dir) => fs.rm(dir, { recursive: true, force: true })),
   );
-});
+}, 60_000);
 
 describe("Workspace", () => {
   it("reports clean, dirty, untracked-only, and mixed workspace states", async () => {
@@ -937,6 +948,75 @@ describe("Workspace", () => {
     });
     expect(typeof commit.commitSha).toBe("string");
   });
+
+  it("pushes exactly the configured GitHub upstream branch and returns its trusted identity", async () => {
+    const repoPath = await initRepo();
+    const bareRemote = await initBareRemoteFrom(repoPath);
+    await runGit(
+      ["remote", "set-url", "origin", "git@github.com:Acme/BB.git"],
+      {
+        cwd: repoPath,
+      },
+    );
+    await runGit(["remote", "set-url", "--push", "origin", bareRemote], {
+      cwd: repoPath,
+    });
+    await fs.writeFile(path.join(repoPath, "README.md"), "pushed\n", "utf8");
+    await runGit(["add", "README.md"], { cwd: repoPath });
+    await runGit(["commit", "-m", "Push candidate"], { cwd: repoPath });
+    const workspace = new Workspace(repoPath);
+
+    const pushed = await workspace.push();
+
+    expect(pushed).toEqual({
+      branch: "main",
+      commitSha: expect.stringMatching(/^[a-f0-9]{40}$/u),
+      repository: "acme/bb",
+    });
+    expect(
+      (
+        await runGit(["rev-parse", "refs/heads/main"], { cwd: bareRemote })
+      ).stdout.trim(),
+    ).toBe(pushed.commitSha);
+  });
+
+  it("rejects a managed push without a GitHub upstream identity", async () => {
+    const repoPath = await initRepo();
+    await initBareRemoteFrom(repoPath);
+    const workspace = new Workspace(repoPath);
+
+    await expect(workspace.push()).rejects.toMatchObject({
+      name: "WorkspaceError",
+      code: "github_repository_required",
+    });
+  });
+
+  it("rejects a managed push without an upstream branch", async () => {
+    const repoPath = await initRepo();
+    const workspace = new Workspace(repoPath);
+
+    await expect(workspace.push()).rejects.toMatchObject({
+      name: "WorkspaceError",
+      code: "upstream_required",
+    });
+  });
+
+  it("throws a typed no_changes error when squash-merging a branch with nothing to merge", async () => {
+    const repoPath = await initRepo();
+    await runGit(["checkout", "-b", "feature"], { cwd: repoPath });
+    const workspace = new Workspace(repoPath);
+
+    await expect(
+      workspace.squashMergeInto({
+        targetBranch: "main",
+        commitMessage: "feat: nothing to merge",
+      }),
+    ).rejects.toMatchObject({
+      name: "WorkspaceError",
+      code: "no_changes",
+    });
+  });
+
 
   it("serializes same-checkout mutations", async () => {
     const repoPath = await initRepo();

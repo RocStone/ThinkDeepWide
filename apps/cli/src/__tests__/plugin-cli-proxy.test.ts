@@ -13,12 +13,13 @@ import {
   fetchPluginCliContributions,
   findDisabledPluginForCommand,
   findPluginCliCommand,
+  formatPluginCliGroupHelp,
   PLUGIN_CLI_HEADERS_TIMEOUT_MS,
   runPluginCliCommand,
   type PluginCliContributionEntry,
 } from "../plugin-cli-proxy.js";
 
-describe("reserved bb CLI command names", () => {
+describe("reserved tdw CLI command names", () => {
   it("matches the complete core command-group registry plus help", () => {
     expect([...RESERVED_BB_CLI_COMMANDS].sort()).toEqual(
       [...CORE_COMMAND_GROUPS.map((group) => group.name), "help"].sort(),
@@ -288,9 +289,9 @@ describe("describeUnreachableServer", () => {
     });
   }
 
-  it("says bb is not running only on ECONNREFUSED", () => {
+  it("says ThinkDeepWide is not running only on ECONNREFUSED", () => {
     expect(describeUnreachableServer(url, fetchFailed("ECONNREFUSED"))).toBe(
-      `bb is not running at ${url} — open the bb app, then re-run this command.`,
+      `ThinkDeepWide is not running at ${url} — open the ThinkDeepWide app, then re-run this command.`,
     );
   });
 
@@ -301,23 +302,27 @@ describe("describeUnreachableServer", () => {
         aggregateFetchFailed(["ECONNREFUSED", "ECONNREFUSED"]),
       ),
     ).toBe(
-      `bb is not running at ${url} — open the bb app, then re-run this command.`,
+      `ThinkDeepWide is not running at ${url} — open the ThinkDeepWide app, then re-run this command.`,
     );
 
     const mixedMessage = describeUnreachableServer(
       url,
       aggregateFetchFailed(["ECONNREFUSED", "EPERM"]),
     );
-    expect(mixedMessage).toContain(`Cannot reach bb at ${url}: EPERM`);
-    expect(mixedMessage).toContain("bb may still be running");
+    expect(mixedMessage).toContain(
+      `Cannot reach ThinkDeepWide at ${url}: EPERM`,
+    );
+    expect(mixedMessage).toContain("ThinkDeepWide may still be running");
     expect(mixedMessage).not.toContain("not running at");
   });
 
-  it("reports a blocked connection without declaring bb down", () => {
+  it("reports a blocked connection without declaring tdw down", () => {
     for (const code of ["EPERM", "EACCES"]) {
       const message = describeUnreachableServer(url, fetchFailed(code));
-      expect(message).toContain(`Cannot reach bb at ${url}: ${code}`);
-      expect(message).toContain("bb may still be running");
+      expect(message).toContain(
+        `Cannot reach ThinkDeepWide at ${url}: ${code}`,
+      );
+      expect(message).toContain("ThinkDeepWide may still be running");
       expect(message).not.toContain("not running at");
     }
   });
@@ -327,10 +332,12 @@ describe("describeUnreachableServer", () => {
       name: "TimeoutError",
     });
     const message = describeUnreachableServer(url, timeout, 2000);
-    expect(message).toContain(`bb did not respond at ${url} within 2000ms`);
+    expect(message).toContain(
+      `ThinkDeepWide did not respond at ${url} within 2000ms`,
+    );
     expect(message).toContain("it may be busy or temporarily unreachable");
     expect(message).not.toContain("not running at");
-    expect(message).not.toContain("bb is running");
+    expect(message).not.toContain("tdw is running");
     expect(message).toContain("re-run it");
   });
 
@@ -348,7 +355,7 @@ describe("describeUnreachableServer", () => {
       cause: new Error("getaddrinfo ENOTFOUND example.invalid"),
     });
     expect(describeUnreachableServer(url, err)).toBe(
-      `Cannot reach bb at ${url}: fetch failed: getaddrinfo ENOTFOUND example.invalid`,
+      `Cannot reach ThinkDeepWide at ${url}: fetch failed: getaddrinfo ENOTFOUND example.invalid`,
     );
   });
 });
@@ -446,6 +453,36 @@ describe("findPluginCliCommand", () => {
     expect(findPluginCliCommand(contributions, "acme")).toBeUndefined();
     expect(findPluginCliCommand(contributions, "linear")?.pluginId).toBe(
       "linear",
+    );
+  });
+
+  it("prints group help for tdw <plugin> --help without treating --help as a subcommand", () => {
+    expect(
+      formatPluginCliGroupHelp({
+        pluginId: "chat-tree",
+        name: "chat-tree",
+        summary: "Inspect or adopt the current Thread into a Logical Tree.",
+        commands: [
+          {
+            name: "show",
+            summary: "Show the current Thread's Logical Tree metadata.",
+            usage: "tdw chat-tree show",
+          },
+          {
+            name: "adopt",
+            summary: "Adopt the current Thread as a Logical Tree root.",
+            usage: "tdw chat-tree adopt",
+          },
+        ],
+      }),
+    ).toBe(
+      [
+        "tdw chat-tree",
+        "Inspect or adopt the current Thread into a Logical Tree.",
+        "tdw chat-tree show",
+        "tdw chat-tree adopt",
+        "",
+      ].join("\n"),
     );
   });
 });

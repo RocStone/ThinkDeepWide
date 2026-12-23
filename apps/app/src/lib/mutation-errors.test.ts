@@ -73,6 +73,7 @@ function readLatestToastProps(): CapturedToastProps {
 }
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   mutationToastState.invocations.splice(0);
   mutationToastState.custom.mockClear();
   mutationToastState.dismiss.mockClear();

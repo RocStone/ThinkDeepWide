@@ -1,0 +1,40 @@
+schema_version: 1
+status: open-source-gate-free-reference
+engine:
+  name: codex-app-server
+  repository: https://github.com/openai/codex
+  fork_repository: https://github.com/RocStone/thinkdeepwide-engine-codex
+  upstream_ref: rust-v0.171.0
+  upstream_commit: ccf9be8cc458bd6b8336fe84d68d8893f2691a5e
+  fork_commit: d01de3f55a04117af01e03a8b037550d09f12fde
+artifact:
+  binary: codex-app-server
+  version: 0.171.0
+  platforms:
+    - aarch64-apple-darwin
+    - x86_64-unknown-linux-gnu
+  build_command: "cargo build --release -p codex-app-server --bin codex-app-server"
+  linux_notes: "When building with v8_enable_sandbox on x86_64-unknown-linux-gnu, point RUSTY_V8_ARCHIVE and RUSTY_V8_SRC_BINDING_PATH at the matching openai/codex rusty-v8 ptrcomp_sandbox_release prebuilt."
+companions:
+  - binary: codex-code-mode-host
+    role: exact-version official Code Mode host placed beside codex-app-server
+    install_helper: scripts/install-codex-code-mode-host.mjs
+runtime_contract:
+  cli_setting: codexCliPath
+  standalone_app_server_setting: codexAppServerPath
+  app_server_env_override: BB_CODEX_APP_SERVER_PATH
+  session_state_home_setting: "BB_CODEX_SESSION_STATE_HOME -> CODEX_SESSION_STATE_HOME"
+  sqlite_home_setting: "codexSqliteHome / BB_CODEX_SQLITE_HOME"
+  standalone_launch_form: "<codexAppServerPath> -c sqlite_home=<host-local-path> <app-server flags>"
+  fallback_cli_launch_form: "<codexCliPath> -c sqlite_home=<host-local-path> app-server <app-server flags>"
+  shared_fork_tree_session_env: CODEX_CHAT_TREE_INHERIT_FORK_SESSION_ID=1
+  session_state_isolation: "Official Codex CLI, ThinkDeepWide sessions, and test runs use distinct active/archive rollout, lock, snapshot, and memory roots."
+  sqlite_isolation: "Official Codex CLI, ThinkDeepWide, and test runs use distinct host-local directories; never NFS."
+excluded_workspace_crates:
+  - codex-tui
+  - codex-cloud-tasks
+  - codex-exec
+notes:
+  - "Open-source ThinkDeepWide communicates via plain JSON-RPC (turn/start, thread/compact/start, turn/steer) with no capability-challenge gate."
+  - "Official Codex CLI is used for authentication, version checks, schema inspection, and diagnostics only."
+  - "Bundled engines are optional during desktop packaging; external binaries can be supplied via BB_CODEX_APP_SERVER_PATH or PATH."

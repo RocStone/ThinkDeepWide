@@ -3,13 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Run bb threads with Claude Code.",
+  "description": "Run ThinkDeepWide threads with Claude Code.",
   "engines": {
     "bb": ">=0.0"
   },
   "bb": {
     "name": "Claude Code provider",
-    "description": "Run bb threads with Claude Code.",
+    "description": "Run ThinkDeepWide threads with Claude Code.",
     "branding": {
       "icon": "./icons/claude-code.svg"
     },
@@ -26,7 +26,7 @@
   "devDependencies": {
     "@bb/domain": "workspace:*",
     "@bb/provider-bridge-protocol": "workspace:*",
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.0.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-7": "npm:typescript@^7.0.2",
     "vitest": "^4.1.1"

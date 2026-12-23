@@ -22,7 +22,7 @@ What lives here:
   (`experimental_multiline`) whose description stays at two sentences; the
   field reference — required and optional fields, the replacement rule for a
   shipped agent's id, the `acp-<id>` provider id — is the "Custom ACP Agents"
-  chapter of `docs/configuration.md`.
+  chapter of `docs/reference/configuration.md`.
 - `src/configured-agents.ts` — merging the setting and the deprecated config
   array, with the setting winning on a shared id.
 - `src/declaration.ts` — one agent definition becomes one

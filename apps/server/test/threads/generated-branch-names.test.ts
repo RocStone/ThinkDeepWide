@@ -12,6 +12,7 @@ import {
   threadSchema,
   turnScope,
 } from "@bb/domain";
+import type { Usage } from "@earendil-works/pi-ai";
 import { groupHostDaemonEvents } from "@bb/host-daemon-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -55,6 +56,15 @@ interface MockThreadMetadata {
   title?: string;
 }
 
+const mockUsage = {
+  cacheRead: 0,
+  cacheWrite: 0,
+  cost: { cacheRead: 0, cacheWrite: 0, input: 0, output: 0, total: 0 },
+  input: 0,
+  output: 0,
+  totalTokens: 0,
+} satisfies Usage;
+
 function mockThreadMetadataCompletion(metadata: MockThreadMetadata) {
   return {
     content: [
@@ -65,6 +75,7 @@ function mockThreadMetadataCompletion(metadata: MockThreadMetadata) {
         type: "toolCall",
       },
     ],
+    usage: mockUsage,
   };
 }
 
@@ -148,7 +159,7 @@ describe("generated managed branch names", () => {
       const managedCommand =
         requireManagedWorktreeEnvironmentProvisionLiveCommand(queued);
       expect(managedCommand.command.branchName).toBe(
-        `bb/improve-branch-names-${thread.id}`,
+        `thinkdeepwide/improve-branch-names-${thread.id}`,
       );
       expect(piAiMocks.complete).toHaveBeenCalledTimes(1);
     });
@@ -302,7 +313,7 @@ describe("generated managed branch names", () => {
       const managedCommand =
         requireManagedWorktreeEnvironmentProvisionLiveCommand(queued);
       expect(managedCommand.command.branchName).toBe(
-        `bb/early-visible-provisioning-${thread.id}`,
+        `thinkdeepwide/early-visible-provisioning-${thread.id}`,
       );
     });
   });
@@ -522,7 +533,7 @@ describe("generated managed branch names", () => {
       const managedCommand =
         requireManagedWorktreeEnvironmentProvisionLiveCommand(queued);
       expect(managedCommand.command.branchName).toBe(
-        `bb/prepared-sweep-safe-${thread.id}`,
+        `thinkdeepwide/prepared-sweep-safe-${thread.id}`,
       );
       expect(
         getEnvironment(harness.db, preparedThread.environmentId)?.status,
@@ -582,7 +593,7 @@ describe("generated managed branch names", () => {
       const managedCommand =
         requireManagedWorktreeEnvironmentProvisionLiveCommand(queued);
       expect(managedCommand.command.branchName).toBe(
-        `bb/recovered-managed-metadata-${thread.id}`,
+        `thinkdeepwide/recovered-managed-metadata-${thread.id}`,
       );
       expect(piAiMocks.complete).toHaveBeenCalledTimes(2);
     });
@@ -644,7 +655,7 @@ describe("generated managed branch names", () => {
         provision,
         {
           path: "/tmp/generated-title-rename-project/.bb-worktrees/thread",
-          branchName: `bb/generated-rename-title-${thread.id}`,
+          branchName: `thinkdeepwide/generated-rename-title-${thread.id}`,
           defaultBranch: "main",
           isGitRepo: true,
           isWorktree: true,
@@ -797,14 +808,14 @@ describe("generated managed branch names", () => {
       const managedProvision =
         requireManagedWorktreeEnvironmentProvisionLiveCommand(provision);
       expect(managedProvision.command.branchName).toBe(
-        `bb/user-picked-title-${thread.id}`,
+        `thinkdeepwide/user-picked-title-${thread.id}`,
       );
       await reportQueuedCommandSuccess(
         harness,
         provision,
         {
           path: "/tmp/user-title-no-rename-project/.bb-worktrees/thread",
-          branchName: `bb/user-picked-title-${thread.id}`,
+          branchName: `thinkdeepwide/user-picked-title-${thread.id}`,
           defaultBranch: "main",
           isGitRepo: true,
           isWorktree: true,
@@ -1115,7 +1126,9 @@ describe("generated managed branch names", () => {
       );
       const managedCommand =
         requireManagedWorktreeEnvironmentProvisionLiveCommand(queued);
-      expect(managedCommand.command.branchName).toBe(`bb/${thread.id}`);
+      expect(managedCommand.command.branchName).toBe(
+        `thinkdeepwide/${thread.id}`,
+      );
       expect(piAiMocks.complete).toHaveBeenCalledTimes(1);
     });
   });
@@ -1168,7 +1181,9 @@ describe("generated managed branch names", () => {
         );
         const managedCommand =
           requireManagedWorktreeEnvironmentProvisionLiveCommand(queued);
-        expect(managedCommand.command.branchName).toBe(`bb/${thread.id}`);
+        expect(managedCommand.command.branchName).toBe(
+          `thinkdeepwide/${thread.id}`,
+        );
         expect(piAiMocks.getModel).toHaveBeenCalledWith(
           "openai",
           "gpt-4o-mini",
@@ -1230,7 +1245,7 @@ describe("generated managed branch names", () => {
       const managedCommand =
         requireManagedWorktreeEnvironmentProvisionLiveCommand(queued);
       expect(managedCommand.command.branchName).toBe(
-        `bb/canonical-generated-title-${thread.id}`,
+        `thinkdeepwide/canonical-generated-title-${thread.id}`,
       );
       expect(piAiMocks.complete).toHaveBeenCalledTimes(1);
     });

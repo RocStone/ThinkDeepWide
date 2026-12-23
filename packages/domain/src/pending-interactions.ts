@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { computerUseActionProposalSchema } from "./computer-use.js";
 import { jsonValueSchema } from "./json-value.js";
 import {
   PLUGIN_INTERACTION_MAX_PAYLOAD_BYTES,
@@ -199,6 +200,27 @@ export type ApprovalPendingInteractionPayload = z.infer<
   typeof approvalPendingInteractionPayloadSchema
 >;
 
+export const pendingInteractionComputerUseApprovalSubjectSchema = z
+  .object({
+    kind: z.literal("computer_use"),
+    actionId: z.string().min(1),
+    runId: z.string().min(1),
+    proposal: computerUseActionProposalSchema,
+  })
+  .strict();
+export type PendingInteractionComputerUseApprovalSubject = z.infer<
+  typeof pendingInteractionComputerUseApprovalSubjectSchema
+>;
+
+export const computerUseApprovalPendingInteractionPayloadSchema =
+  approvalPendingInteractionPayloadSchema.extend({
+    subject: pendingInteractionComputerUseApprovalSubjectSchema,
+    availableDecisions: z.tuple([z.literal("allow_once"), z.literal("deny")]),
+  });
+export type ComputerUseApprovalPendingInteractionPayload = z.infer<
+  typeof computerUseApprovalPendingInteractionPayloadSchema
+>;
+
 export const USER_QUESTION_MAX_QUESTIONS = 4;
 export const USER_QUESTION_MAX_OPTIONS = 4;
 export const USER_QUESTION_MAX_SELECTED = 4;
@@ -376,12 +398,23 @@ export type PendingInteractionPayload = z.infer<
 
 type AnyPendingInteractionPayload =
   | PendingInteractionPayload
-  | PluginPendingInteractionPayload;
+  | PluginPendingInteractionPayload
+  | ComputerUseApprovalPendingInteractionPayload;
+
+export function isComputerUsePendingInteractionPayload(
+  payload: AnyPendingInteractionPayload,
+): payload is ComputerUseApprovalPendingInteractionPayload {
+  return (
+    payload.kind === "approval" &&
+    "subject" in payload &&
+    payload.subject.kind === "computer_use"
+  );
+}
 
 export function isApprovalPendingInteractionPayload(
   payload: AnyPendingInteractionPayload,
 ): payload is ApprovalPendingInteractionPayload {
-  return payload.kind === "approval";
+  return payload.kind === "approval" && !isComputerUsePendingInteractionPayload(payload);
 }
 
 export function isUserQuestionPendingInteractionPayload(
@@ -550,6 +583,15 @@ const pendingInteractionPluginOriginSchema = z.object({
   rendererId: z.string().min(1),
 });
 
+export const pendingInteractionComputerUseOriginSchema = z.object({
+  kind: z.literal("computer_use"),
+  actionId: z.string().min(1),
+  runId: z.string().min(1),
+});
+export type PendingInteractionComputerUseOrigin = z.infer<
+  typeof pendingInteractionComputerUseOriginSchema
+>;
+
 export const pendingInteractionCreateSchema = z.object({
   threadId: z.string().min(1),
   turnId: z.string().min(1),
@@ -627,13 +669,26 @@ export type PluginPendingInteraction = z.infer<
   typeof pluginPendingInteractionSchema
 >;
 
+export const computerUsePendingInteractionSchema =
+  pendingInteractionBaseSchema.extend({
+    turnId: z.string().min(1),
+    origin: pendingInteractionComputerUseOriginSchema,
+    payload: computerUseApprovalPendingInteractionPayloadSchema,
+    resolution: approvalPendingInteractionResolutionSchema.nullable(),
+  });
+export type ComputerUsePendingInteraction = z.infer<
+  typeof computerUsePendingInteractionSchema
+>;
+
 export const pendingInteractionSchema = z.union([
   providerPendingInteractionSchema,
   pluginPendingInteractionSchema,
+  computerUsePendingInteractionSchema,
 ]);
 export type PendingInteraction =
   | ProviderPendingInteraction
-  | PluginPendingInteraction;
+  | PluginPendingInteraction
+  | ComputerUsePendingInteraction;
 
 export function isPluginPendingInteraction(
   interaction: PendingInteraction,
@@ -644,7 +699,16 @@ export function isPluginPendingInteraction(
 export function isApprovalPendingInteraction(
   interaction: PendingInteraction,
 ): interaction is ApprovalPendingInteraction {
-  return interaction.payload.kind === "approval";
+  return (
+    interaction.payload.kind === "approval" &&
+    interaction.origin?.kind !== "computer_use"
+  );
+}
+
+export function isComputerUsePendingInteraction(
+  interaction: PendingInteraction,
+): interaction is ComputerUsePendingInteraction {
+  return interaction.origin?.kind === "computer_use";
 }
 
 export function isUserQuestionPendingInteraction(
@@ -712,18 +776,31 @@ const pluginExtensionInteractionLifecycleSchema =
       .nullable(),
   });
 
+const computerUseInteractionLifecycleSchema =
+  interactionLifecycleRecordBaseSchema.extend({
+    origin: pendingInteractionComputerUseOriginSchema,
+    payload: computerUseApprovalPendingInteractionPayloadSchema.omit({
+      availableDecisions: true,
+    }),
+    resolution: approvalPendingInteractionResolutionSchema.nullable(),
+  });
+
 export const interactionLifecycleSchema = z.union([
   approvalInteractionLifecycleSchema,
   userQuestionInteractionLifecycleSchema,
   pluginInteractionLifecycleSchema,
   pluginExtensionInteractionLifecycleSchema,
+  computerUseInteractionLifecycleSchema,
 ]);
 export type InteractionLifecycle = z.infer<typeof interactionLifecycleSchema>;
 
 export function isApprovalInteractionLifecycle(
   lifecycle: InteractionLifecycle,
 ): lifecycle is ApprovalInteractionLifecycle {
-  return lifecycle.payload.kind === "approval";
+  return (
+    lifecycle.payload.kind === "approval" &&
+    lifecycle.origin.kind !== "computer_use"
+  );
 }
 
 export function isUserQuestionInteractionLifecycle(
@@ -745,6 +822,16 @@ export function toInteractionLifecycle(
       ...base,
       origin: interaction.origin,
       payload: { kind: "plugin", title: interaction.payload.title },
+      resolution: interaction.resolution,
+    };
+  }
+  if (isComputerUsePendingInteraction(interaction)) {
+    const { availableDecisions: _availableDecisions, ...payload } =
+      interaction.payload;
+    return {
+      ...base,
+      origin: interaction.origin,
+      payload,
       resolution: interaction.resolution,
     };
   }

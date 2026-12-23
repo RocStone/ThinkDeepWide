@@ -1,11 +1,14 @@
+import { randomUUID } from "node:crypto";
 import {
   deleteThread,
   findProjectEnvironmentByHostPath,
   getEnvironment,
   getThread,
+  getThreadSectionById,
 } from "@bb/db";
 import type {
   ProjectExecutionDefaults,
+  ResolvedThreadExecutionOptions,
   Project,
   Thread,
   ThreadOriginKind,
@@ -68,6 +71,10 @@ import type { ThreadProvisionEnvironmentIntent } from "./thread-provisioning-con
 import { resolveManagedDefaultBaseBranchSpec } from "../projects/worktree-base-branch.js";
 import { applyLoggedEnvironmentLifecycleEvent } from "../environments/lifecycle-outcome.js";
 import { resolveSystemProviderModels } from "../system/execution-options.js";
+import {
+  buildExistingThreadExecutionInput,
+  resolveThreadExecutionPlan,
+} from "./thread-execution-plan.js";
 
 type ThreadCreateDeps = LoggedPendingInteractionWorkSessionDeps;
 
@@ -440,6 +447,7 @@ async function createPendingThreadAndAttemptFirstDispatch(
   args: CreateProvisioningThreadArgs & {
     environmentIntent: ThreadProvisionEnvironmentIntent;
     sendAt: number | undefined;
+    execution: ResolvedThreadExecutionOptions;
   },
 ) {
   const thread = createThreadRecord(deps, {
@@ -549,10 +557,63 @@ export async function createThreadFromRequest(
     forkSourceEnvironmentId?: string;
   } = {},
 ) {
+  const prepared = await prepareThreadCreateRequest(deps, rawRequestInput, options);
+  const { request } = prepared;
+  if (prepared.environmentId !== null) {
+    const environment = getEnvironment(deps.db, prepared.environmentId);
+    if (environment?.status === "retiring") {
+      applyLoggedEnvironmentLifecycleEvent(deps, {
+        environmentId: environment.id,
+        event: { type: "retire.cancelled" },
+      });
+    }
+  }
+  const thread = await createPendingThreadAndAttemptFirstDispatch(deps, {
+    ...prepared,
+    sendAt: request.sendAt,
+  });
+  deps.telemetry.capture({
+    name: "thread_created",
+    properties: {
+      is_child_thread: prepared.isChildThread,
+      provider: request.providerId,
+    },
+  });
+  if (
+    (request.startedOnBehalfOf?.initiator ?? "user") === "user" &&
+    request.input.length > 0
+  ) {
+    deps.telemetry.capture({
+      name: "user_message_sent",
+      properties: {
+        is_child_thread: prepared.isChildThread,
+        message_source: "thread_create",
+        provider: request.providerId,
+      },
+    });
+  }
+  return thread;
+}
+
+export async function prepareThreadCreateRequest(
+  deps: ThreadCreateDeps,
+  rawRequestInput: ThreadCreateServiceRequestInput,
+  options: {
+    providerInput?: ThreadCreateServiceRequestInput["input"];
+    forkSourceEnvironmentId?: string;
+    operationId?: string;
+  } = {},
+) {
   const project = requirePublicProjectForThreadCreate(
     deps,
     rawRequestInput.projectId,
   );
+  if (
+    rawRequestInput.sectionId != null &&
+    !getThreadSectionById(deps.db, rawRequestInput.sectionId)
+  ) {
+    throw new ApiError(404, "section_not_found", "Section not found");
+  }
   if (rawRequestInput.origin === "plugin") {
     if (rawRequestInput.originPluginId === undefined) {
       throw new ApiError(
@@ -579,6 +640,11 @@ export async function createThreadFromRequest(
   };
   const pluginMentionContext = await resolvePluginMentionContextInputs(
     requestInput.input,
+    {
+      operationId: options.operationId ?? randomUUID(),
+      projectId: project.id,
+      threadId: null,
+    },
   );
   if (pluginMentionContext.length > 0) {
     requestInput.input = [...requestInput.input, ...pluginMentionContext];
@@ -762,21 +828,15 @@ export async function createThreadFromRequest(
     let environmentIntent: ThreadProvisionEnvironmentIntent;
     switch (resolvedEnvironment.type) {
       case "reuse": {
-        let environment = resolvedEnvironment.environment;
-        if (environment.status === "retiring") {
-          applyLoggedEnvironmentLifecycleEvent(deps, {
-            environmentId: environment.id,
-            event: { type: "retire.cancelled" },
-          });
-          environment = getEnvironment(deps.db, environment.id) ?? environment;
-        }
+        const environment = resolvedEnvironment.environment;
         if (
           environment.status !== "ready" &&
+          environment.status !== "retiring" &&
           environment.status !== "provisioning"
         ) {
           throwEnvironmentNotReady(environment);
         }
-        if (environment.status === "ready" && !environment.path) {
+        if (environment.status !== "provisioning" && !environment.path) {
           throwEnvironmentNotReady(environment);
         }
         if (environment.status === "provisioning") {
@@ -875,7 +935,26 @@ export async function createThreadFromRequest(
     );
   }
 
-  const createArgs = {
+  const execution = await resolveThreadExecutionPlan(deps, {
+    executionSource: "client/turn/requested",
+    hostId: childHostId,
+    input: buildExistingThreadExecutionInput(request),
+    projectDefaults: resolvedExecutionDefaults,
+    threadId: options.operationId ?? "pending-create",
+    thread: {
+      id: options.operationId ?? "pending-create",
+      projectId: request.projectId,
+      providerId: request.providerId,
+      parentThreadId: request.parentThreadId ?? null,
+      originKind: request.originKind ?? null,
+      modelOverride: null,
+      reasoningLevelOverride: null,
+      environmentId,
+    },
+    lastExecution: null,
+  });
+
+  return {
     environmentId,
     environmentIntent,
     executionDefaults: resolvedExecutionDefaults,
@@ -884,30 +963,7 @@ export async function createThreadFromRequest(
       ? { providerInput: options.providerInput }
       : {}),
     request,
+    execution: execution.resolvedExecution,
+    isChildThread: parentThread !== null,
   };
-  const thread = await createPendingThreadAndAttemptFirstDispatch(deps, {
-    ...createArgs,
-    sendAt: request.sendAt,
-  });
-  deps.telemetry.capture({
-    name: "thread_created",
-    properties: {
-      is_child_thread: parentThread !== null,
-      provider: request.providerId,
-    },
-  });
-  if (
-    (request.startedOnBehalfOf?.initiator ?? "user") === "user" &&
-    request.input.length > 0
-  ) {
-    deps.telemetry.capture({
-      name: "user_message_sent",
-      properties: {
-        is_child_thread: parentThread !== null,
-        message_source: "thread_create",
-        provider: request.providerId,
-      },
-    });
-  }
-  return thread;
 }

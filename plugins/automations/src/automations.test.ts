@@ -1367,7 +1367,7 @@ describe("automation CLI --script-file", () => {
       expect(created.stdout).toContain(`Copied ${sourcePath}`);
       expect(created.stdout).toContain(`to ${storedPath}`);
       expect(created.stdout).toContain(
-        `bb automation update ${automationId} --project proj_test --script-file ${sourcePath} --interpreter bash --timeout 120000`,
+        `tdw automation update ${automationId} --project proj_test --script-file ${sourcePath} --interpreter bash --timeout 120000`,
       );
 
       const shown = await t.cli.run(
@@ -1562,7 +1562,7 @@ describe("automation CLI --script-file", () => {
       expect(created.exitCode).toBe(0);
       const automationId = idFrom(created.stdout);
       expect(created.stdout).toContain(
-        `bb automation update ${automationId} --project proj_test --script-file '${sourcePath}' --interpreter python3 --timeout 5000 --env-json '{"CHANNEL":"qa","MSG":"it'\\''s"}'`,
+        `tdw automation update ${automationId} --project proj_test --script-file '${sourcePath}' --interpreter python3 --timeout 5000 --env-json '{"CHANNEL":"qa","MSG":"it'\\''s"}'`,
       );
     } finally {
       await t.cleanup();
@@ -1570,25 +1570,25 @@ describe("automation CLI --script-file", () => {
   });
 });
 
-describe("bb CLI injection for script runs", () => {
+describe("tdw CLI injection for script runs", () => {
   it("prefers the env pointers over PATH and macOS install locations", () => {
     expect(
       bbBinaryCandidates({
-        BB_CLI: "/daemon/bundle/bb",
+        BB_CLI: "/daemon/bundle/tdw",
         BB_CLI_DIR: "/other/dir",
       })[0],
-    ).toBe("/daemon/bundle/bb");
+    ).toBe("/daemon/bundle/tdw");
     expect(bbBinaryCandidates({ BB_CLI_DIR: "/daemon/bundle" })[0]).toBe(
-      "/daemon/bundle/bb",
+      "/daemon/bundle/tdw",
     );
   });
 
   it("expands PATH itself so every candidate is absolute", () => {
     expect(bbBinaryCandidates({ PATH: "/usr/bin:/opt/tools" })).toEqual([
-      "/usr/bin/bb",
-      "/opt/tools/bb",
-      "/opt/homebrew/bin/bb",
-      "/usr/local/bin/bb",
+      "/usr/bin/tdw",
+      "/opt/tools/tdw",
+      "/opt/homebrew/bin/tdw",
+      "/usr/local/bin/tdw",
     ]);
     expect(
       bbBinaryCandidates({ PATH: "/usr/bin" }).every((c) => c.startsWith("/")),
@@ -1597,26 +1597,26 @@ describe("bb CLI injection for script runs", () => {
 
   it("drops entries that would resolve against the wrong directory", () => {
     expect(bbBinaryCandidates({ PATH: "/usr/bin::/bin" })).toEqual([
-      "/usr/bin/bb",
-      "/bin/bb",
-      "/opt/homebrew/bin/bb",
-      "/usr/local/bin/bb",
+      "/usr/bin/tdw",
+      "/bin/tdw",
+      "/opt/homebrew/bin/tdw",
+      "/usr/local/bin/tdw",
     ]);
     expect(
       bbBinaryCandidates({ BB_CLI: "  ", BB_CLI_DIR: "", PATH: "" }),
-    ).toEqual(["/opt/homebrew/bin/bb", "/usr/local/bin/bb"]);
+    ).toEqual(["/opt/homebrew/bin/tdw", "/usr/local/bin/tdw"]);
     expect(
-      bbBinaryCandidates({ BB_CLI: "./bb", BB_CLI_DIR: "rel/dir", PATH: "" }),
-    ).toEqual(["/opt/homebrew/bin/bb", "/usr/local/bin/bb"]);
+      bbBinaryCandidates({ BB_CLI: "./tdw", BB_CLI_DIR: "rel/dir", PATH: "" }),
+    ).toEqual(["/opt/homebrew/bin/tdw", "/usr/local/bin/tdw"]);
   });
 
-  it("prepends bb's directory to PATH only when it is absolute", () => {
-    expect(scriptPathEnv("/daemon/bundle/bb", "/usr/bin:/bin")).toBe(
+  it("prepends tdw's directory to PATH only when it is absolute", () => {
+    expect(scriptPathEnv("/daemon/bundle/tdw", "/usr/bin:/bin")).toBe(
       "/daemon/bundle:/usr/bin:/bin",
     );
-    expect(scriptPathEnv("bb", "/usr/bin:/bin")).toBe("/usr/bin:/bin");
+    expect(scriptPathEnv("tdw", "/usr/bin:/bin")).toBe("/usr/bin:/bin");
     expect(scriptPathEnv(null, "/usr/bin:/bin")).toBe("/usr/bin:/bin");
-    expect(scriptPathEnv("/daemon/bundle/bb", undefined)).toBe(
+    expect(scriptPathEnv("/daemon/bundle/tdw", undefined)).toBe(
       "/daemon/bundle",
     );
   });

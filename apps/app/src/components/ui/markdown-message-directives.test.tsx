@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 
-import { useEffect } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useEffect, type ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  fireEvent,
+  render as rtlRender,
+  screen,
+} from "@testing-library/react";
 import {
   afterEach,
   beforeEach,
@@ -100,6 +106,24 @@ function slot(
     generation: 1,
     ...overrides,
   };
+}
+
+function withQueryClient(ui: ReactNode) {
+  return (
+    <QueryClientProvider
+      client={
+        new QueryClient({
+          defaultOptions: { queries: { retry: false } },
+        })
+      }
+    >
+      {ui}
+    </QueryClientProvider>
+  );
+}
+
+function render(ui: ReactNode) {
+  return rtlRender(withQueryClient(ui));
 }
 
 const MESSAGE = {
@@ -378,10 +402,12 @@ describe("MarkdownPreview message directives", () => {
     expect(mountCount).toBe(1);
 
     view.rerender(
-      <MarkdownPreview
-        content={'::inline-vis{file="demo.html"}\n\nLater streamed prose.'}
-        messageDirectives={messageDirectives}
-      />,
+      withQueryClient(
+        <MarkdownPreview
+          content={'::inline-vis{file="demo.html"}\n\nLater streamed prose.'}
+          messageDirectives={messageDirectives}
+        />,
+      ),
     );
 
     expect(screen.getByTestId("stateful-vis")).toBeTruthy();

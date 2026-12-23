@@ -6,6 +6,7 @@ import {
   SETTINGS_NAV_SECTIONS,
   type SettingsSectionId,
 } from "@/components/settings/settings-sections";
+import { resolveSettingsSurface } from "@/components/settings/settings-surface";
 import {
   SidebarInset,
   SidebarProvider,
@@ -62,6 +63,11 @@ export function SettingsStoryChrome({
           activeSection: resolvedActiveSection,
           pluginEntries: [],
           sections: SETTINGS_NAV_SECTIONS,
+          settingsSurface: resolveSettingsSurface({
+            pluginId: null,
+            search: "",
+            sectionId: resolvedActiveSection,
+          }),
         }}
         onResizeMouseDown={() => {}}
         showTopReserve

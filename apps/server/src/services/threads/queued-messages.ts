@@ -473,7 +473,11 @@ async function sendClaimedQueuedMessageForIdleProviderThread(
     }),
   );
   let input = groupedInputForRuntime(inputGroups);
-  const pluginMentionContext = await resolvePluginMentionContextInputs(input);
+  const pluginMentionContext = await resolvePluginMentionContextInputs(input, {
+    operationId: queuedMessage.id,
+    projectId: thread.projectId,
+    threadId: thread.id,
+  });
   if (pluginMentionContext.length > 0) {
     input = [...input, ...pluginMentionContext];
     const lastGroup = inputGroups[inputGroups.length - 1]!;

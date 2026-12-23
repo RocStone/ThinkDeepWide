@@ -8,6 +8,8 @@ import type {
   HostDirectoryQuery,
   HostPathsExistRequest,
   HostPathsExistResponse,
+  HostWorkspacePathPreflightRequest,
+  HostWorkspacePathPreflightResponse,
   HostPickFolderRequest,
   HostPickFolderResponse,
   HostProviderCliInstallEvent,
@@ -50,6 +52,11 @@ export interface HostPathsExistArgs extends HostPathsExistRequest {
   signal?: AbortSignal;
 }
 
+export interface HostWorkspacePathPreflightArgs extends HostWorkspacePathPreflightRequest {
+  hostId: string;
+  signal?: AbortSignal;
+}
+
 export interface HostPickFolderArgs extends HostPickFolderRequest {
   hostId: string;
   signal?: AbortSignal;
@@ -71,6 +78,8 @@ export type HostCloneDefaultPathResult = HostCloneDefaultPathResponse;
 export type HostProviderCliInstallResult = HostProviderCliInstallEvent[];
 export type HostListResult = Host[];
 export type HostPathsExistResult = HostPathsExistResponse;
+export type HostWorkspacePathPreflightResult =
+  HostWorkspacePathPreflightResponse;
 export type HostPickFolderResult = HostPickFolderResponse;
 export type HostProviderCliStatusResult = HostProviderCliStatusResponse;
 export type HostRetryUpdateResult = HostRetryUpdateResponse;
@@ -89,6 +98,9 @@ export interface HostsArea {
   ): Promise<HostProviderCliInstallResult>;
   list(args?: HostListArgs): Promise<HostListResult>;
   pathsExist(args: HostPathsExistArgs): Promise<HostPathsExistResult>;
+  preflightWorkspacePaths(
+    args: HostWorkspacePathPreflightArgs,
+  ): Promise<HostWorkspacePathPreflightResult>;
   pickFolder(args: HostPickFolderArgs): Promise<HostPickFolderResult>;
   providerCliStatus(args: HostGetArgs): Promise<HostProviderCliStatusResult>;
   retryUpdate(args: HostRetryUpdateArgs): Promise<HostRetryUpdateResult>;
@@ -169,6 +181,17 @@ export function createHostsArea(args: CreateSdkAreaArgs): HostsArea {
     async pathsExist(input) {
       return transport.readJson(
         transport.api.v1.hosts[":id"].paths.exist.$post(
+          {
+            param: { id: input.hostId },
+            json: { paths: input.paths },
+          },
+          ...signalRequestArgs(input.signal),
+        ),
+      );
+    },
+    async preflightWorkspacePaths(input) {
+      return transport.readJson(
+        transport.api.v1.hosts[":id"]["workspace-paths"].preflight.$post(
           {
             param: { id: input.hostId },
             json: { paths: input.paths },

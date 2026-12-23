@@ -3,7 +3,9 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  getAppSettings,
   markThreadDeleted,
+  setAppSettings,
   setExperiments,
   setThreadExecutionOverride,
 } from "@bb/db";
@@ -15,6 +17,7 @@ import { validatePluginProviderDeclaration } from "@get-bb/plugin-sdk/internal/h
 import { buildPluginProviderRegistration } from "../../src/services/providers/plugin-provider-registration.js";
 import type { DiscoveredSkill } from "@bb/host-daemon-contract";
 import { setPluginAgentContributions } from "../../src/services/plugins/plugin-agent-contributions.js";
+import { COMPUTER_USE_SCROLL_TOOL_NAME } from "../../src/services/computer-use/computer-use-tool.js";
 import { readSkillTreeManifest } from "../../src/services/skills/injected-skills.js";
 import type { PluginAgentToolContribution } from "../../src/services/plugins/plugin-service.js";
 import {
@@ -284,14 +287,15 @@ describe("thread runtime config", () => {
     },
     {
       expectedSpec: {
-        displayName: "Grok Build",
-        command: "grok",
+        displayName: "Modified Grok",
+        command: "xai-grok-pager",
         args: ["agent", "stdio"],
-        env: {},
+        env: {
+          GROK_CHAT_TREE_INHERIT_FORK_SESSION_ID: "1",
+        },
         modelCli: {
           listArgs: ["models"],
-          selectFlag: "--model",
-          primaryModels: ["grok-4.5", "grok-composer-2.5-fast"],
+          primaryModels: ["grok-4.5", "grok-4.6"],
         },
         permissionCli: {
           full: ["--always-approve"],
@@ -306,10 +310,10 @@ describe("thread runtime config", () => {
             ultracode: "high",
             max: "high",
           },
-          defaultLevel: "high",
+          defaultLevel: "low",
         },
       },
-      providerId: "acp-grok",
+      providerId: "grok",
       requestedModel: "grok-4.5",
     },
     {
@@ -1176,14 +1180,57 @@ describe("thread runtime config", () => {
           }),
         }),
       ]);
-      expect(runtimeConfig.instructions).toContain(
-        "You are working inside bb, an agentic IDE",
+      expect(runtimeConfig.dynamicTools.map((tool) => tool.name)).not.toContain(
+        COMPUTER_USE_SCROLL_TOOL_NAME,
       );
-      expect(runtimeConfig.instructions).toContain("bb status");
-      expect(runtimeConfig.instructions).toContain("bb guide");
+      expect(runtimeConfig.instructions).toContain(
+        "You are working inside ThinkDeepWide, an agentic IDE",
+      );
+      expect(runtimeConfig.instructions).toContain("tdw status");
+      expect(runtimeConfig.instructions).toContain("tdw guide");
       expect(runtimeConfig.instructions).toContain("Markdown links");
       expect(runtimeConfig.instructions).toContain(
         "update_environment_directory",
+      );
+    });
+  });
+
+  it("uses the namespaced Computer Use observation tool in the Codex prompt", async () => {
+    await withTestHarness(async (harness) => {
+      const hostId = "host-runtime-computer-use-observation";
+      seedHostSession(harness.deps, { id: hostId });
+      const { project } = seedProjectWithSource(harness.deps, { hostId });
+      const environment = seedEnvironment(harness.deps, {
+        hostId,
+        projectId: project.id,
+      });
+      const thread = seedThread(harness.deps, {
+        projectId: project.id,
+        environmentId: environment.id,
+        providerId: "codex",
+      });
+      setAppSettings(harness.db, {
+        ...getAppSettings(harness.db),
+        computerUseEnabled: true,
+      });
+
+      const runtimeConfig = await resolveThreadRuntimeCommandConfig(
+        harness.deps,
+        {
+          thread,
+          model: "test-model",
+          environment,
+        },
+      );
+
+      const computerUseTool = runtimeConfig.dynamicTools.find(
+        (tool) => tool.name === COMPUTER_USE_SCROLL_TOOL_NAME,
+      );
+      expect(computerUseTool?.description).toContain(
+        "mcp__bb_computer_use.get_app_state",
+      );
+      expect(runtimeConfig.instructions).toContain(
+        "mcp__bb_computer_use.get_app_state",
       );
     });
   });
@@ -1234,7 +1281,7 @@ describe("thread runtime config", () => {
 
       expect(runtimeConfig.instructionMode).toBe("append");
       expect(runtimeConfig.instructions).toContain(
-        "You are working inside bb, an agentic IDE",
+        "You are working inside ThinkDeepWide, an agentic IDE",
       );
       expect(runtimeConfig.instructions).toContain(
         "The following workspace instructions come from .bb/AGENTS.md:",
@@ -1600,6 +1647,9 @@ describe("thread runtime config", () => {
           ok: false,
           error: "unused in runtime-config tests",
         }),
+        resolveMentions: async () => [
+          { ok: false, error: "unused in runtime-config tests" },
+        ],
       });
     }
 

@@ -163,8 +163,7 @@ describe("web normalization integration", () => {
       ).toBe(true);
       expect(providerUnhandledEvents).toEqual([]);
     } finally {
-      await ctx.runtime.shutdown();
-      cleanup(ctx);
+      await cleanup(ctx);
     }
   }, 150_000);
 
@@ -226,8 +225,7 @@ describe("web normalization integration", () => {
       ).toEqual([]);
       expect(providerUnhandledEvents).toEqual([]);
     } finally {
-      await ctx.runtime.shutdown();
-      cleanup(ctx);
+      await cleanup(ctx);
     }
   }, 90_000);
 
@@ -290,8 +288,7 @@ describe("web normalization integration", () => {
       ).toBeDefined();
       expect(completedWebFetch?.item.resultText).toBeTruthy();
     } finally {
-      await ctx.runtime.shutdown();
-      cleanup(ctx);
+      await cleanup(ctx);
     }
   }, 90_000);
 });

@@ -17,15 +17,15 @@ API.
 1. Read repository instructions and the existing package.
 2. Decide whether the feature needs a backend, frontend, or both.
 3. Inspect the exact current SDK declaration before you implement a surface.
-4. Build with bb plugin build.
+4. Build with tdw plugin build.
 5. Test the contract and the user workflow.
 6. Install or reload only when the task requires a live check.
 
-Use bb plugin new <name> for a new plugin. The scaffold includes frontend files.
+Use tdw plugin new <name> for a new plugin. The scaffold includes frontend files.
 Remove `bb.app` and those files when the plugin is headless.
 
 Every new public Plugin SDK surface starts with an experimental\_ prefix and an
-entry in docs/api_to_audit.md. Add its Plugin Guide card and API inventory in
+entry in docs/reference/plugin-api-audit.md. Add its Plugin Guide card and API inventory in
 the same change.
 
 ## Read only the relevant reference
@@ -90,8 +90,8 @@ the same change.
 - Keep experimental names until the public API audit stabilizes them.
 - Use current names. Compatibility aliases can warn and can expire after one
   release. Removed APIs can throw.
-- Run bb plugin types when SDK declaration versions can drift.
-- Run bb plugin build before install, release, or marketplace submission.
+- Run tdw plugin types when SDK declaration versions can drift.
+- Run tdw plugin build before install, release, or marketplace submission.
 
 ## Verification
 

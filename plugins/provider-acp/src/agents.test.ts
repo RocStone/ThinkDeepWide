@@ -8,6 +8,7 @@ import {
 import { acpProviderDeclaration } from "./declaration.js";
 import { KNOWN_ACP_AGENTS, RESERVED_ACP_PROVIDER_IDS } from "./known-agents.js";
 import { experimental_acpLaunchSpecSchema } from "@get-bb/plugin-sdk/provider-bridge/acp";
+import { buildAcpSessionParams } from "../../../packages/provider-bridge-acp/src/session-params.js";
 
 const reserved = RESERVED_ACP_PROVIDER_IDS;
 
@@ -215,7 +216,7 @@ describe("acpProviderDeclaration", () => {
     );
 
     expect(byId.get("acp-cursor")?.capabilities.fork).toBe("none");
-    expect(byId.get("acp-grok")?.capabilities.fork).toBe("none");
+    expect(byId.get("grok")?.capabilities.fork).toBe("checkpoint");
     expect(byId.get("acp-opencode")?.capabilities.fork).toBe("tip");
     expect(byId.get("acp-cursor")?.experimental_bridgeOptions).toMatchObject({
       acpDialect: "cursor",
@@ -238,8 +239,16 @@ describe("acpProviderDeclaration", () => {
         },
       },
     });
-    expect(byId.get("acp-grok")?.experimental_bridgeOptions).toMatchObject({
+    expect(byId.get("grok")?.experimental_bridgeOptions).toMatchObject({
       acpDialect: "grok",
+      acpLaunchSpec: {
+        command: "xai-grok-pager",
+        args: ["agent", "stdio"],
+        modelCli: { primaryModels: ["grok-4.5", "grok-4.6"] },
+      },
+    });
+    expect(byId.get("grok")?.env).toEqual({
+      passthrough: ["BB_GROK_CLI_PATH"],
     });
     expect(byId.get("acp-opencode")?.experimental_bridgeOptions).toMatchObject({
       acpDialect: "opencode",
@@ -252,9 +261,33 @@ describe("acpProviderDeclaration", () => {
     );
   });
 
+  it("selects Grok model and effort through ACP after creating or loading a session", () => {
+    const grok = KNOWN_ACP_AGENTS.find((agent) => agent.id === "grok")!;
+    const launchSpec = experimental_acpLaunchSpecSchema.parse(grok.launch);
+    const params = buildAcpSessionParams({
+      additionalWorkspaceWriteRoots: [],
+      cwd: "/tmp/grok-selection-test",
+      dialectId: "grok",
+      launchSpec,
+      options: {
+        model: "grok-4.5",
+        reasoningLevel: "low",
+        permissionMode: "full",
+      },
+      providerLabel: grok.displayName,
+      threadId: "grok-selection-test",
+      parameterizedModelPicker: false,
+    });
+    expect(params.modelSelection).toEqual({
+      modelId: "grok-4.5",
+      reasoningLevel: "low",
+    });
+    expect(params.launchReasoningLevel).toBe("low");
+  });
+
   it("keeps each agent's own reasoning ladder and installed-only visibility", () => {
     const grok = acpProviderDeclaration(
-      KNOWN_ACP_AGENTS.find((agent) => agent.id === "acp-grok")!,
+      KNOWN_ACP_AGENTS.find((agent) => agent.id === "grok")!,
     );
     expect(grok.capabilities.reasoningLevels).toEqual([
       "low",
@@ -276,6 +309,25 @@ describe("acpProviderDeclaration", () => {
     expect(cursor.experimental_visibility).toBeUndefined();
     expect(cursor.maintenance?.usage).toBe(true);
     expect(cursor.maintenance?.installation).toBe(true);
+    expect(grok.maintenance?.installation).toBe(true);
+    expect(grok.maintenance?.usage).toBe(true);
+  });
+
+  it("Grok test: Modified Grok is listed for Host installation status", () => {
+    const grok = acpProviderDeclaration(
+      KNOWN_ACP_AGENTS.find((agent) => agent.id === "grok")!,
+    );
+    expect(grok.maintenance?.installation).toBe(true);
+    expect(grok.displayName).toBe("Modified Grok");
+    expect(grok.strings?.signInHint).toBe(
+      "Open Settings → Modified Grok and sign in from this app.",
+    );
+  });
+
+  it("Grok test: Modified Grok defaults to grok-4.5 Low", () => {
+    const grok = KNOWN_ACP_AGENTS.find((agent) => agent.id === "grok")!;
+    expect(grok.launch.modelCli?.primaryModels?.[0]).toBe("grok-4.5");
+    expect(grok.launch.reasoningCli?.defaultLevel).toBe("low");
   });
 
   it("gives a configured agent honest copy when it names no sign-in command", () => {

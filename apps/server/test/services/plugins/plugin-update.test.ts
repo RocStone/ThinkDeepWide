@@ -563,6 +563,7 @@ describe("plugin update service and routes", () => {
       appVersion: "1.0.0",
       loadTimeoutMs: 2000,
       stabilizationWindowMs: 1,
+      bundledPlugins: [],
       serviceRestartBaseMs: 1000,
       scheduleStabilizationWindow: () => {
         rejectService(new Error("service exploded"));
@@ -664,6 +665,7 @@ describe("plugin update service and routes", () => {
       dataDir: join(workDir, "data"),
       appVersion: "1.0.0",
       stabilizationWindowMs: 0,
+      bundledPlugins: [],
       afterPluginRollbackStateRestored: async () => {
         throw new Error("simulated process exit during rollback");
       },
@@ -702,6 +704,7 @@ describe("plugin update service and routes", () => {
       dataDir: join(workDir, "data"),
       appVersion: "1.0.0",
       stabilizationWindowMs: 0,
+      bundledPlugins: [],
     });
     await service.start();
 
@@ -789,6 +792,7 @@ describe("plugin update service and routes", () => {
       dataDir: join(workDir, "data"),
       appVersion: "1.0.0",
       stabilizationWindowMs: 0,
+      bundledPlugins: [],
       now: clock,
       scheduleUpdateCheck: (delayMs, onElapsed) => {
         const entry = { delayMs, onElapsed };
@@ -882,6 +886,7 @@ describe("plugin update service and routes", () => {
         dataDir: join(workDir, "data"),
         appVersion: "1.0.0",
         stabilizationWindowMs: 0,
+        bundledPlugins: [],
         artifactRetentionMs: 50,
         now: () => clock,
       });

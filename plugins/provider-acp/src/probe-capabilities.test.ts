@@ -22,14 +22,30 @@ describe("applyAcpAgentProbe", () => {
     expect(applied?.reason).toContain("does not advertise session/fork");
   });
 
-  it("changes nothing when the agent answers what bb declared", () => {
+  it("changes nothing when the agent answers what tdw declared", () => {
     expect(applyAcpAgentProbe(agent("tip"), reachable(true))).toBeNull();
     expect(applyAcpAgentProbe(agent("none"), reachable(false))).toBeNull();
   });
 
-  it("does not offer a fork bb never declared", () => {
+  it("does not offer a fork tdw never declared", () => {
     expect(applyAcpAgentProbe(agent("none"), reachable(true))).toBeNull();
     expect(applyAcpAgentProbe(agent(), reachable(true))).toBeNull();
+  });
+
+  it("keeps Modified Grok tip-fork when initialize omits ACP session/fork", () => {
+    const grok: AcpAgentDefinition = {
+      id: "grok",
+      displayName: "Modified Grok",
+      dialect: "grok",
+      fork: "tip",
+      launch: {
+        displayName: "Modified Grok",
+        command: "xai-grok-pager",
+        args: ["agent", "stdio"],
+        env: {},
+      },
+    };
+    expect(applyAcpAgentProbe(grok, reachable(false))).toBeNull();
   });
 
   it("leaves an unreachable agent alone", () => {

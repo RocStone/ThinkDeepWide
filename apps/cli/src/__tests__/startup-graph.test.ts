@@ -46,7 +46,7 @@ interface CliRun {
   urls: string[];
 }
 
-describe("bb startup module graph", () => {
+describe("tdw startup module graph", () => {
   let tempDir: string;
   let registerHooksPath: string;
   let distEntry: string;
@@ -136,10 +136,10 @@ describe("bb startup module graph", () => {
     }
   }, 30_000);
 
-  it("loads only the named command group for `bb thread`", async () => {
+  it("loads only the named command group for `tdw thread`", async () => {
     const run = await runCli("source", ["thread", "--help"]);
 
-    expect(run.stdout).toContain("Usage: bb thread");
+    expect(run.stdout).toContain("Usage: tdw thread");
     expect(loaded(run, "/apps/cli/src/commands/thread/index.ts")).toHaveLength(
       1,
     );
@@ -211,10 +211,10 @@ describe("bb startup module graph", () => {
       }
     }, 30_000);
 
-    it("loads only the thread chunk for `bb thread`", async () => {
+    it("loads only the thread chunk for `tdw thread`", async () => {
       const run = await runCli("dist", ["thread", "--help"]);
 
-      expect(run.stdout).toContain("Usage: bb thread");
+      expect(run.stdout).toContain("Usage: tdw thread");
       expect(loaded(run, `${chunkDirUrl}thread-`)).toHaveLength(1);
 
       const otherGroups = CORE_COMMAND_GROUPS.map((group) => group.name).filter(
@@ -241,7 +241,7 @@ describe("bb startup module graph", () => {
                     {
                       name: "inspect",
                       summary: "Inspect a fixture",
-                      usage: "bb fixture inspect <id>",
+                      usage: "tdw fixture inspect <id>",
                     },
                   ],
                 },
@@ -285,7 +285,16 @@ describe("bb startup module graph", () => {
             ["fixture", "inspect", helpFlag],
             serverUrl,
           );
-          expect(run.stdout).toBe("bb fixture inspect <id>\n");
+          expect(run.stdout).toBe("tdw fixture inspect <id>\n");
+        }
+        for (const helpFlag of ["-h", "--help"]) {
+          const groupHelp = await runCli(
+            "dist",
+            ["fixture", helpFlag],
+            serverUrl,
+          );
+          expect(groupHelp.stdout).toContain("tdw fixture");
+          expect(groupHelp.stdout).toContain("tdw fixture inspect <id>");
         }
         expect(pluginCalls).toBe(0);
 

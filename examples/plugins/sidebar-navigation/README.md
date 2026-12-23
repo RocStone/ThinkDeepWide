@@ -11,6 +11,6 @@ Use **Use BB navigation** to render `experimental_Original`. Use **Test
 fallback** to verify that a component crash restores the built-in controls.
 
 ```sh
-bb plugin build examples/plugins/sidebar-navigation
-bb plugin install examples/plugins/sidebar-navigation
+tdw plugin build examples/plugins/sidebar-navigation
+tdw plugin install examples/plugins/sidebar-navigation
 ```

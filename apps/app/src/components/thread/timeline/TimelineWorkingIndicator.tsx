@@ -5,6 +5,11 @@ import {
 } from "../../ui/disclosure.js";
 import { cn } from "@bb/shared-ui/lib/utils";
 import { TimelineStatusIndicator } from "./TimelineStatusIndicator.js";
+import { NodeMemoryWorkingActivities } from "./NodeContextReferences.js";
+import type {
+  TimelineNodeContextLabels,
+  TimelineNodeMemoryActivity,
+} from "./types.js";
 
 const INDICATOR_HEADER_HEIGHT_CLASS = "min-h-7 items-center";
 
@@ -13,6 +18,11 @@ interface TimelineWorkingIndicatorProps {
   isThinking?: boolean;
   details?: string;
   className?: string;
+  /** Ephemeral retrieval progress for the active Turn, supplied by the owner. */
+  nodeMemoryActivities?: readonly TimelineNodeMemoryActivity[];
+  nodeMemoryLabels?: Partial<TimelineNodeContextLabels>;
+  onOpenNodeMemoryNode?: (nodeId: string) => void;
+  onRetryNodeMemoryActivity?: (operationId: string) => void;
 }
 
 export function TimelineWorkingIndicator({
@@ -20,6 +30,10 @@ export function TimelineWorkingIndicator({
   isThinking = false,
   details,
   className,
+  nodeMemoryActivities = [],
+  nodeMemoryLabels,
+  onOpenNodeMemoryNode,
+  onRetryNodeMemoryActivity,
 }: TimelineWorkingIndicatorProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const resolvedLabel = label ?? (isThinking ? "Thinking..." : "Working...");
@@ -41,14 +55,28 @@ export function TimelineWorkingIndicator({
             {details}
           </div>
         </ExpandablePanel>
+        <NodeMemoryWorkingActivities
+          activities={nodeMemoryActivities}
+          labels={nodeMemoryLabels}
+          onOpenNode={onOpenNodeMemoryNode}
+          onRetry={onRetryNodeMemoryActivity}
+        />
       </div>
     );
   }
 
   return (
-    <TimelineStatusIndicator
-      label={<span className="animate-shine">{resolvedLabel}</span>}
-      className={cn("mt-4 flex", INDICATOR_HEADER_HEIGHT_CLASS, className)}
-    />
+    <div className={cn("mt-4", className)}>
+      <TimelineStatusIndicator
+        label={<span className="animate-shine">{resolvedLabel}</span>}
+        className={cn("flex", INDICATOR_HEADER_HEIGHT_CLASS)}
+      />
+      <NodeMemoryWorkingActivities
+        activities={nodeMemoryActivities}
+        labels={nodeMemoryLabels}
+        onOpenNode={onOpenNodeMemoryNode}
+        onRetry={onRetryNodeMemoryActivity}
+      />
+    </div>
   );
 }

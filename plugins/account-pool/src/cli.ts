@@ -29,24 +29,24 @@ interface ParsedFlags {
 
 const HELP = [
   "Usage:",
-  "  bb pool account add --provider claude --import [--label <text>] [--priority <n>]",
-  "  bb pool account add --provider codex --import [--label <text>] [--priority <n>]",
-  "  bb pool account add --provider claude --login",
-  "  bb pool account add --provider codex --login",
-  "  bb pool account login-poll --session <id>",
-  "  printf '%s\\n' \"$CLAUDE_AUTH_CODE\" | bb pool account login-complete --session <id> --code-stdin",
-  "  bb pool account add --provider claude --api-key-stdin [--label <text>] [--priority <n>]",
-  "  bb pool account add --provider claude --api-key <key> [--label <text>] [--priority <n>]  Unsafe: exposes the key in process arguments.",
-  "  bb pool account list [--json]",
-  "  bb pool account remove <id>",
-  "  bb pool account enable <id>",
-  "  bb pool account disable <id>",
-  "  bb pool status [--json]",
-  "  bb pool routing <claude|codex> [--off]",
-  "  bb pool config",
-  "  bb pool config set <anthropicUpstreamBaseUrl|codexUpstreamBaseUrl|switchThreshold> <value>",
-  "  bb pool token rotate --machine <id-or-name>",
-  "  bb pool bypass <thread-id> [--off]",
+  "  tdw pool account add --provider claude --import [--label <text>] [--priority <n>]",
+  "  tdw pool account add --provider codex --import [--label <text>] [--priority <n>]",
+  "  tdw pool account add --provider claude --login",
+  "  tdw pool account add --provider codex --login",
+  "  tdw pool account login-poll --session <id>",
+  "  printf '%s\\n' \"$CLAUDE_AUTH_CODE\" | tdw pool account login-complete --session <id> --code-stdin",
+  "  tdw pool account add --provider claude --api-key-stdin [--label <text>] [--priority <n>]",
+  "  tdw pool account add --provider claude --api-key <key> [--label <text>] [--priority <n>]  Unsafe: exposes the key in process arguments.",
+  "  tdw pool account list [--json]",
+  "  tdw pool account remove <id>",
+  "  tdw pool account enable <id>",
+  "  tdw pool account disable <id>",
+  "  tdw pool status [--json]",
+  "  tdw pool routing <claude|codex> [--off]",
+  "  tdw pool config",
+  "  tdw pool config set <anthropicUpstreamBaseUrl|codexUpstreamBaseUrl|switchThreshold> <value>",
+  "  tdw pool token rotate --machine <id-or-name>",
+  "  tdw pool bypass <thread-id> [--off]",
 ].join("\n");
 
 function parseFlags(
@@ -253,69 +253,69 @@ export function registerPoolCli(
         summary:
           "Sign in to Claude or Codex, import credentials, or add an Anthropic API key",
         usage:
-          "bb pool account add --provider <claude|codex> --login\nbb pool account add --provider <claude|codex> --import [--label <text>] [--priority <n>]\nbb pool account add --provider claude --api-key-stdin [--label <text>] [--priority <n>]\nUnsafe compatibility form: bb pool account add --provider claude --api-key <key> [--label <text>] [--priority <n>]",
+          "tdw pool account add --provider <claude|codex> --login\ntdw pool account add --provider <claude|codex> --import [--label <text>] [--priority <n>]\ntdw pool account add --provider claude --api-key-stdin [--label <text>] [--priority <n>]\nUnsafe compatibility form: tdw pool account add --provider claude --api-key <key> [--label <text>] [--priority <n>]",
       },
       {
         name: "account-login-poll",
         summary: "Wait for a Codex device-code login to complete",
-        usage: "bb pool account login-poll --session <id>",
+        usage: "tdw pool account login-poll --session <id>",
       },
       {
         name: "account-login-complete",
         summary: "Complete a Claude browser login with its manual code",
         usage:
-          "printf '%s\\n' \"$CLAUDE_AUTH_CODE\" | bb pool account login-complete --session <id> --code-stdin",
+          "printf '%s\\n' \"$CLAUDE_AUTH_CODE\" | tdw pool account login-complete --session <id> --code-stdin",
       },
       {
         name: "account-list",
         summary: "List pool accounts and observed quota",
-        usage: "bb pool account list [--json]",
+        usage: "tdw pool account list [--json]",
       },
       {
         name: "account-remove",
         summary: "Remove an account and its secret token file",
-        usage: "bb pool account remove <id>",
+        usage: "tdw pool account remove <id>",
       },
       {
         name: "account-enable",
         summary: "Enable an account",
-        usage: "bb pool account enable <id>",
+        usage: "tdw pool account enable <id>",
       },
       {
         name: "account-disable",
         summary: "Disable an account",
-        usage: "bb pool account disable <id>",
+        usage: "tdw pool account disable <id>",
       },
       {
         name: "status",
         summary: "Show hub, machine token, routing, and account status",
-        usage: "bb pool status [--json]",
+        usage: "tdw pool status [--json]",
       },
       {
         name: "routing",
         summary: "Enable or disable pooled routing for one provider",
-        usage: "bb pool routing <claude|codex> [--off]",
+        usage: "tdw pool routing <claude|codex> [--off]",
       },
       {
         name: "config",
         summary: "Show Account Pooler routing configuration",
-        usage: "bb pool config",
+        usage: "tdw pool config",
       },
       {
         name: "config-set",
         summary: "Update one Account Pooler routing configuration value",
         usage:
-          "bb pool config set <anthropicUpstreamBaseUrl|codexUpstreamBaseUrl|switchThreshold> <value>",
+          "tdw pool config set <anthropicUpstreamBaseUrl|codexUpstreamBaseUrl|switchThreshold> <value>",
       },
       {
         name: "token-rotate",
         summary: "Rotate one machine's Account Pooler bearer token",
-        usage: "bb pool token rotate --machine <id-or-name>",
+        usage: "tdw pool token rotate --machine <id-or-name>",
       },
       {
         name: "bypass",
         summary: "Bypass Account Pooler routing for one thread",
-        usage: "bb pool bypass <thread-id> [--off]",
+        usage: "tdw pool bypass <thread-id> [--off]",
       },
     ],
     async run(argv, ctx): Promise<PluginCliResult> {
@@ -364,7 +364,7 @@ export function registerPoolCli(
                   `Session ID: ${started.sessionId}`,
                   "",
                   "After authorizing, wait for the account to be added with:",
-                  `bb pool account login-poll --session ${started.sessionId}`,
+                  `tdw pool account login-poll --session ${started.sessionId}`,
                 ].join("\n")}\n`,
               };
             }
@@ -378,13 +378,13 @@ export function registerPoolCli(
                 `Session ID: ${started.sessionId}`,
                 "",
                 "After signing in, pipe the code shown on the final page into:",
-                `printf '%s\\n' \"$CLAUDE_AUTH_CODE\" | bb pool account login-complete --session ${started.sessionId} --code-stdin`,
+                `printf '%s\\n' \"$CLAUDE_AUTH_CODE\" | tdw pool account login-complete --session ${started.sessionId} --code-stdin`,
               ].join("\n")}\n`,
             };
           }
           if (apiKeyStdin) {
             throw new Error(
-              "--api-key-stdin must be invoked through the bb CLI so it can read stdin safely.",
+              "--api-key-stdin must be invoked through the tdw CLI so it can read stdin safely.",
             );
           }
           if (!imported && flags.values.get("provider") !== "claude") {
@@ -451,7 +451,7 @@ export function registerPoolCli(
           );
           if (flags.booleans.has("code-stdin")) {
             throw new Error(
-              "--code-stdin requires the current bb CLI so it can read stdin safely.",
+              "--code-stdin requires the current tdw CLI so it can read stdin safely.",
             );
           }
           const input = loginCompleteInputSchema.parse({

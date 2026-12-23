@@ -31,6 +31,7 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
+import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
 
 let threadCounter = 0;
@@ -138,10 +139,13 @@ function runScriptedTurn(threadId) {
 
 // argv, not an env var: the bridge builds its child's environment from an
 // allowlist, so an env var set by a test never reaches this process.
-const scriptPath = process.argv[2];
+const scriptPath = process.argv[2]?.startsWith("-")
+  ? undefined
+  : process.argv[2];
 const script = scriptPath ? JSON.parse(readFileSync(scriptPath, "utf8")) : null;
 const scriptedTurns = script?.turns ?? null;
 const requestLogPath = script?.requestLogPath ?? null;
+const nativeSessionIds = script?.nativeSessionIds ?? {};
 const modelListFailOnceMarkerPath = script?.modelListFailOnceMarkerPath ?? null;
 /**
  * `archiveStatePath`: a JSON file of archived thread ids shared by every fake
@@ -165,6 +169,14 @@ const archivedThreadIds = new Set();
  * see the children die on release, archive, and bridge shutdown.
  */
 const processLogPath = script?.processLogPath ?? null;
+if (
+  script?.requireInheritedForkSessionId === true &&
+  process.env.CODEX_CHAT_TREE_INHERIT_FORK_SESSION_ID !== "1"
+) {
+  throw new Error(
+    "Missing fork session identity environment in App Server child",
+  );
+}
 /** `startDelayMs`: answer `thread/start` only after this many milliseconds. */
 const startDelayMs = script?.startDelayMs ?? 0;
 const sigtermDelayMs = script?.sigtermDelayMs ?? 0;
@@ -316,6 +328,14 @@ function replayLastTurnUsage(threadId) {
   });
 }
 
+function nativeThreadIdentity(method, threadId) {
+  const sessionId = nativeSessionIds[method];
+  return {
+    id: threadId,
+    ...(typeof sessionId === "string" ? { sessionId } : {}),
+  };
+}
+
 async function handleRequest(message) {
   const { id, method } = message;
   const params = message.params ?? {};
@@ -359,8 +379,9 @@ async function handleRequest(message) {
       }
       threadCounter += 1;
       const threadId = `codex-fx-${process.pid}-${threadCounter}`;
-      notify("thread/started", { thread: { id: threadId } });
-      respond(id, { thread: { id: threadId } });
+      const thread = nativeThreadIdentity("start", threadId);
+      notify("thread/started", { thread });
+      respond(id, { thread });
       return;
     }
     case "thread/resume": {
@@ -385,7 +406,9 @@ async function handleRequest(message) {
       if (String(params.threadId).startsWith("usage-replay-")) {
         replayLastTurnUsage(params.threadId);
       }
-      respond(id, { thread: { id: params.threadId } });
+      respond(id, {
+        thread: nativeThreadIdentity("resume", params.threadId),
+      });
       return;
     }
     case "thread/fork": {
@@ -407,7 +430,7 @@ async function handleRequest(message) {
       const threadId = replaysUsage
         ? `usage-replay-fork-${process.pid}-${threadCounter}`
         : `codex-fx-${process.pid}-fork-${threadCounter}`;
-      respond(id, { thread: { id: threadId } });
+      respond(id, { thread: nativeThreadIdentity("fork", threadId) });
       // thread/fork replays the source rollout's last-turn usage the same way,
       // after the response, under the NEW thread id but the SOURCE turn id
       // (#1727).

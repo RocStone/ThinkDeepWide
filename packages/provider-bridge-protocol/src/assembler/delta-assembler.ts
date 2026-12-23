@@ -1973,6 +1973,9 @@ export function createDeltaAssembler(
           type: "thread/identity",
           threadId: UNSTAMPED_THREAD_ID,
           providerThreadId: delta.providerThreadId,
+          ...(delta.providerSessionId !== undefined
+            ? { providerSessionId: delta.providerSessionId }
+            : {}),
           scope: threadScope(),
         });
         return;

@@ -32,10 +32,13 @@ class IdInterner {
 function normalizeValue(
   value: unknown,
   interner: IdInterner,
+  sessionInterner: IdInterner,
   idFields: ReadonlySet<string>,
 ): unknown {
   if (Array.isArray(value)) {
-    return value.map((entry) => normalizeValue(entry, interner, idFields));
+    return value.map((entry) =>
+      normalizeValue(entry, interner, sessionInterner, idFields),
+    );
   }
   if (value === null || typeof value !== "object") {
     return value;
@@ -49,11 +52,20 @@ function normalizeValue(
       normalized[key] = entry === null ? null : "";
       continue;
     }
+    if (key === "providerSessionId" && typeof entry === "string") {
+      normalized[key] = sessionInterner.intern(entry);
+      continue;
+    }
     if (idFields.has(key) && typeof entry === "string") {
       normalized[key] = interner.intern(entry);
       continue;
     }
-    normalized[key] = normalizeValue(entry, interner, idFields);
+    normalized[key] = normalizeValue(
+      entry,
+      interner,
+      sessionInterner,
+      idFields,
+    );
   }
   return normalized;
 }
@@ -63,12 +75,15 @@ export function normalizeCalibrationEvents(
   options: NormalizeCalibrationEventsOptions = {},
 ): unknown[] {
   const interner = new IdInterner();
+  const sessionInterner = new IdInterner();
   const idFields = new Set<string>(
     options.internedIdFields ?? DEFAULT_INTERNED_ID_FIELDS,
   );
   const wireShaped: unknown = JSON.parse(JSON.stringify(events));
   const list = Array.isArray(wireShaped) ? wireShaped : [];
-  return list.map((event) => normalizeValue(event, interner, idFields));
+  return list.map((event) =>
+    normalizeValue(event, interner, sessionInterner, idFields),
+  );
 }
 
 export interface CalibrationStreamDiff {

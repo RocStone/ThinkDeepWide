@@ -56,7 +56,7 @@ describe("resolveThreadLocalFileLink", () => {
     });
   });
 
-  it("opens paths outside the workspace root as host files", () => {
+  it("rejects paths outside the workspace and known thread storage roots", () => {
     expect(
       resolveThreadLocalFileLink({
         hostFileLinksAvailable: true,
@@ -64,15 +64,13 @@ describe("resolveThreadLocalFileLink", () => {
           lineRange: { startLineNumber: 12, endLineNumber: 14 },
           path: "/Users/me/.ssh/id_rsa",
         },
-        threadStorageRootPath: null,
+        threadStorageRootPath: "/Users/me/.bb/thread-storage/thr_one",
         workspaceRootPath: "/Users/me/project",
       }),
     ).toEqual({
-      kind: "open-host-path",
-      request: {
-        lineRange: { startLineNumber: 12, endLineNumber: 14 },
-        path: "/Users/me/.ssh/id_rsa",
-      },
+      description:
+        "File previews are limited to the selected Workspace and thread storage.",
+      kind: "error",
     });
   });
 

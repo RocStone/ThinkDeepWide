@@ -221,6 +221,13 @@ function isKeyboardEventFromScrollArea(
   return scrollArea.contains(target);
 }
 
+function isFilmScrollControlled() {
+  return (
+    typeof document !== "undefined" &&
+    document.documentElement.dataset.filmMode === "thinkdeepwide-sample"
+  );
+}
+
 export function BottomAnchoredScrollBody({
   scrollAreaClassName,
   contentClassName,
@@ -232,6 +239,10 @@ export function BottomAnchoredScrollBody({
 }: BottomAnchoredScrollBodyProps) {
   const store = useStore();
   const isPointerCoarse = usePointerCoarse();
+  // The local film renderer supplies its own deterministic scroll position for
+  // every captured frame. Do not let the interactive bottom-following logic
+  // write a competing position while that explicitly opt-in surface is open.
+  const filmScrollControlled = isFilmScrollControlled();
   const scrollAreaRef = useRef<HTMLDivElement>(null);
   const scrollContentRef = useRef<HTMLDivElement>(null);
   const shouldStickToBottomRef = useRef(true);
@@ -302,6 +313,7 @@ export function BottomAnchoredScrollBody({
   }, []);
 
   const restoreBottomOnce = useCallback(() => {
+    if (filmScrollControlled) return false;
     const scrollArea = scrollAreaRef.current;
     if (!scrollArea || !shouldStickToBottomRef.current) return false;
     const maxScrollOffset = refreshMaxScrollOffset(scrollArea);
@@ -310,9 +322,10 @@ export function BottomAnchoredScrollBody({
     }
     scrollArea.scrollTop = maxScrollOffset;
     return true;
-  }, [refreshMaxScrollOffset]);
+  }, [filmScrollControlled, refreshMaxScrollOffset]);
 
   const restoreBottomFromCacheOnce = useCallback(() => {
+    if (filmScrollControlled) return false;
     const scrollArea = scrollAreaRef.current;
     if (!scrollArea || !shouldStickToBottomRef.current) return false;
     const maxScrollOffset = readMaxScrollOffset(scrollArea);
@@ -321,38 +334,55 @@ export function BottomAnchoredScrollBody({
     }
     scrollArea.scrollTop = maxScrollOffset;
     return true;
-  }, [readMaxScrollOffset]);
+  }, [filmScrollControlled, readMaxScrollOffset]);
 
-  const queueBottomRestore = useCallback(() => {
-    if (!shouldStickToBottomRef.current) return;
-    restoreBottomOnce();
-    restoreFramesRemainingRef.current = BOTTOM_RESTORE_SETTLE_FRAME_COUNT;
-    restoreTailLiveReadRef.current = false;
-    if (restoreFrameRef.current !== null) return;
-    const runQueuedRestore = () => {
-      restoreFrameRef.current = null;
-      const useLiveRead = restoreTailLiveReadRef.current;
-      restoreTailLiveReadRef.current = false;
-      const restored = useLiveRead
-        ? restoreBottomOnce()
-        : restoreBottomFromCacheOnce();
-      if (!restored) {
-        restoreFramesRemainingRef.current = 0;
+  const queueBottomRestore = useCallback(
+    (preferCachedGeometry = false) => {
+      if (filmScrollControlled) {
+        cancelQueuedRestore();
         return;
       }
-      if (!useLiveRead) {
-        restoreTailLiveReadRef.current = true;
+      if (!shouldStickToBottomRef.current) return;
+      if (preferCachedGeometry) {
+        restoreBottomFromCacheOnce();
+      } else {
+        restoreBottomOnce();
       }
-      restoreFramesRemainingRef.current -= 1;
-      if (restoreFramesRemainingRef.current > 0) {
-        restoreFrameRef.current =
-          window.requestAnimationFrame(runQueuedRestore);
-      }
-    };
-    restoreFrameRef.current = window.requestAnimationFrame(runQueuedRestore);
-  }, [restoreBottomOnce, restoreBottomFromCacheOnce]);
+      restoreFramesRemainingRef.current = BOTTOM_RESTORE_SETTLE_FRAME_COUNT;
+      restoreTailLiveReadRef.current = false;
+      if (restoreFrameRef.current !== null) return;
+      const runQueuedRestore = () => {
+        restoreFrameRef.current = null;
+        const useLiveRead = restoreTailLiveReadRef.current;
+        restoreTailLiveReadRef.current = false;
+        const restored = useLiveRead
+          ? restoreBottomOnce()
+          : restoreBottomFromCacheOnce();
+        if (!restored) {
+          restoreFramesRemainingRef.current = 0;
+          return;
+        }
+        if (!useLiveRead) {
+          restoreTailLiveReadRef.current = true;
+        }
+        restoreFramesRemainingRef.current -= 1;
+        if (restoreFramesRemainingRef.current > 0) {
+          restoreFrameRef.current =
+            window.requestAnimationFrame(runQueuedRestore);
+        }
+      };
+      restoreFrameRef.current = window.requestAnimationFrame(runQueuedRestore);
+    },
+    [
+      cancelQueuedRestore,
+      filmScrollControlled,
+      restoreBottomOnce,
+      restoreBottomFromCacheOnce,
+    ],
+  );
 
   const scrollToBottom = useCallback(() => {
+    if (filmScrollControlled) return;
     const scrollArea = scrollAreaRef.current;
     cancelPendingScrollRestore();
     userScrollIntentUntilRef.current = 0;
@@ -364,7 +394,12 @@ export function BottomAnchoredScrollBody({
       scrollArea.scrollTop = refreshMaxScrollOffset(scrollArea);
     }
     queueBottomRestore();
-  }, [cancelPendingScrollRestore, queueBottomRestore, refreshMaxScrollOffset]);
+  }, [
+    cancelPendingScrollRestore,
+    filmScrollControlled,
+    queueBottomRestore,
+    refreshMaxScrollOffset,
+  ]);
 
   const scrollElementIntoView = useCallback(
     ({ element, options }: ScrollElementIntoViewArgs) => {
@@ -717,9 +752,14 @@ export function BottomAnchoredScrollBody({
 
   const handleScrollAreaResize = useCallback(
     (entries: ResizeObserverEntry[]) => {
+      if (filmScrollControlled) {
+        cancelQueuedRestore();
+        return;
+      }
       const scrollArea = scrollAreaRef.current;
       scrollAnchorRowsRef.current = null;
       let shrankOntoBottomWhileDetached = false;
+      let hasCurrentGeometry = false;
       if (scrollArea) {
         const previousMaxScrollOffset = maxScrollOffsetRef.current;
         const cacheWasAuthoritative = resizeObserverHasDeliveredRef.current;
@@ -747,6 +787,7 @@ export function BottomAnchoredScrollBody({
         } else {
           maxScrollOffset = refreshMaxScrollOffset(scrollArea);
         }
+        hasCurrentGeometry = true;
         resizeObserverHasDeliveredRef.current = true;
         shrankOntoBottomWhileDetached =
           cacheWasAuthoritative &&
@@ -759,11 +800,13 @@ export function BottomAnchoredScrollBody({
         attachToBottom();
         writeScrollAnchor(scrollArea);
       }
-      queueBottomRestore();
+      queueBottomRestore(hasCurrentGeometry);
     },
     [
       advancePendingScrollRestore,
       attachToBottom,
+      cancelQueuedRestore,
+      filmScrollControlled,
       queueBottomRestore,
       refreshMaxScrollOffset,
       writeScrollAnchor,
@@ -771,6 +814,7 @@ export function BottomAnchoredScrollBody({
   );
 
   useLayoutEffect(() => {
+    if (filmScrollControlled) return;
     if (scrollAnchorThreadId === undefined) return;
     const anchor = store.get(
       threadTimelineScrollAnchorAtomFamily(scrollAnchorThreadId),
@@ -784,7 +828,12 @@ export function BottomAnchoredScrollBody({
       lastAppliedScrollTop: null,
     };
     advancePendingScrollRestore();
-  }, [scrollAnchorThreadId, store, advancePendingScrollRestore]);
+  }, [
+    scrollAnchorThreadId,
+    store,
+    advancePendingScrollRestore,
+    filmScrollControlled,
+  ]);
 
   const bottomAnchorContextValue = useMemo<BottomAnchorContextValue>(
     () => ({

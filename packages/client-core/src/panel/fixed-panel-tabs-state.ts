@@ -27,6 +27,7 @@ export const FIXED_PANEL_TABS_IDLE_EXPIRY_MS = 14 * 24 * 60 * 60 * 1000;
 const SECONDARY_PANEL_TAB_ID_ENVIRONMENT_NONE = "none";
 const THREAD_INFO_TAB_ID = "thread-info:thread-info:none";
 const GIT_DIFF_TAB_ID = "git-diff:git-diff:none";
+const WORKSPACE_FILES_TAB_ID = "workspace-files:workspace-files:none";
 const NEW_TAB_TAB_ID = "new-tab:new-tab:none";
 
 const environmentFilePreviewSourceSchema: z.ZodType<EnvironmentFilePreviewSource> =
@@ -67,6 +68,12 @@ const gitDiffFixedPanelTabSchema = z
   .object({
     id: z.string().min(1),
     kind: z.literal("git-diff"),
+  })
+  .strict();
+const workspaceFilesFixedPanelTabSchema = z
+  .object({
+    id: z.string().min(1),
+    kind: z.literal("workspace-files"),
   })
   .strict();
 const pluginPageFixedPanelTabSchema = z
@@ -153,6 +160,7 @@ const pluginPanelFixedPanelTabSchema = z
 const secondaryFixedPanelTabSchema = z.union([
   threadInfoFixedPanelTabSchema,
   gitDiffFixedPanelTabSchema,
+  workspaceFilesFixedPanelTabSchema,
   pluginPageFixedPanelTabSchema,
   pluginPanelFixedPanelTabSchema,
   workspaceFilePreviewFixedPanelTabSchema,
@@ -201,6 +209,11 @@ interface GitDiffFixedPanelTab {
   kind: "git-diff";
 }
 
+interface WorkspaceFilesFixedPanelTab {
+  id: string;
+  kind: "workspace-files";
+}
+
 export interface PluginPageFixedPanelTab {
   fixedTabId: string;
   id: string;
@@ -212,6 +225,7 @@ export interface PluginPageFixedPanelTab {
 export type FixedPanelViewTab =
   | ThreadInfoFixedPanelTab
   | GitDiffFixedPanelTab
+  | WorkspaceFilesFixedPanelTab
   | PluginPageFixedPanelTab;
 
 export interface PluginPanelFixedPanelTab {
@@ -278,6 +292,7 @@ export interface TerminalFixedPanelTab {
 export type SecondaryFixedPanelTab =
   | ThreadInfoFixedPanelTab
   | GitDiffFixedPanelTab
+  | WorkspaceFilesFixedPanelTab
   | PluginPageFixedPanelTab
   | PluginPanelFixedPanelTab
   | WorkspaceFilePreviewFixedPanelTab
@@ -511,6 +526,13 @@ export function createGitDiffFixedPanelTab(): GitDiffFixedPanelTab {
   };
 }
 
+export function createWorkspaceFilesFixedPanelTab(): WorkspaceFilesFixedPanelTab {
+  return {
+    id: WORKSPACE_FILES_TAB_ID,
+    kind: "workspace-files",
+  };
+}
+
 export function createPluginPageFixedPanelTab({
   fixedTabId,
   pageId,
@@ -686,6 +708,13 @@ function normalizeFixedPanelTabId(tab: FixedPanelTab): FixedPanelTab {
             ...tab,
             id: GIT_DIFF_TAB_ID,
           };
+    case "workspace-files":
+      return tab.id === WORKSPACE_FILES_TAB_ID
+        ? tab
+        : {
+            ...tab,
+            id: WORKSPACE_FILES_TAB_ID,
+          };
     case "plugin-page-fixed": {
       const id = createPluginPageFixedPanelTab({
         fixedTabId: tab.fixedTabId,
@@ -816,6 +845,7 @@ function stripTransientFixedPanelTabForStorage(
       };
     case "thread-info":
     case "git-diff":
+    case "workspace-files":
     case "plugin-page-fixed":
     case "browser":
     case "new-tab":
@@ -1023,6 +1053,7 @@ export function areFixedPanelTabsEquivalent(
   switch (a.kind) {
     case "thread-info":
     case "git-diff":
+    case "workspace-files":
     case "new-tab":
       return true;
     case "plugin-page-fixed":

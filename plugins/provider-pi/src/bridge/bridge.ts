@@ -491,6 +491,7 @@ async function handleRequest(
           sessionRestore: true,
           threadArchive: false,
           threadRename: false,
+          threadGoalSet: false,
           threadGoalClear: false,
           fork: "checkpoint",
           approvalEnforcedBy: "runtime",

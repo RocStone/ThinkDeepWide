@@ -11,6 +11,7 @@ import {
 } from "../command-dispatch-support.js";
 import {
   browseHostDirectory,
+  preflightWorkspacePaths,
   readHostFile,
   readHostFileMetadata,
   readHostRelativeFile,
@@ -304,6 +305,122 @@ describe("browseHostDirectory", () => {
     ).rejects.toMatchObject({
       code: "invalid_path",
       message: expect.stringContaining("is not a directory"),
+    });
+  });
+
+  it("confines a workspace listing beneath rootPath and stops at its root", async () => {
+    const root = await makeTempDir("bb-browse-root-");
+    const nested = path.join(root, "nested");
+    await fs.mkdir(nested);
+    await fs.writeFile(path.join(nested, "inside.txt"), "inside", "utf8");
+
+    const rootResult = await browseHostDirectory({
+      type: "host.browse_directory",
+      path: root,
+      rootPath: root,
+    });
+    expect(rootResult.parent).toBeNull();
+
+    const nestedResult = await browseHostDirectory({
+      type: "host.browse_directory",
+      path: nested,
+      rootPath: root,
+    });
+    expect(nestedResult.parent).toBe(await fs.realpath(root));
+    expect(nestedResult.entries).toContainEqual({
+      kind: "file",
+      name: "inside.txt",
+      path: path.join(await fs.realpath(nested), "inside.txt"),
+    });
+  });
+
+  it("rejects an escaped directory and hides symlinks outside rootPath", async () => {
+    const root = await makeTempDir("bb-browse-contained-");
+    const outside = await makeTempDir("bb-browse-outside-");
+    await fs.writeFile(path.join(outside, "secret.txt"), "secret", "utf8");
+    await fs.symlink(outside, path.join(root, "outside-link"));
+
+    await expect(
+      browseHostDirectory({
+        type: "host.browse_directory",
+        path: outside,
+        rootPath: root,
+      }),
+    ).rejects.toMatchObject({
+      code: "invalid_path",
+      message: expect.stringContaining("outside rootPath"),
+    });
+
+    const result = await browseHostDirectory({
+      type: "host.browse_directory",
+      path: root,
+      rootPath: root,
+    });
+    expect(result.entries).not.toContainEqual(
+      expect.objectContaining({ name: "outside-link" }),
+    );
+  });
+});
+
+describe("preflightWorkspacePaths", () => {
+  it("expands tilde and returns a canonical host directory", async () => {
+    const result = await preflightWorkspacePaths({
+      type: "host.preflight_workspace_paths",
+      paths: ["~/"],
+    });
+
+    expect(result).toEqual({
+      results: [
+        {
+          inputPath: "~/",
+          resolvedPath: await fs.realpath(os.homedir()),
+          error: null,
+        },
+      ],
+    });
+  });
+
+  it("reports mixed successes and failures independently", async () => {
+    const root = await makeTempDir("bb-workspace-preflight-");
+    const directory = path.join(root, "workspace");
+    const filePath = path.join(root, "file.txt");
+    const missingPath = path.join(root, "missing");
+    await fs.mkdir(directory);
+    await fs.writeFile(filePath, "not a workspace", "utf8");
+
+    const result = await preflightWorkspacePaths({
+      type: "host.preflight_workspace_paths",
+      paths: [directory, filePath, missingPath, "relative/workspace", "~other"],
+    });
+
+    expect(result).toEqual({
+      results: [
+        {
+          inputPath: directory,
+          resolvedPath: await fs.realpath(directory),
+          error: null,
+        },
+        {
+          inputPath: filePath,
+          resolvedPath: null,
+          error: `Workspace path is not a directory: ${filePath}`,
+        },
+        {
+          inputPath: missingPath,
+          resolvedPath: null,
+          error: `Workspace path does not exist: ${missingPath}`,
+        },
+        {
+          inputPath: "relative/workspace",
+          resolvedPath: null,
+          error: "Workspace path must be absolute",
+        },
+        {
+          inputPath: "~other",
+          resolvedPath: null,
+          error: "Only ~ and ~/... paths are supported",
+        },
+      ],
     });
   });
 });

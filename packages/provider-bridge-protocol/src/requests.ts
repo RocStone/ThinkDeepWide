@@ -13,6 +13,11 @@ export const BRIDGE_REQUEST_METHODS = {
   modelList: "model/list",
   providerHealth: "provider/health",
   providerUsage: "provider/usage",
+  providerMcpList: "provider/mcp/list",
+  providerMcpLogin: "provider/mcp/oauth/login",
+  providerMcpCancel: "provider/mcp/oauth/cancel",
+  providerMcpWait: "provider/mcp/oauth/wait",
+  providerMcpReload: "provider/mcp/reload",
   providerInstallationStatus: "provider/installation/status",
   providerInstallationRun: "provider/installation/run",
   threadStart: "thread/start",
@@ -22,8 +27,10 @@ export const BRIDGE_REQUEST_METHODS = {
   threadDiscard: "thread/discard",
   threadNameSet: "thread/name/set",
   threadArchive: "thread/archive",
+  threadDelete: "thread/delete",
   threadUnarchive: "thread/unarchive",
   threadGoalClear: "thread/goal/clear",
+  threadGoalSet: "thread/goal/set",
   turnStart: "turn/start",
   turnSteer: "turn/steer",
   skillsConfigure: "skills/configure",
@@ -82,8 +89,53 @@ const threadRefParams = z
 
 export const threadDiscardParamsSchema = threadRefParams;
 export const threadArchiveParamsSchema = threadRefParams;
+export const threadDeleteParamsSchema = threadRefParams;
 export const threadUnarchiveParamsSchema = threadRefParams;
 export const threadGoalClearParamsSchema = threadRefParams;
+
+export const threadGoalSetParamsSchema = z
+  .object({
+    threadId: z.string().min(1),
+    providerThreadId: z.string().min(1),
+    objective: z.string().trim().min(1).max(4_000).optional(),
+    status: z.enum([
+      "active",
+      "paused",
+      "blocked",
+      "usageLimited",
+      "budgetLimited",
+      "complete",
+    ]),
+  })
+  .passthrough();
+
+export const threadGoalSchema = z
+  .object({
+    threadId: z.string().min(1),
+    objective: z.string().min(1).max(4_000),
+    status: z.enum([
+      "active",
+      "paused",
+      "blocked",
+      "usageLimited",
+      "budgetLimited",
+      "complete",
+    ]),
+    tokenBudget: z.number().nullable(),
+    tokensUsed: z.number(),
+    timeUsedSeconds: z.number(),
+    createdAt: z.number(),
+    updatedAt: z.number(),
+  })
+  .passthrough();
+export type ThreadGoal = z.infer<typeof threadGoalSchema>;
+
+export const threadGoalSetResultSchema = z
+  .object({
+    goal: threadGoalSchema,
+  })
+  .passthrough();
+export type ThreadGoalSetResult = z.infer<typeof threadGoalSetResultSchema>;
 
 export const threadNameSetParamsSchema = z
   .object({
@@ -136,6 +188,7 @@ export const skillsConfigureParamsSchema = z
 export const threadIdentityResultSchema = z
   .object({
     providerThreadId: z.string().min(1),
+    providerSessionId: z.string().min(1).optional(),
     sessionRestorable: z.boolean().optional(),
   })
   .passthrough();

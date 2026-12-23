@@ -60,10 +60,13 @@ export type ThreadWaitUnreachableErrorConstructor =
   typeof ThreadWaitUnreachableError;
 
 export class BBSdk implements BbSdk {
+  readonly computerUse: BbSdk["computerUse"];
+  readonly sshConnections: BbSdk["sshConnections"];
   readonly environments: BbSdk["environments"];
   readonly files: BbSdk["files"];
   readonly guide: BbSdk["guide"];
   readonly hosts: BbSdk["hosts"];
+  readonly mcp: BbSdk["mcp"];
   readonly plugins: BbSdk["plugins"];
   readonly projects: BbSdk["projects"];
   readonly providers: BbSdk["providers"];
@@ -78,10 +81,13 @@ export class BBSdk implements BbSdk {
 
   constructor(options: BBSdkOptions = {}) {
     const sdk = createNodeBbSdk(options);
+    this.computerUse = sdk.computerUse;
+    this.sshConnections = sdk.sshConnections;
     this.environments = sdk.environments;
     this.files = sdk.files;
     this.guide = sdk.guide;
     this.hosts = sdk.hosts;
+    this.mcp = sdk.mcp;
     this.plugins = sdk.plugins;
     this.projects = sdk.projects;
     this.providers = sdk.providers;

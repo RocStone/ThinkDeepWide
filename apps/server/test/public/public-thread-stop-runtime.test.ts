@@ -256,6 +256,11 @@ describe("thread runtime stop", () => {
         listQueuedThreadMessages(harness.db, thread.id).map((row) => row.id),
       ).toEqual([pausedMessages[1]!.id]);
       expect(getThread(harness.db, thread.id)?.status).toBe("active");
+      await waitForQueuedCommand(
+        harness,
+        ({ command }) =>
+          command.type === "turn.submit" && command.threadId === thread.id,
+      );
       expect(
         listQueuedThreadCommands(harness, "turn.submit", thread.id),
       ).toHaveLength(1);

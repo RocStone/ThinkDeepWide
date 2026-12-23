@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Host } from "@bb/domain";
+import type { AppLocale, Host } from "@bb/domain";
 import type {
   CliSkillMachineStatus,
   SystemCliSkillsStatusResponse,
@@ -15,8 +15,10 @@ import { InstallCliSkillsDialog } from "@/components/settings/InstallCliSkillsDi
 import { useInstallCliSkills } from "@/hooks/mutations/settings-mutations";
 import { useHosts } from "@/hooks/queries/host-queries";
 import { useCliSkillsStatus } from "@/hooks/queries/system-queries";
+import { appSettingsMessage } from "@/lib/app-i18n";
+import { useAppLocale } from "@/lib/app-locale";
 
-const CLI_SKILLS_SETTING_LABEL = "bb CLI skills";
+const CLI_SKILLS_SETTING_LABEL = "ThinkDeepWide CLI skills" as const;
 
 interface CliSkillsSettingsSectionContentProps {
   hasConnectedMachine: boolean;
@@ -25,29 +27,45 @@ interface CliSkillsSettingsSectionContentProps {
   statusBadge: string | null;
 }
 
-function installDescription(hasConnectedMachine: boolean): string {
+function installDescription(
+  locale: AppLocale,
+  hasConnectedMachine: boolean,
+): string {
   return hasConnectedMachine
-    ? "Install them into ~/.agents/skills and ~/.claude/skills so agents outside bb can use the bb CLI."
-    : "Connect a machine to install them into ~/.agents/skills and ~/.claude/skills.";
+    ? appSettingsMessage(
+        locale,
+        "Install them into ~/.agents/skills and ~/.claude/skills so agents outside ThinkDeepWide can use the ThinkDeepWide CLI.",
+      )
+    : appSettingsMessage(
+        locale,
+        "Connect a machine to install them into ~/.agents/skills and ~/.claude/skills.",
+      );
 }
 
 export function summarizeMachineStatuses(
   statuses: readonly CliSkillMachineStatus[],
+  locale: AppLocale = "en",
 ): string | null {
   const known = statuses.filter((status) => status !== "unknown");
   if (known.length === 0) return null;
   const installed = known.filter((status) => status === "installed").length;
   if (installed === known.length) {
     return known.length > 1
-      ? `Installed on ${known.length} machines`
-      : "Installed";
+      ? appSettingsMessage(locale, "Installed on {count} machines", {
+          count: known.length,
+        })
+      : appSettingsMessage(locale, "Installed");
   }
   if (installed > 0) {
-    return `Installed on ${installed} of ${known.length} machines`;
+    return appSettingsMessage(
+      locale,
+      "Installed on {installed} of {total} machines",
+      { installed, total: known.length },
+    );
   }
   return known.some((status) => status === "outdated")
-    ? "Out of date"
-    : "Not installed";
+    ? appSettingsMessage(locale, "Out of date")
+    : appSettingsMessage(locale, "Not installed");
 }
 
 export function CliSkillsSettingsSectionContent({
@@ -56,12 +74,14 @@ export function CliSkillsSettingsSectionContent({
   pending,
   statusBadge,
 }: CliSkillsSettingsSectionContentProps) {
+  const locale = useAppLocale();
+  const label = appSettingsMessage(locale, CLI_SKILLS_SETTING_LABEL);
   return (
-    <SettingsSection title="Skills">
+    <SettingsSection title={appSettingsMessage(locale, "Skills")}>
       <SettingsWithControl
-        label={CLI_SKILLS_SETTING_LABEL}
+        label={label}
         {...(statusBadge === null ? {} : { labelBadge: statusBadge })}
-        description={installDescription(hasConnectedMachine)}
+        description={installDescription(locale, hasConnectedMachine)}
       >
         <Button
           type="button"
@@ -69,9 +89,14 @@ export function CliSkillsSettingsSectionContent({
           size="sm"
           disabled={!hasConnectedMachine || pending}
           onClick={onOpenPicker}
-          aria-label={`Install ${CLI_SKILLS_SETTING_LABEL}`}
+          aria-label={appSettingsMessage(
+            locale,
+            "Install ThinkDeepWide CLI skills",
+          )}
         >
-          {pending ? "Installing…" : "Install"}
+          {pending
+            ? appSettingsMessage(locale, "Installing…")
+            : appSettingsMessage(locale, "Install")}
         </Button>
       </SettingsWithControl>
     </SettingsSection>
@@ -83,7 +108,7 @@ function reportInstallResults(result: SystemInstallCliSkillsResponse): void {
   const failed = result.results.filter((entry) => !entry.ok);
   if (installed.length > 0) {
     appToast.success(
-      `Installed the bb CLI skills on ${installed
+      `Installed the ThinkDeepWide CLI skills on ${installed
         .map((entry) => entry.hostName)
         .join(", ")}`,
     );
@@ -102,6 +127,7 @@ function statusByHostId(
 }
 
 export function CliSkillsSettingsSection() {
+  const locale = useAppLocale();
   const hostsQuery = useHosts();
   const statusQuery = useCliSkillsStatus();
   const installCliSkills = useInstallCliSkills();
@@ -114,7 +140,7 @@ export function CliSkillsSettingsSection() {
       <CliSkillsSettingsSectionContent
         hasConnectedMachine={hosts.some((host) => host.status === "connected")}
         pending={installCliSkills.isPending}
-        statusBadge={summarizeMachineStatuses([...statuses.values()])}
+        statusBadge={summarizeMachineStatuses([...statuses.values()], locale)}
         onOpenPicker={() => setPickerOpen(true)}
       />
       <InstallCliSkillsDialog

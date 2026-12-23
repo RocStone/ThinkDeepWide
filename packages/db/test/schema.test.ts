@@ -71,7 +71,7 @@ describe("db rebuild schema", () => {
       )
       .all();
 
-    expect(columns).toHaveLength(17);
+    expect(columns).toHaveLength(19);
     expect(columns).toEqual(
       expect.arrayContaining([
         { name: "id", type: "text", notNull: 1, primaryKey: 1 },
@@ -88,6 +88,18 @@ describe("db rebuild schema", () => {
         },
         { name: "plugin_id", type: "text", notNull: 0, primaryKey: 0 },
         { name: "renderer_id", type: "text", notNull: 0, primaryKey: 0 },
+        {
+          name: "computer_use_run_id",
+          type: "text",
+          notNull: 0,
+          primaryKey: 0,
+        },
+        {
+          name: "computer_use_action_id",
+          type: "text",
+          notNull: 0,
+          primaryKey: 0,
+        },
         { name: "status", type: "text", notNull: 1, primaryKey: 0 },
         { name: "payload", type: "text", notNull: 1, primaryKey: 0 },
         { name: "resolution", type: "text", notNull: 0, primaryKey: 0 },

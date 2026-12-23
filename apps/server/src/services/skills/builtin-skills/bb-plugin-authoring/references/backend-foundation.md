@@ -33,12 +33,12 @@ are additive, so registering multiple listeners is supported.
 
 `bb.log.debug|info|warn|error(message: string)` — goes to the server log
 (prefixed `[plugin:<id>]`) and to the per-plugin JSONL file behind
-`bb plugin logs <id> [-n N] [-f]`.
+`tdw plugin logs <id> [-n N] [-f]`.
 
 ### bb.settings
 
 `bb.settings.define(descriptors)` declares settings descriptors (rendered
-in Extensions → Plugins and editable via `bb plugin config <id> set <key>
+in Extensions → Plugins and editable via `tdw plugin config <id> set <key>
 <value>`). Five descriptor types:
 
 ```ts
@@ -100,7 +100,7 @@ descriptors accept finite numbers and render a numeric input; use
 
 `experimental_schema` accepts a synchronous, non-transforming Standard Schema
 validator; Zod schemas qualify. It runs on the server for settings-page
-autosaves, `bb plugin config`, `experimental_set`, and fake-host writes. The
+autosaves, `tdw plugin config`, `experimental_set`, and fake-host writes. The
 first validation issue is shown beneath the field, and the schema is not sent
 to the browser. `experimental_set` accepts only the fields defined by that
 handle, accepts `null` to unset one, fires `onChange`, and returns the handle's
@@ -311,7 +311,7 @@ the server deduplicates and sorts them, owns the generation, and delivers the
 resulting set to the daemon. If an enrolled host is offline, the declaration
 stays dormant on the server and is delivered when a credentialed daemon
 session reconnects. The call fails with an actionable error if the host has no
-bb connect machine enrollment or its connected daemon reports that the local
+tdw connect machine enrollment or its connected daemon reports that the local
 machine credential is missing.
 
 Call `await bb.hosts.ensureSharedPortTunnel(hostId)` to lazily assign and read

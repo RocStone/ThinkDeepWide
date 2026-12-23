@@ -2,14 +2,15 @@ import { eq, isNotNull } from "drizzle-orm";
 import {
   deleteProject,
   getProject,
+  hasIncompleteThreadDeletionCleanups,
   listEnvironments,
+  makeThreadDeletionCleanupsDueForProject,
   markProjectDeleted,
-  markThreadDeleted,
   projects,
   threads,
   type DbQueryConnection,
 } from "@bb/db";
-import type { Environment, Thread, ThreadStatus } from "@bb/domain";
+import type { Environment, Thread } from "@bb/domain";
 import type {
   AppDeps,
   LoggedPendingInteractionWorkSessionDeps,
@@ -26,17 +27,17 @@ import {
 } from "../threads/thread-lifecycle.js";
 import { NotificationBuffer } from "../lib/notification-buffer.js";
 import { emitPluginThreadDeleted } from "../plugins/plugin-thread-events.js";
+import {
+  runThreadDeletionCleanupSweep,
+  tombstoneThreadForDeletion,
+  tombstoneThreadForDeletionInTransaction,
+} from "../threads/thread-deletion-cleanup.js";
 
 interface ProjectDeletionArgs {
   projectId: string;
 }
 
-interface ProjectDeletionThread {
-  deletedAt: number | null;
-  environmentId: string | null;
-  id: string;
-  status: ThreadStatus;
-}
+type ProjectDeletionThread = Thread;
 
 type ProjectDeletionDeps = LoggedPendingInteractionWorkSessionDeps &
   Pick<AppDeps, "terminalSessions">;
@@ -53,19 +54,14 @@ function listProjectDeletionThreads(
   args: ProjectDeletionArgs,
 ): ProjectDeletionThread[] {
   return db
-    .select({
-      deletedAt: threads.deletedAt,
-      environmentId: threads.environmentId,
-      id: threads.id,
-      status: threads.status,
-    })
+    .select()
     .from(threads)
     .where(eq(threads.projectId, args.projectId))
     .all();
 }
 
 function tombstoneProjectThreadsForDeletion(
-  deps: Pick<AppDeps, "db" | "hub">,
+  deps: Pick<AppDeps, "db" | "hub" | "providerRegistry">,
   args: ProjectDeletionArgs,
 ): { deletedThreads: Thread[]; projectThreads: ProjectDeletionThread[] } {
   const notificationBuffer = new NotificationBuffer();
@@ -79,9 +75,14 @@ function tombstoneProjectThreadsForDeletion(
       const threadsForDeletion = listProjectDeletionThreads(tx, args);
       for (const thread of threadsForDeletion) {
         if (thread.deletedAt === null) {
-          const deletedThread = markThreadDeleted(tx, notificationBuffer, {
-            threadId: thread.id,
-          });
+          const deletedThread = tombstoneThreadForDeletionInTransaction(
+            {
+              db: tx,
+              hub: notificationBuffer,
+              providerRegistry: deps.providerRegistry,
+            },
+            thread,
+          );
           if (deletedThread) deletedThreads.push(deletedThread);
         }
       }
@@ -126,6 +127,10 @@ export function beginProjectDeletion(
     projectEnvironments.map((environment) => [environment.id, environment]),
   );
   const { projectThreads } = tombstoneProjectThreadsForDeletion(deps, args);
+  makeThreadDeletionCleanupsDueForProject(deps.db, {
+    now: Date.now(),
+    projectId: args.projectId,
+  });
   for (const thread of projectThreads) {
     const environment = thread.environmentId
       ? (environmentsById.get(thread.environmentId) ?? null)
@@ -178,9 +183,7 @@ export async function advanceProjectDeletion(
       : null;
 
     if (thread.deletedAt === null) {
-      const deletedThread = markThreadDeleted(deps.db, deps.hub, {
-        threadId: thread.id,
-      });
+      const deletedThread = tombstoneThreadForDeletion(deps, thread);
       if (deletedThread) emitPluginThreadDeleted(deletedThread);
     }
     deps.terminalSessions.closeDeletedThreadTerminals({ threadId: thread.id });
@@ -205,9 +208,14 @@ export async function advanceProjectDeletion(
     });
   }
 
+  await runThreadDeletionCleanupSweep(deps, { projectId: args.projectId });
+
   const refreshedEnvironments = listEnvironments(deps.db, args.projectId);
   if (
     hasRemainingProjectThreads(deps, args.projectId) ||
+    hasIncompleteThreadDeletionCleanups(deps.db, {
+      projectId: args.projectId,
+    }) ||
     hasRemainingManagedEnvironments(refreshedEnvironments)
   ) {
     return false;

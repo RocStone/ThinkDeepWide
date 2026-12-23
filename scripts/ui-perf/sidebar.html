@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sidebar resize performance probe</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        background: #111318;
+        color: #eef1f6;
+        font-family:
+          ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      }
+
+      body {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        margin: 0;
+        min-height: 0;
+      }
+
+      header {
+        display: grid;
+        gap: 0.6rem;
+        grid-template-columns: minmax(16rem, 1fr) auto auto auto;
+        padding: 0.75rem;
+      }
+
+      label {
+        align-items: center;
+        display: flex;
+        gap: 0.5rem;
+        min-width: 0;
+      }
+
+      input,
+      button {
+        border: 1px solid #4a5261;
+        border-radius: 0.35rem;
+        color: inherit;
+        font: inherit;
+      }
+
+      input {
+        background: #1b2029;
+        min-width: 0;
+        padding: 0.45rem 0.55rem;
+        width: 100%;
+      }
+
+      button {
+        background: #2b5ca8;
+        cursor: pointer;
+        padding: 0.45rem 0.75rem;
+      }
+
+      button:disabled {
+        cursor: default;
+        opacity: 0.45;
+      }
+
+      #status {
+        border-top: 1px solid #313947;
+        color: #b8c1d0;
+        min-height: 1.2rem;
+        padding: 0.35rem 0.75rem;
+      }
+
+      details {
+        border-top: 1px solid #313947;
+      }
+
+      summary {
+        cursor: pointer;
+        padding: 0.35rem 0.75rem;
+      }
+
+      pre {
+        background: #0b0e13;
+        margin: 0;
+        max-height: 11rem;
+        overflow: auto;
+        padding: 0.75rem;
+        white-space: pre-wrap;
+      }
+
+      iframe {
+        border: 0;
+        flex: 1 1 auto;
+        min-height: 0;
+        width: 100%;
+      }
+
+      @media (max-width: 42rem) {
+        header {
+          grid-template-columns: 1fr 1fr;
+        }
+
+        label {
+          grid-column: 1 / -1;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <label>
+        Same-origin relative path
+        <input id="target-path" value="/" spellcheck="false" />
+      </label>
+      <button id="start" type="button">Start</button>
+      <button id="stop" type="button" disabled>Stop</button>
+      <button id="download" type="button" disabled>Export JSON</button>
+    </header>
+    <div id="status" role="status">
+      Choose a same-origin relative path, then start.
+    </div>
+    <details>
+      <summary>Results JSON</summary>
+      <pre id="results">{}</pre>
+    </details>
+    <iframe id="target" title="Measured application"></iframe>
+
+    <script type="module">
+      import { SidebarDragProbe } from "./sidebar-probe.js";
+
+      const targetPath = document.querySelector("#target-path");
+      const startButton = document.querySelector("#start");
+      const stopButton = document.querySelector("#stop");
+      const downloadButton = document.querySelector("#download");
+      const status = document.querySelector("#status");
+      const results = document.querySelector("#results");
+      const frame = document.querySelector("#target");
+      let running = false;
+      let probe = null;
+
+      function setStatus(message) {
+        status.textContent = message;
+      }
+
+      function render(snapshot) {
+        if (snapshot.status === "recording") return;
+        results.textContent = JSON.stringify(snapshot, null, 2);
+        downloadButton.disabled = !snapshot.drags?.length;
+      }
+
+      function parseRelativePath(value) {
+        const candidate = value.trim() || "/";
+        if (!candidate.startsWith("/") || candidate.startsWith("//")) {
+          throw new Error(
+            "Path must start with one slash, for example / or /projects.",
+          );
+        }
+        const url = new URL(candidate, window.location.origin);
+        if (url.origin !== window.location.origin) {
+          throw new Error("The iframe path must remain on this origin.");
+        }
+        return `${url.pathname}${url.search}${url.hash}`;
+      }
+
+      function detachProbe() {
+        probe?.stop();
+        probe = null;
+      }
+
+      function attachProbe() {
+        if (!running) return;
+        detachProbe();
+        try {
+          const targetWindow = frame.contentWindow;
+          if (!targetWindow)
+            throw new Error("The iframe window is unavailable.");
+          probe = new SidebarDragProbe(targetWindow, render);
+          probe.start();
+          setStatus(
+            "Armed. Drag an existing sidebar or vertical panel handle in the iframe.",
+          );
+        } catch (error) {
+          running = false;
+          startButton.disabled = false;
+          stopButton.disabled = true;
+          setStatus(`Could not arm probe: ${error.message}`);
+        }
+      }
+
+      downloadButton.addEventListener("click", () => {
+        const url = URL.createObjectURL(
+          new Blob([results.textContent], { type: "application/json" }),
+        );
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `splitter-performance-${Date.now()}.json`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      });
+
+      frame.addEventListener("load", attachProbe);
+
+      startButton.addEventListener("click", () => {
+        let path;
+        try {
+          path = parseRelativePath(targetPath.value);
+        } catch (error) {
+          setStatus(error.message);
+          return;
+        }
+        detachProbe();
+        running = true;
+        startButton.disabled = true;
+        stopButton.disabled = false;
+        render({ schemaVersion: 1, status: "loading", drags: [] });
+        setStatus(`Loading ${path}…`);
+        frame.src = path;
+      });
+
+      stopButton.addEventListener("click", () => {
+        running = false;
+        detachProbe();
+        startButton.disabled = false;
+        stopButton.disabled = true;
+        setStatus(
+          "Stopped. Listeners, observers, and animation frames were removed.",
+        );
+      });
+    </script>
+  </body>
+</html>

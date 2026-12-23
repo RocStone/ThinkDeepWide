@@ -1,4 +1,9 @@
 import {
+  createDesktopPublishConfig,
+  createDesktopUpdateReleaseBaseUrl,
+  type DesktopPublishConfig,
+} from "../scripts/desktop-release-channel.mjs";
+import {
   createBbDesktopVersionFeedFileName,
   type BbDesktopVersionFeedPlatform,
 } from "@bb/desktop-contract";
@@ -6,10 +11,11 @@ import {
 type DesktopReleaseChannel = "latest" | "nightly";
 
 interface DesktopReleaseInfo {
-  applicationName: "bb" | "bb Nightly";
+  applicationName: "ThinkDeepWide" | "ThinkDeepWide Nightly";
   channel: DesktopReleaseChannel;
-  iconFileName: "icon.png" | "icon-nightly.png";
+  iconFileName: "thinkdeepwide/icon-1024.png";
   releaseTag: "desktop-latest" | "desktop-nightly";
+  updatesEnabled: boolean;
   updateReleaseBaseUrl: string;
 }
 
@@ -20,11 +26,12 @@ export function createDesktopReleaseInfo(
   const releaseTag = nightly ? "desktop-nightly" : "desktop-latest";
 
   return {
-    applicationName: nightly ? "bb Nightly" : "bb",
+    applicationName: nightly ? "ThinkDeepWide Nightly" : "ThinkDeepWide",
     channel,
-    iconFileName: nightly ? "icon-nightly.png" : "icon.png",
+    iconFileName: "thinkdeepwide/icon-1024.png",
     releaseTag,
-    updateReleaseBaseUrl: `https://github.com/get-bb/bb/releases/download/${releaseTag}/`,
+    updatesEnabled: !nightly,
+    updateReleaseBaseUrl: createDesktopUpdateReleaseBaseUrl(releaseTag),
   };
 }
 
@@ -58,17 +65,11 @@ export function createDesktopUpdateFeedUrl(
   return `${DESKTOP_UPDATE_RELEASE_BASE_URL}${createBbDesktopVersionFeedFileName(platform)}`;
 }
 
-export interface DesktopAutoUpdateFeedConfig {
-  channel: DesktopReleaseChannel;
-  provider: "generic";
-  url: string;
-}
+export type DesktopAutoUpdateFeedConfig = DesktopPublishConfig;
 
-export const DESKTOP_AUTO_UPDATE_FEED_CONFIG: DesktopAutoUpdateFeedConfig = {
-  channel: DESKTOP_RELEASE_CHANNEL,
-  provider: "generic",
-  url: DESKTOP_UPDATE_RELEASE_BASE_URL,
-};
+export const DESKTOP_AUTO_UPDATE_FEED_CONFIG = createDesktopPublishConfig(
+  DESKTOP_RELEASE_CHANNEL,
+);
 
 interface DesktopUpdateSupport {
   autoUpdate: boolean;
@@ -84,7 +85,7 @@ interface ResolveDesktopUpdateSupportArgs {
 export function resolveDesktopUpdateSupport(
   args: ResolveDesktopUpdateSupportArgs,
 ): DesktopUpdateSupport {
-  if (args.platform === "macos") {
+  if (args.platform === "macos" || args.platform === "windows") {
     return { autoUpdate: true, versionCheck: true };
   }
 

@@ -18,6 +18,10 @@ import {
   buildPluginSettingsEntries,
   type PluginSettingsEntry,
 } from "./plugin-settings-entries";
+import {
+  resolveSettingsSurface,
+  type SettingsSurface,
+} from "./settings-surface";
 
 export interface SettingsNavState {
   activeSection: SettingsSectionId | null;
@@ -25,6 +29,7 @@ export interface SettingsNavState {
   activePluginId: string | null;
   pluginEntries: readonly PluginSettingsEntry[];
   sections: readonly SettingsNavSection[];
+  settingsSurface: SettingsSurface;
 }
 
 export function useSettingsNavSections(
@@ -67,7 +72,10 @@ export function useSettingsNavState(): SettingsNavState {
     location.pathname,
   );
   const activeMachineId = machineMatch?.params.hostId ?? null;
-  const sectionParam = sectionMatch?.params.section;
+  const sectionParam =
+    sectionMatch?.params.section === "ssh-connections"
+      ? "machines"
+      : sectionMatch?.params.section;
   const hasUnknownSection =
     sectionParam !== undefined && !isSettingsSectionId(sectionParam);
   const activeSection: SettingsSectionId | null =
@@ -87,11 +95,18 @@ export function useSettingsNavState(): SettingsNavState {
     settingsSections,
   });
 
+  const settingsSurface = resolveSettingsSurface({
+    pluginId: activePluginId,
+    search: location.search,
+    sectionId: activeSection,
+  });
+
   return {
     activePluginId,
     activeSection,
     hasUnknownSection,
     pluginEntries,
     sections,
+    settingsSurface,
   };
 }

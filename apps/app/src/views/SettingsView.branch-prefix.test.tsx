@@ -17,10 +17,16 @@ function renderSection(overrides?: {
 }) {
   return render(
     <GeneralSettingsSection
+      computerUseDisabled={false}
+      computerUseEnabled={false}
       desktopBrowserAvailable={false}
+      language="system"
+      languageDisabled={false}
       managedBranchPrefix={overrides?.managedBranchPrefix ?? "bb/"}
       managedBranchPrefixDisabled={false}
       navigateToThreadAfterCreate={false}
+      onComputerUseEnabledChange={vi.fn()}
+      onLanguageChange={vi.fn()}
       onManagedBranchPrefixChange={
         overrides?.onManagedBranchPrefixChange ?? vi.fn()
       }

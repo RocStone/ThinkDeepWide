@@ -48,6 +48,7 @@ interface ThreadLogCommandOptions {
   format?: string;
   limit?: string;
   afterSeq?: string;
+  throughSeq?: string;
   all?: boolean;
 }
 
@@ -414,6 +415,10 @@ export function registerShowCommand(
       `Maximum entries to print: events for json (oldest first, default ${THREAD_LOG_DEFAULT_EVENT_LIMIT}); user-message turns for minimal/verbose (newest first, default 20, max ${THREAD_LOG_TIMELINE_SEGMENT_LIMIT_MAX})`,
     )
     .option(
+      "--through-seq <seq>",
+      "Show the historical timeline through this sequence (inclusive); minimal/verbose only",
+    )
+    .option(
       "--after-seq <seq>",
       "Return events after this sequence number; json format only",
     )
@@ -434,6 +439,21 @@ export function registerShowCommand(
           throw new Error("--after-seq is only supported with --format json");
         }
 
+        if (opts.throughSeq !== undefined) {
+          if (format === "json")
+            throw new Error(
+              "--through-seq is only supported with minimal/verbose formats",
+            );
+          if (
+            !/^\d+$/.test(opts.throughSeq) ||
+            !Number.isSafeInteger(Number(opts.throughSeq)) ||
+            Number(opts.throughSeq) >= Number.MAX_SAFE_INTEGER
+          ) {
+            throw new Error(
+              "--through-seq must be a non-negative safe integer below Number.MAX_SAFE_INTEGER",
+            );
+          }
+        }
         if (format === "json") {
           const events = opts.all
             ? await listAllThreadLogEvents(sdk, threadId, opts.afterSeq)
@@ -470,6 +490,9 @@ export function registerShowCommand(
         }
         const timelineQuery = {
           threadId,
+          ...(opts.throughSeq === undefined
+            ? {}
+            : { throughSequence: opts.throughSeq }),
           ...(format === "verbose"
             ? { includeNestedRows: "true" as const }
             : {}),

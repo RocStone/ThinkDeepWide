@@ -318,7 +318,7 @@ async function smokeNpxEntrypoint(tarballPath) {
 }
 
 async function packTarball() {
-  const chunkDir = join(packageRoot, "host-daemon", "dist", "bb-chunks");
+  const chunkDir = join(packageRoot, "host-daemon", "dist", "tdw-chunks");
   const liveChunk = readdirSync(chunkDir).find((name) => name.endsWith(".js"));
   if (liveChunk === undefined) {
     throw new Error("Built bb-app has no CLI chunk to exercise");
@@ -348,7 +348,7 @@ async function packTarball() {
     ) {
       throw new Error(`Unexpected npm pack entry: ${stdout}`);
     }
-    const staleChunkPath = `host-daemon/dist/bb-chunks/${staleChunkName}`;
+    const staleChunkPath = `host-daemon/dist/tdw-chunks/${staleChunkName}`;
     if (entry.files.some((file) => file.path === staleChunkPath)) {
       throw new Error(`npm pack included stale CLI chunk ${staleChunkPath}`);
     }
@@ -520,7 +520,7 @@ async function smokeBridgeModelList({
 async function smokeProviderBridgeBundles(packageDir) {
   await smokeBridgeModelList({
     // Claude Code ships its bridge as a plugin artifact (graduation wave 5),
-    // so the packed bundle to smoke is the one `bb plugin build` produced for
+    // so the packed bundle to smoke is the one `tdw plugin build` produced for
     // the builtin plugin, not a daemon-side file. The bridge intentionally
     // relies on the host's Claude CLI for account-scoped discovery; CI does
     // not install that binary, so its explicit unavailable-provider response
@@ -577,7 +577,7 @@ async function smokeProviderBridgeBundles(packageDir) {
   });
   await smokeBridgeModelList({
     // Codex ships its bridge as a plugin artifact (graduation wave 5), so the
-    // packed bundle to smoke is the one `bb plugin build` produced for the
+    // packed bundle to smoke is the one `tdw plugin build` produced for the
     // builtin plugin, not a daemon-side file. The bridge spawns the host's
     // `codex app-server` for model discovery; CI does not install the Codex
     // CLI, so its explicit missing-CLI response is a valid smoke outcome.
@@ -703,8 +703,8 @@ async function smokeHelpCommands(binDir) {
     label: "bb-app help",
   });
   await runCommand({
-    ...createInstalledBinInvocation(binDir, "bb", ["--help"]),
-    label: "bb cli help",
+    ...createInstalledBinInvocation(binDir, "tdw", ["--help"]),
+    label: "tdw cli help",
   });
   await runCommand({
     ...createInstalledBinInvocation(binDir, "bb-server", ["--help"]),
@@ -832,7 +832,7 @@ async function smokeInstalledRepack(installedPackageDir) {
   });
   const [packed] = JSON.parse(stdout);
   if (!Array.isArray(packed?.files)) throw new Error("Invalid npm pack output");
-  const chunkPrefix = "host-daemon/dist/bb-chunks/";
+  const chunkPrefix = "host-daemon/dist/tdw-chunks/";
   const liveChunks = readdirSync(join(installedPackageDir, chunkPrefix))
     .filter((name) => name.endsWith(".js"))
     .map((name) => `${chunkPrefix}${name}`)
@@ -856,13 +856,13 @@ async function smokeBuiltinPluginsRunning({ binDir, cliEnv }) {
   // expected builtin settles into "running".
   while (Date.now() <= deadline) {
     const stdout = await runCommand({
-      ...createInstalledBinInvocation(binDir, "bb", [
+      ...createInstalledBinInvocation(binDir, "tdw", [
         "plugin",
         "list",
         "--json",
       ]),
       env: cliEnv,
-      label: "bb plugin list",
+      label: "tdw plugin list",
     });
     const plugins = JSON.parse(stdout).plugins ?? [];
     const byId = new Map(plugins.map((plugin) => [plugin.id, plugin]));
@@ -935,9 +935,9 @@ async function smokeFullStack(binDir, sdkDir) {
       BB_SERVER_URL: serverUrl,
     };
     await runCommand({
-      ...createInstalledBinInvocation(binDir, "bb", ["status"]),
+      ...createInstalledBinInvocation(binDir, "tdw", ["status"]),
       env: cliEnv,
-      label: "bb cli status",
+      label: "tdw cli status",
     });
     await smokeBuiltinPluginsRunning({ binDir, cliEnv });
     // Keep Awake reconciles even its default disabled state, so reaching this

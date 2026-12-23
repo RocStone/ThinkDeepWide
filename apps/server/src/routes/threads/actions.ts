@@ -1,8 +1,12 @@
 import {
   deleteQueuedThreadMessage,
   getEnvironment,
+  getGitHubActionsAttentionDeliveryByEventSequence,
+  getGitHubActionsMonitor,
+  listStoredEventRowsInRange,
   getQueuedThreadMessage,
   listActiveVisiblePinnedThreadRootsWithPendingInteractionState,
+  listLatestThreadStateEventRowsByThreadIds,
   pinThread,
   reorderPinnedThread,
   reorderQueuedThreadMessage,
@@ -24,9 +28,13 @@ import {
 import type { Hono } from "hono";
 import {
   createStandaloneBuiltinCompactCommandInput,
+  LEGACY_CODEX_GOAL_EXTENSION_KIND,
   type Thread,
   type ThreadQueuedMessage,
+  type ThreadTimelineGoal,
+  type ThreadTimelineGoalStatus,
 } from "@bb/domain";
+import { extractThreadTimelineGoal } from "@bb/thread-view";
 import type { AppDeps } from "../../types.js";
 import { ApiError } from "../../errors.js";
 import { toThreadQueuedMessage } from "../../services/threads/thread-queued-messages.js";
@@ -49,7 +57,10 @@ import {
   ensureThreadIsWritable,
   sendThreadMessage,
 } from "../../services/threads/thread-send.js";
-import { acceptThreadSendRequest } from "../../services/threads/thread-send-request.js";
+import {
+  acceptThreadSendRequest,
+  validateManualThreadCompaction,
+} from "../../services/threads/thread-send-request.js";
 import { editThreadMessage } from "../../services/threads/thread-edit-message.js";
 import { clearThreadContext } from "../../services/threads/thread-context-clear.js";
 import {
@@ -59,6 +70,7 @@ import {
 } from "../../services/threads/thread-commands.js";
 import { getLastProviderThreadId } from "../../services/threads/thread-events.js";
 import { stopThreadForCurrentState } from "../../services/threads/thread-lifecycle.js";
+import { toThreadEventWithMeta } from "../../services/threads/timeline.js";
 import {
   getThreadPromptBannerActivity,
   toThreadListEntryResponses,
@@ -78,6 +90,33 @@ import {
   LIVE_DAEMON_COMMAND_TIMEOUT_MS,
   runLiveHostCommand,
 } from "../../services/hosts/live-command.js";
+
+import { requireWorkspaceCommandTarget } from "../../services/environments/workspace-command-target.js";
+import { callHostOnlineRpc } from "../../services/hosts/online-rpc.js";
+import { parseStoredEvent } from "../../services/threads/thread-data.js";
+import {
+  registerGitHubActionsMonitorInTransaction,
+  requestGitHubActionsMonitor,
+} from "../../services/github-actions/monitor.js";
+
+function parseGitHubActionsAttentionSequence(value: string): number {
+  if (!/^[1-9][0-9]*$/u.test(value)) {
+    throw new ApiError(
+      400,
+      "invalid_request",
+      "GitHub Actions attention sequence must be a positive integer",
+    );
+  }
+  const sequence = Number(value);
+  if (!Number.isSafeInteger(sequence)) {
+    throw new ApiError(
+      400,
+      "invalid_request",
+      "GitHub Actions attention sequence is out of range",
+    );
+  }
+  return sequence;
+}
 
 function toQueuedMessageOrderResponse(
   result: ReorderQueuedThreadMessageResult,
@@ -121,25 +160,84 @@ function toQueuedMessageOrderResponse(
   }
 }
 
+function getThreadGoalProjection(
+  deps: AppDeps,
+  threadId: string,
+): ThreadTimelineGoal | null {
+  const row = listLatestThreadStateEventRowsByThreadIds(deps.db, {
+    threadIds: [threadId],
+    kind: LEGACY_CODEX_GOAL_EXTENSION_KIND,
+  })[0];
+  if (row === undefined) {
+    return null;
+  }
+  return extractThreadTimelineGoal([toThreadEventWithMeta(row)]);
+}
+
+async function setProviderThreadGoal(
+  deps: AppDeps,
+  args: {
+    objective?: string;
+    status: ThreadTimelineGoalStatus;
+    thread: Thread;
+  },
+): Promise<ThreadTimelineGoal> {
+  const environment = await requireThreadCommandEnvironment(deps, {
+    thread: args.thread,
+  });
+  const execution = await buildExecutionOptions(
+    deps,
+    {},
+    { threadId: args.thread.id },
+  );
+  const preparedRuntimeCommand = await prepareTurnSubmitCommandPayload(deps, {
+    environment,
+    execution,
+    input: [],
+    permissionEscalation: "deny",
+    target: { mode: "auto", expectedTurnId: null },
+    thread: args.thread,
+  });
+  const commandContext = {
+    environmentId: environment.id,
+    threadId: args.thread.id,
+    status: args.status,
+    options: preparedRuntimeCommand.options,
+    resumeContext: preparedRuntimeCommand.resumeContext,
+    bridgeLaunch: preparedRuntimeCommand.bridgeLaunch,
+  };
+  const result = await runLiveHostCommand(deps, {
+    command:
+      args.objective === undefined
+        ? { ...commandContext, type: "thread.goal.status.set" as const }
+        : {
+            ...commandContext,
+            type: "thread.goal.set" as const,
+            objective: args.objective,
+          },
+    hostId: environment.hostId,
+    timeoutMs: LIVE_DAEMON_COMMAND_TIMEOUT_MS,
+  });
+  const goal = getThreadGoalProjection(deps, args.thread.id);
+  if (
+    !result.confirmed ||
+    goal === null ||
+    goal.objective !== result.goal.objective
+  ) {
+    throw new ApiError(
+      409,
+      "invalid_request",
+      "The provider did not confirm the Goal update",
+    );
+  }
+  return goal;
+}
+
 async function compactThreadContext(
   deps: AppDeps,
   thread: Thread,
 ): Promise<void> {
-  ensureThreadIsWritable(thread);
-  if (!deps.providerRegistry.supportsManualCompaction(thread.providerId)) {
-    throw new ApiError(
-      409,
-      "invalid_request",
-      `Provider "${thread.providerId}" does not support manual context compaction`,
-    );
-  }
-  if (thread.status !== "idle" && thread.status !== "error") {
-    throw new ApiError(
-      409,
-      "invalid_request",
-      "Context can only be compacted while the thread is idle or errored",
-    );
-  }
+  validateManualThreadCompaction(deps, thread);
 
   const environment = await requireThreadCommandEnvironment(deps, { thread });
   await sendThreadMessage(deps, {
@@ -222,7 +320,7 @@ function assertPinnedThreadOrderResult(
 }
 
 export function registerThreadActionRoutes(app: Hono, deps: AppDeps): void {
-  const { post, patch, del } = typedRoutes<PublicApiSchema>(app, {
+  const { get, post, patch, del } = typedRoutes<PublicApiSchema>(app, {
     onValidationError: (msg) => new ApiError(400, "invalid_request", msg),
   });
   const routes = publicApiRoutes.threads;
@@ -251,6 +349,96 @@ export function registerThreadActionRoutes(app: Hono, deps: AppDeps): void {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
     ensureThreadIsWritable(thread);
     const result = await retryFailedTurn(deps, { request: payload, thread });
+    return context.json(result);
+  });
+
+  post(routes.push, async (context) => {
+    const thread = requirePublicThread(deps.db, context.req.param("id"));
+    const environment = await requireThreadCommandEnvironment(deps, {
+      thread,
+    });
+    const target = requireWorkspaceCommandTarget(environment);
+    const result = await runLiveHostCommand(deps, {
+      command: {
+        type: "workspace.push",
+        environmentId: target.environmentId,
+        workspaceContext: target.workspaceContext,
+      },
+      hostId: target.hostId,
+      timeoutMs: LIVE_DAEMON_COMMAND_TIMEOUT_MS,
+    });
+    deps.db.transaction(
+      (tx) => {
+        registerGitHubActionsMonitorInTransaction(tx, {
+          branch: result.branch,
+          commitSha: result.commitSha,
+          hostId: target.hostId,
+          repository: result.repository,
+          threadId: thread.id,
+        });
+      },
+      { behavior: "immediate" },
+    );
+    requestGitHubActionsMonitor(deps, thread.id);
+    return context.json(result);
+  });
+
+  post(routes.githubActionsAttentionDetails, async (context) => {
+    const thread = requirePublicThread(deps.db, context.req.param("id"));
+    const sourceSeq = parseGitHubActionsAttentionSequence(
+      context.req.param("sourceSeq"),
+    );
+    const delivery = getGitHubActionsAttentionDeliveryByEventSequence(deps.db, {
+      eventSequence: sourceSeq,
+      threadId: thread.id,
+    });
+    const [row] = listStoredEventRowsInRange(deps.db, {
+      seqStart: sourceSeq,
+      seqEnd: sourceSeq,
+      threadId: thread.id,
+    });
+    if (!delivery || !row) {
+      throw new ApiError(
+        404,
+        "invalid_request",
+        "CI attention event not found",
+      );
+    }
+    const event = parseStoredEvent(row);
+    if (
+      event.type !== "system/github-actions/attention" ||
+      event.repository !== delivery.repository ||
+      event.branch !== delivery.branch ||
+      event.commitSha !== delivery.commitSha ||
+      event.runId !== delivery.runId ||
+      event.attempt !== delivery.attempt ||
+      event.conclusion !== delivery.conclusion ||
+      event.runUrl !== delivery.runUrl
+    ) {
+      throw new ApiError(
+        404,
+        "invalid_request",
+        "CI attention event not found",
+      );
+    }
+    const monitor = getGitHubActionsMonitor(deps.db, {
+      branch: delivery.branch,
+      commitSha: delivery.commitSha,
+      repository: delivery.repository,
+      threadId: thread.id,
+    });
+    if (!monitor) {
+      throw new ApiError(404, "invalid_request", "CI monitor not found");
+    }
+    const result = await callHostOnlineRpc(deps, {
+      command: {
+        type: "github.actions_run_details",
+        repository: delivery.repository,
+        runId: delivery.runId,
+      },
+      hostId: monitor.hostId,
+      timeoutMs: 30_000,
+    });
     return context.json(result);
   });
 
@@ -477,6 +665,104 @@ export function registerThreadActionRoutes(app: Hono, deps: AppDeps): void {
       );
     }
     return context.json({ ok: true });
+  });
+
+  get(routes.goal, (context) => {
+    const thread = requirePublicThread(deps.db, context.req.param("id"));
+    return context.json({ goal: getThreadGoalProjection(deps, thread.id) });
+  });
+
+  post(routes.setGoal, async (context, payload) => {
+    const thread = requirePublicThread(deps.db, context.req.param("id"));
+    if (thread.providerId !== "codex") {
+      throw new ApiError(
+        409,
+        "invalid_request",
+        "This provider does not support Goals",
+      );
+    }
+    if (getThreadGoalProjection(deps, thread.id) !== null) {
+      throw new ApiError(
+        409,
+        "invalid_request",
+        "This Thread already has a Goal",
+      );
+    }
+    const goal = await setProviderThreadGoal(deps, {
+      objective: payload.objective,
+      status: payload.status,
+      thread,
+    });
+    return context.json({ goal, changed: true });
+  });
+
+  patch(routes.editGoal, async (context, payload) => {
+    const thread = requirePublicThread(deps.db, context.req.param("id"));
+    if (thread.providerId !== "codex") {
+      throw new ApiError(
+        409,
+        "invalid_request",
+        "This provider does not support Goals",
+      );
+    }
+    const currentGoal = getThreadGoalProjection(deps, thread.id);
+    if (currentGoal === null) {
+      throw new ApiError(
+        409,
+        "invalid_request",
+        "This Thread has no Goal to edit",
+      );
+    }
+    if (currentGoal.sourceSeq !== payload.expectedSourceSeq) {
+      throw new ApiError(
+        409,
+        "invalid_request",
+        "The Goal changed after editing started; review the latest Goal and retry",
+      );
+    }
+    if (currentGoal.objective === payload.objective) {
+      return context.json({ goal: currentGoal, changed: false });
+    }
+    const goal = await setProviderThreadGoal(deps, {
+      objective: payload.objective,
+      status: currentGoal.status,
+      thread,
+    });
+    return context.json({ goal, changed: true });
+  });
+
+  patch(routes.setGoalStatus, async (context, payload) => {
+    const thread = requirePublicThread(deps.db, context.req.param("id"));
+    if (thread.providerId !== "codex") {
+      throw new ApiError(
+        409,
+        "invalid_request",
+        "This provider does not support Goals",
+      );
+    }
+    const currentGoal = getThreadGoalProjection(deps, thread.id);
+    if (currentGoal === null) {
+      throw new ApiError(
+        409,
+        "invalid_request",
+        "This Thread has no Goal to control",
+      );
+    }
+    if (currentGoal.sourceSeq !== payload.expectedSourceSeq) {
+      throw new ApiError(
+        409,
+        "invalid_request",
+        "The Goal changed before its status could be updated; review the latest Goal and retry",
+      );
+    }
+    if (currentGoal.status === payload.status) {
+      return context.json({ goal: currentGoal, changed: false });
+    }
+    const goal = await setProviderThreadGoal(deps, {
+      status: payload.status,
+      thread,
+    });
+    return context.json({ goal, changed: true });
   });
 
   post(routes.open, (context, payload) => {

@@ -108,6 +108,67 @@ export function resolveProjectSourceWorktreeDisabledReason(
   }
 }
 
+function hostHasProjectSource(
+  projectSources: readonly ProjectSource[],
+  hostId: string,
+): boolean {
+  return (
+    findLocalPathProjectSourceForHost(projectSources, hostId) !== undefined
+  );
+}
+
+function resolveWorkspaceHostId({
+  isProjectless,
+  knownHostIds,
+  preferredHostId,
+  primaryHostId,
+  projectSources,
+}: {
+  isProjectless: boolean;
+  knownHostIds: ReadonlySet<string>;
+  preferredHostId: string | null;
+  primaryHostId: string;
+  projectSources: readonly ProjectSource[];
+}): string | null {
+  if (isProjectless) {
+    if (preferredHostId !== null && knownHostIds.has(preferredHostId)) {
+      return preferredHostId;
+    }
+    return knownHostIds.has(primaryHostId) ? primaryHostId : null;
+  }
+
+  if (
+    preferredHostId !== null &&
+    knownHostIds.has(preferredHostId) &&
+    hostHasProjectSource(projectSources, preferredHostId)
+  ) {
+    return preferredHostId;
+  }
+
+  if (
+    knownHostIds.has(primaryHostId) &&
+    hostHasProjectSource(projectSources, primaryHostId)
+  ) {
+    return primaryHostId;
+  }
+
+  const defaultSource = projectSources.find(
+    (source) =>
+      source.type === "local_path" &&
+      source.isDefault &&
+      knownHostIds.has(source.hostId),
+  );
+  if (defaultSource !== undefined) {
+    return defaultSource.hostId;
+  }
+
+  const anySource = projectSources.find(
+    (source) =>
+      source.type === "local_path" && knownHostIds.has(source.hostId),
+  );
+  return anySource?.hostId ?? null;
+}
+
 export function resolveRootComposeEffectiveEnvironmentValue({
   environmentSelectionValue,
   isProjectless,
@@ -122,30 +183,34 @@ export function resolveRootComposeEffectiveEnvironmentValue({
   }
 
   const parsedSelection = parseEnvironmentValue(environmentSelectionValue);
+  const preferredHostId =
+    parsedSelection?.type === "host" ? parsedSelection.hostId : null;
+  const workspaceHostId = resolveWorkspaceHostId({
+    isProjectless,
+    knownHostIds,
+    preferredHostId,
+    primaryHostId,
+    projectSources,
+  });
+  const fallbackMode =
+    isProjectless || parsedSelection?.type !== "host"
+      ? "local"
+      : parsedSelection.mode;
+  const fallbackHostValue =
+    workspaceHostId === null
+      ? ""
+      : encodeHostValue(workspaceHostId, fallbackMode);
 
   if (
     parsedSelection?.type === "host" &&
-    knownHostIds.has(parsedSelection.hostId)
+    workspaceHostId !== null &&
+    parsedSelection.hostId === workspaceHostId
   ) {
     if (isProjectless) {
       return encodeHostValue(parsedSelection.hostId, "local");
     }
-    if (
-      findLocalPathProjectSourceForHost(
-        projectSources,
-        parsedSelection.hostId,
-      ) !== undefined
-    ) {
-      return environmentSelectionValue;
-    }
+    return environmentSelectionValue;
   }
-  const canUseHostWorkspace =
-    isProjectless ||
-    findLocalPathProjectSourceForHost(projectSources, primaryHostId) !==
-      undefined;
-  const fallbackHostValue = canUseHostWorkspace
-    ? encodeHostValue(primaryHostId, "local")
-    : "";
 
   if (isProjectless) {
     return fallbackHostValue;
@@ -169,12 +234,12 @@ export function resolveRootComposeEffectiveEnvironmentValue({
       : fallbackHostValue;
   }
 
-  if (!canUseHostWorkspace) {
+  if (workspaceHostId === null) {
     return "";
   }
 
   if (parsedSelection?.type === "host") {
-    return encodeHostValue(primaryHostId, parsedSelection.mode);
+    return encodeHostValue(workspaceHostId, parsedSelection.mode);
   }
 
   return fallbackHostValue;

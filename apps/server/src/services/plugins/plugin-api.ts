@@ -13,6 +13,7 @@ import {
 import {
   PLUGIN_INTERACTION_MAX_PAYLOAD_BYTES,
   PLUGIN_INTERACTION_MAX_TITLE_LENGTH,
+  type AppLocale,
   type JsonValue,
 } from "@bb/domain";
 import type {
@@ -39,6 +40,7 @@ import type {
   PluginKvStorage,
   PluginLogger,
   PluginMentionItem,
+  PluginMentionResolveContext,
   PluginMentionSearchContext,
   PluginMentionTrigger,
   PluginAiServiceDeclaration,
@@ -103,6 +105,7 @@ import type {
   NormalizedPluginProviderDeclaration,
 } from "@get-bb/plugin-sdk/internal/host-policy";
 import type { BbSdk, ThreadForkArgs, ThreadSpawnArgs } from "@bb/sdk";
+import type { ForkThreadRequest, ThreadResponse } from "@bb/server-contract";
 import type { ServerLogger } from "../../types.js";
 import type { PluginInteractionResult } from "../interactions/pending-interactions.js";
 import { appendPluginLogLine } from "./plugin-log.js";
@@ -199,6 +202,7 @@ export { RESERVED_AGENT_TOOL_NAMES };
 interface PluginMentionProviderRecord {
   id: string;
   label: string;
+  experimentalLabelByLocale?: Readonly<Partial<Record<AppLocale, string>>>;
   triggers: readonly PluginMentionTrigger[];
   search: (
     ctx: PluginMentionSearchContext,
@@ -206,6 +210,42 @@ interface PluginMentionProviderRecord {
   resolve: (
     itemId: string,
   ) => { context: string } | Promise<{ context: string }>;
+  experimentalResolveMany?: (
+    itemIds: readonly string[],
+    context: PluginMentionResolveContext,
+  ) => { context: string } | Promise<{ context: string }>;
+}
+
+function normalizeMentionProviderLabelByLocale(
+  providerId: string,
+  value: unknown,
+): Readonly<Partial<Record<AppLocale, string>>> | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(
+      `mention provider "${providerId}" experimental_labelByLocale must be an object`,
+    );
+  }
+  const source = value as Record<string, unknown>;
+  for (const locale of Object.keys(source)) {
+    if (locale !== "en" && locale !== "zh-Hans") {
+      throw new Error(
+        `mention provider "${providerId}" experimental_labelByLocale has unsupported locale ${JSON.stringify(locale)}`,
+      );
+    }
+  }
+  const labels: Partial<Record<AppLocale, string>> = {};
+  for (const locale of ["en", "zh-Hans"] as const) {
+    const label = source[locale];
+    if (label === undefined) continue;
+    if (typeof label !== "string" || label.trim().length === 0) {
+      throw new Error(
+        `mention provider "${providerId}" experimental_labelByLocale.${locale} must be a non-empty string`,
+      );
+    }
+    labels[locale] = label.trim();
+  }
+  return labels;
 }
 
 export interface PluginBackgroundServiceRecord {
@@ -304,20 +344,27 @@ export type PluginProviderEnvHealthResolver = (
   | null
   | Promise<ExperimentalPluginProviderEnvHealth | null>;
 
-function wrapSdkForPlugin(sdk: BbSdk, pluginId: string): BbSdk {
+function wrapSdkForPlugin(
+  sdk: BbSdk,
+  pluginId: string,
+  forkThread?: (request: ForkThreadRequest) => Promise<ThreadResponse>,
+): BbSdk {
   return {
     ...sdk,
     threads: {
       ...sdk.threads,
       fork(args: ThreadForkArgs) {
         const origin = args.origin ?? "plugin";
-        return sdk.threads.fork({
+        const request: ForkThreadRequest = {
           ...args,
           origin,
+          visibility: args.visibility ?? "visible",
           ...(origin === "plugin"
             ? { originPluginId: args.originPluginId ?? pluginId }
             : {}),
-        });
+        };
+        if (forkThread) return forkThread(request);
+        return sdk.threads.fork(request);
       },
       spawn(args: ThreadSpawnArgs) {
         const origin = args.origin ?? "plugin";
@@ -429,6 +476,7 @@ export function createPluginApi(options: {
    * itself belong to the queue; this only asks for it.
    */
   requestQueueDrain: () => void;
+  forkThread?: (request: ForkThreadRequest) => Promise<ThreadResponse>;
   /**
    * The names this plugin's manifest declares under
    * `bb.branding.experimental_icons`: what a namespaced glyph
@@ -444,6 +492,91 @@ export function createPluginApi(options: {
     timeoutMs: number;
     signal?: AbortSignal;
   }) => Promise<PluginInteractionResult>;
+  startQuickSummaryJob?: (args: {
+    acceptedSendId: string;
+    nodeId: string;
+    pluginId: string;
+    providerTurnId: string;
+    threadId: string;
+  }) =>
+    | "pending"
+    | "running"
+    | "succeeded"
+    | "failed"
+    | "timed-out"
+    | "skipped"
+    | "cancelled";
+  cancelQuickSummaryJobsForThread?: (args: {
+    pluginId: string;
+    threadId: string;
+  }) => number;
+  cancelPluginHelperJobsForNodes?: (args: {
+    nodeIds: readonly string[];
+    pluginId: string;
+    reason: string;
+  }) => number;
+  getQuickSummaryJob?: (args: {
+    acceptedSendId: string;
+    nodeId: string;
+    pluginId: string;
+  }) => {
+    fallbackSummary: string | null;
+    model: string | null;
+    state:
+      | "pending"
+      | "running"
+      | "succeeded"
+      | "failed"
+      | "timed-out"
+      | "skipped"
+      | "cancelled";
+    summary: string | null;
+    usage: {
+      cachedInputTokens: number | null;
+      inputTokens: number | null;
+      outputTokens: number | null;
+      totalTokens: number | null;
+    };
+  } | null;
+  startFinalEnrichmentJob?: (args: {
+    acceptedSendId: string;
+    completedSequence: number;
+    nodeId: string;
+    pluginId: string;
+    providerTurnId: string;
+    threadId: string;
+  }) =>
+    | "pending"
+    | "running"
+    | "succeeded"
+    | "failed"
+    | "timed-out"
+    | "skipped"
+    | "cancelled";
+  getFinalEnrichmentJob?: (args: {
+    acceptedSendId: string;
+    nodeId: string;
+    pluginId: string;
+  }) => {
+    detail: string | null;
+    labelCandidates: string[];
+    model: string | null;
+    state:
+      | "pending"
+      | "running"
+      | "succeeded"
+      | "failed"
+      | "timed-out"
+      | "skipped"
+      | "cancelled";
+    summary: string | null;
+    usage: {
+      cachedInputTokens: number | null;
+      inputTokens: number | null;
+      outputTokens: number | null;
+      totalTokens: number | null;
+    };
+  } | null;
   ensureSharedPortTunnel: PluginHosts["ensureSharedPortTunnel"];
   validateSharedPortDeclaration: (
     hostId: string,
@@ -495,6 +628,12 @@ export function createPluginApi(options: {
     requestQueueDrain,
     declaredIconNames,
     requestInteraction,
+    startQuickSummaryJob,
+    cancelQuickSummaryJobsForThread,
+    cancelPluginHelperJobsForNodes,
+    getQuickSummaryJob,
+    startFinalEnrichmentJob,
+    getFinalEnrichmentJob,
     ensureSharedPortTunnel,
     validateSharedPortDeclaration,
     declareSharedPorts,
@@ -520,6 +659,8 @@ export function createPluginApi(options: {
   };
   const databaseHandles: Database.Database[] = [];
   const threadEventHandlers: PluginThreadEventHandlers = {
+    "experimental_thread.turnAccepted": [],
+    "experimental_thread.turnCompleted": [],
     "thread.created": [],
     "thread.active": [],
     "thread.idle": [],
@@ -1116,7 +1257,9 @@ export function createPluginApi(options: {
       let parse: PluginAgentToolRecord["parse"];
       if (isZodSchemaLike(parameters)) {
         try {
-          inputSchema = zodSchemaToJsonSchema(parameters);
+          inputSchema = JSON.parse(
+            JSON.stringify(zodSchemaToJsonSchema(parameters)),
+          );
         } catch (error) {
           throw new Error(
             `tool "${name}" parameters look like a zod schema but could not be converted to JSON Schema (${
@@ -1221,12 +1364,35 @@ export function createPluginApi(options: {
           `mention provider "${id}" must provide a resolve(itemId) function`,
         );
       }
+      if (
+        provider.experimental_resolveMany !== undefined &&
+        typeof provider.experimental_resolveMany !== "function"
+      ) {
+        throw new Error(
+          `mention provider "${id}" experimental_resolveMany must be a function`,
+        );
+      }
+      const experimentalLabelByLocale = normalizeMentionProviderLabelByLocale(
+        id,
+        provider.experimental_labelByLocale,
+      );
       mentionProviders.push({
         id,
         label: provider.label.trim(),
+        ...(experimentalLabelByLocale === undefined
+          ? {}
+          : {
+              experimentalLabelByLocale,
+            }),
         triggers: normalizeMentionProviderTriggers(id, provider.triggers),
         search: provider.search.bind(provider),
         resolve: provider.resolve.bind(provider),
+        ...(provider.experimental_resolveMany === undefined
+          ? {}
+          : {
+              experimentalResolveMany:
+                provider.experimental_resolveMany.bind(provider),
+            }),
       });
     },
   };
@@ -1519,6 +1685,62 @@ export function createPluginApi(options: {
     providers,
     ui,
     events,
+    experimental_helperJobs: {
+      startQuickSummary(input) {
+        assertLive();
+        if (!startQuickSummaryJob) {
+          throw new Error(
+            "Server-owned helper jobs are unavailable in this host",
+          );
+        }
+        return startQuickSummaryJob({ ...input, pluginId });
+      },
+      cancelForThread(input) {
+        assertLive();
+        if (!cancelQuickSummaryJobsForThread) {
+          throw new Error(
+            "Server-owned helper jobs are unavailable in this host",
+          );
+        }
+        return cancelQuickSummaryJobsForThread({ ...input, pluginId });
+      },
+      experimental_cancelForNodes(input) {
+        assertLive();
+        if (!cancelPluginHelperJobsForNodes) {
+          throw new Error(
+            "Server-owned helper jobs are unavailable in this host",
+          );
+        }
+        return cancelPluginHelperJobsForNodes({ ...input, pluginId });
+      },
+      getQuickSummary(input) {
+        assertLive();
+        if (!getQuickSummaryJob) {
+          throw new Error(
+            "Server-owned helper jobs are unavailable in this host",
+          );
+        }
+        return getQuickSummaryJob({ ...input, pluginId });
+      },
+      startFinalEnrichment(input) {
+        assertLive();
+        if (!startFinalEnrichmentJob) {
+          throw new Error(
+            "Server-owned helper jobs are unavailable in this host",
+          );
+        }
+        return startFinalEnrichmentJob({ ...input, pluginId });
+      },
+      getFinalEnrichment(input) {
+        assertLive();
+        if (!getFinalEnrichmentJob) {
+          throw new Error(
+            "Server-owned helper jobs are unavailable in this host",
+          );
+        }
+        return getFinalEnrichmentJob({ ...input, pluginId });
+      },
+    },
     experimental_hooks,
     status,
     server,
@@ -1533,7 +1755,7 @@ export function createPluginApi(options: {
             "use it inside handlers, services, or timers, not at factory load time",
         );
       }
-      wrappedSdk ??= wrapSdkForPlugin(sdk, pluginId);
+      wrappedSdk ??= wrapSdkForPlugin(sdk, pluginId, options.forkThread);
       return wrappedSdk;
     },
     onDispose(hook) {

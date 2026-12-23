@@ -129,10 +129,12 @@ function readAccountEmail(): string | null {
 }
 
 export interface AcpMaintenanceDialect {
-  loginCommand: string;
+  loginCommand: string | null;
   installer(): { command: string; args: string[]; displayCommand: string };
   readAccount(): Promise<{ email: string | null } | null>;
   readUsage(): Promise<ProviderUsageResult>;
+  canInstall?: boolean;
+  canUpdate?: boolean;
 }
 
 function healthResult(args: {
@@ -143,6 +145,8 @@ function healthResult(args: {
   statusMessage?: string | null;
 }): ProviderHealthResult {
   const maintained = args.maintenance !== undefined;
+  const allowsInstall = args.maintenance?.canInstall !== false;
+  const allowsUpdate = args.maintenance?.canUpdate !== false;
   return {
     supported: true,
     health: {
@@ -152,8 +156,9 @@ function healthResult(args: {
       planLabel: null,
       installedVersion: args.installedVersion ?? null,
       minimumSupportedVersion: null,
-      canInstall: maintained,
-      canUpdate: maintained && args.status !== "not_installed",
+      canInstall: maintained && allowsInstall,
+      canUpdate:
+        maintained && allowsUpdate && args.status !== "not_installed",
       loginCommand: args.maintenance?.loginCommand ?? null,
     },
   };

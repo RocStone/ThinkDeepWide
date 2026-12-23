@@ -15,7 +15,9 @@
  * Failures are part of the result, not thrown: a thrown error reaches core as
  * an opaque transport failure, while a `{ ok: false, code }` result lets core
  * apply its retry and fallback policy (timeouts and rate limits fall back to
- * the configured fallback model; auth failures do not).
+ * the configured fallback model; auth failures do not). A successful inference
+ * may include `usage`; omission means accounting was not reported, never a
+ * fake zero.
  */
 import { z } from "zod";
 import { jsonObjectSchema } from "@bb/domain";
@@ -65,12 +67,25 @@ export type ExperimentalAiInferenceCompleteInput = z.infer<
   typeof experimental_aiInferenceCompleteInputSchema
 >;
 
+export const experimental_aiInferenceUsageSchema = z
+  .object({
+    cachedInputTokens: z.number().int().nonnegative().nullable(),
+    inputTokens: z.number().int().nonnegative().nullable(),
+    outputTokens: z.number().int().nonnegative().nullable(),
+    totalTokens: z.number().int().nonnegative().nullable(),
+  })
+  .strict();
+export type ExperimentalAiInferenceUsage = z.infer<
+  typeof experimental_aiInferenceUsageSchema
+>;
+
 export const experimental_aiInferenceCompleteOutputSchema = z.union([
   z
     .object({
       ok: z.literal(true),
       model: z.string().min(1),
       value: jsonObjectSchema,
+      usage: experimental_aiInferenceUsageSchema.optional(),
     })
     .strict(),
   failureSchema,

@@ -393,6 +393,19 @@ function formatRow(
     case "work":
       return formatWorkRow(row, context);
     case "system":
+      if (row.systemKind === "github-actions-attention") {
+        return [
+          rowHeader("GitHub Actions failed", context),
+          dim(
+            indentBlock(
+              `${row.repository} ${row.branch} ${row.commitSha} run ${row.runId} attempt ${row.attempt}`,
+              "  ",
+            ),
+            context.color,
+          ),
+          dim(indentBlock(row.runUrl, "  "), context.color),
+        ].join("\n");
+      }
       if (row.systemKind === "reconnect") {
         return rowHeader(row.title, context);
       }

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { PendingInteraction, PendingInteractionPayload } from "@bb/domain";
+import type {
+  ComputerUsePendingInteraction,
+  PendingInteraction,
+  PendingInteractionPayload,
+} from "@bb/domain";
 import {
   buildPendingInteractionApprovalResolution,
   formatPendingInteractionApprovalResolutionOutcome,
@@ -31,6 +35,46 @@ function createInteraction(
     default:
       return { ...base, payload };
   }
+}
+
+function createComputerUseInteraction(): ComputerUsePendingInteraction {
+  const proposal = {
+    kind: "scroll" as const,
+    target: {
+      appId: "com.apple.Safari",
+      appDisplayName: "Safari",
+    },
+    elementIndex: "7",
+    expectedElementText: "Research results",
+    direction: "down" as const,
+    pages: 0.25 as const,
+  };
+  return {
+    id: "pint_computer_use",
+    threadId: "thr_123",
+    turnId: "turn_123",
+    origin: {
+      kind: "computer_use",
+      actionId: "cua_123",
+      runId: "cur_123",
+    },
+    status: "pending",
+    payload: {
+      kind: "approval",
+      subject: {
+        kind: "computer_use",
+        actionId: "cua_123",
+        runId: "cur_123",
+        proposal,
+      },
+      reason: "Allow BB to scroll Safari?",
+      availableDecisions: ["allow_once", "deny"],
+    },
+    resolution: null,
+    statusReason: null,
+    createdAt: 1,
+    resolvedAt: null,
+  };
 }
 
 describe("pending interaction formatting", () => {
@@ -142,6 +186,22 @@ describe("pending interaction formatting", () => {
         network: { enabled: true },
         fileSystem: null,
       },
+    });
+  });
+
+  it("shows the exact approved Computer Use target and grants no reusable permission", () => {
+    const interaction = createComputerUseInteraction();
+
+    expect(formatPendingInteractionSubjectDetailLines(interaction)).toEqual([
+      "App: Safari (com.apple.Safari)",
+      "Action: Scroll down by 0.25 page",
+      "Target: [7] Research results",
+    ]);
+    expect(
+      buildPendingInteractionApprovalResolution(interaction, "allow_once"),
+    ).toEqual({
+      decision: "allow_once",
+      grantedPermissions: null,
     });
   });
 });

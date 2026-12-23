@@ -2,8 +2,14 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 import {
+  createComputerUseAction,
+  createComputerUseRun,
   events as eventTable,
+  getComputerUseAction,
+  getComputerUseRun,
   pendingInteractions as pendingInteractionTable,
+  updateComputerUseActionState,
+  updateComputerUseRunState,
 } from "@bb/db";
 import type { PendingInteractionCreate } from "@bb/domain";
 import { handleHostSessionOpened } from "../../src/internal/session-owner-side-effects.js";
@@ -79,7 +85,257 @@ function requestPluginInteraction(
   });
 }
 
+function seedComputerUseAction(deps: AppDeps, suffix: string) {
+  const { host } = seedHostSession(deps, {
+    id: `host-computer-use-${suffix}`,
+  });
+  const { project } = seedProjectWithSource(deps, { hostId: host.id });
+  const environment = seedEnvironment(deps, {
+    hostId: host.id,
+    projectId: project.id,
+  });
+  const thread = seedThread(deps, {
+    projectId: project.id,
+    environmentId: environment.id,
+  });
+  seedTurnStarted(deps, {
+    threadId: thread.id,
+    turnId: `turn-computer-use-${suffix}`,
+    providerThreadId: `provider-thread-computer-use-${suffix}`,
+  });
+  const run = createComputerUseRun(deps.db, {
+    threadId: thread.id,
+    hostId: host.id,
+    target: { appId: "com.apple.Safari", appDisplayName: "Safari" },
+  });
+  const action = createComputerUseAction(deps.db, {
+    runId: run.id,
+    threadId: thread.id,
+    hostId: host.id,
+    providerTurnId: `turn-computer-use-${suffix}`,
+    providerToolCallId: `tool-computer-use-${suffix}`,
+    approvalInteractionId: null,
+    proposal: {
+      kind: "scroll",
+      target: { appId: "com.apple.Safari", appDisplayName: "Safari" },
+      elementIndex: "42",
+      expectedElementText: "main scroll area",
+      direction: "down",
+      pages: 0.25,
+    },
+  });
+  return { action, environment, host, run, thread };
+}
+
 describe("pending interaction lifecycle", () => {
+  it("persists a dedicated Computer Use approval and resolves it once", async () => {
+    await withTestHarness(async (harness) => {
+      const { action, run, thread } = seedComputerUseAction(
+        harness.deps,
+        "approve",
+      );
+      const requested =
+        harness.deps.pendingInteractions.requestComputerUseActionApproval({
+          action,
+          timeoutMs: 10_000,
+        });
+
+      expect(requested.interaction).toMatchObject({
+        threadId: thread.id,
+        turnId: action.providerTurnId,
+        origin: {
+          kind: "computer_use",
+          actionId: action.id,
+          runId: run.id,
+        },
+        payload: {
+          kind: "approval",
+          availableDecisions: ["allow_once", "deny"],
+        },
+      });
+      const stored = harness.db
+        .select()
+        .from(pendingInteractionTable)
+        .where(eq(pendingInteractionTable.id, requested.interaction.id))
+        .get();
+      expect(stored).toMatchObject({
+        originKind: "computer_use",
+        computerUseActionId: action.id,
+        computerUseRunId: run.id,
+        providerId: null,
+        pluginId: null,
+      });
+
+      harness.deps.pendingInteractions.resolvePendingInteraction({
+        threadId: thread.id,
+        interactionId: requested.interaction.id,
+        resolution: createAllowOnceResolution(),
+      });
+      await expect(requested.result).resolves.toEqual({ outcome: "approved" });
+      expect(getComputerUseAction(harness.db, action.id)?.status).toBe(
+        "awaiting-confirmation",
+      );
+    });
+  });
+
+  it("rejects a denied Computer Use action without closing its run", async () => {
+    await withTestHarness(async (harness) => {
+      const { action, run, thread } = seedComputerUseAction(
+        harness.deps,
+        "deny",
+      );
+      const requested =
+        harness.deps.pendingInteractions.requestComputerUseActionApproval({
+          action,
+          timeoutMs: 10_000,
+        });
+      harness.deps.pendingInteractions.resolvePendingInteraction({
+        threadId: thread.id,
+        interactionId: requested.interaction.id,
+        resolution: { decision: "deny" },
+      });
+
+      await expect(requested.result).resolves.toEqual({ outcome: "denied" });
+      expect(getComputerUseAction(harness.db, action.id)).toMatchObject({
+        status: "rejected",
+        failureCode: "permission-denied",
+      });
+      expect(getComputerUseRun(harness.db, run.id)).toMatchObject({
+        status: "planning",
+        currentActionId: null,
+      });
+    });
+  });
+
+  it("cancels an unexecuted Computer Use action when its Thread stops", async () => {
+    await withTestHarness(async (harness) => {
+      const { action, run, thread } = seedComputerUseAction(
+        harness.deps,
+        "stop",
+      );
+      const requested =
+        harness.deps.pendingInteractions.requestComputerUseActionApproval({
+          action,
+          timeoutMs: 10_000,
+        });
+      harness.deps.pendingInteractions.interruptPendingInteractionsForThreadIds(
+        { threadIds: [thread.id], reason: "thread-stopped" },
+      );
+
+      await expect(requested.result).resolves.toEqual({
+        outcome: "cancelled",
+        reason: "thread-stopped",
+      });
+      expect(getComputerUseAction(harness.db, action.id)).toMatchObject({
+        status: "cancelled",
+        failureCode: "cancelled",
+      });
+      expect(getComputerUseRun(harness.db, run.id)).toMatchObject({
+        status: "paused",
+        currentActionId: null,
+      });
+    });
+  });
+
+  it("marks an executing Computer Use action unknown after Server restart", async () => {
+    await withTestHarness(async (harness) => {
+      const { action, run } = seedComputerUseAction(
+        harness.deps,
+        "server-restart",
+      );
+      updateComputerUseActionState(harness.db, {
+        id: action.id,
+        allowedCurrentStatuses: ["awaiting-confirmation"],
+        status: "executing",
+        startedAt: Date.now(),
+        completedAt: null,
+        verificationSummary: null,
+        failureCode: null,
+        failureMessage: null,
+      });
+      updateComputerUseRunState(harness.db, {
+        id: run.id,
+        allowedCurrentStatuses: ["planning"],
+        status: "executing",
+        currentActionId: action.id,
+        completedAt: null,
+        failureCode: null,
+        failureMessage: null,
+      });
+      const restarted = new PendingInteractionLifecycle({
+        config: harness.deps.config,
+        db: harness.db,
+        hub: harness.hub,
+        lifecycleDedupers: harness.deps.lifecycleDedupers,
+        logger: harness.deps.logger,
+        machineAuth: harness.deps.machineAuth,
+        providerRegistry: harness.deps.providerRegistry,
+        pluginHostArtifacts: harness.deps.pluginHostArtifacts,
+        aiServices: harness.deps.aiServices,
+        skillTreeRegistry: harness.deps.skillTreeRegistry,
+        telemetry: harness.deps.telemetry,
+        terminalSessions: harness.deps.terminalSessions,
+      });
+
+      restarted.start();
+
+      expect(getComputerUseAction(harness.db, action.id)).toMatchObject({
+        status: "failed",
+        failureCode: "server-restarted",
+      });
+      expect(getComputerUseRun(harness.db, run.id)).toMatchObject({
+        status: "failed",
+        failureCode: "server-restarted",
+      });
+    });
+  });
+
+  it("does not replay an approved Computer Use action after Server restart", async () => {
+    await withTestHarness(async (harness) => {
+      const { action, run, thread } = seedComputerUseAction(
+        harness.deps,
+        "approved-restart",
+      );
+      const requested =
+        harness.deps.pendingInteractions.requestComputerUseActionApproval({
+          action,
+          timeoutMs: 10_000,
+        });
+      harness.deps.pendingInteractions.resolvePendingInteraction({
+        threadId: thread.id,
+        interactionId: requested.interaction.id,
+        resolution: createAllowOnceResolution(),
+      });
+      await expect(requested.result).resolves.toEqual({ outcome: "approved" });
+
+      const restarted = new PendingInteractionLifecycle({
+        config: harness.deps.config,
+        db: harness.db,
+        hub: harness.hub,
+        lifecycleDedupers: harness.deps.lifecycleDedupers,
+        logger: harness.deps.logger,
+        machineAuth: harness.deps.machineAuth,
+        providerRegistry: harness.deps.providerRegistry,
+        pluginHostArtifacts: harness.deps.pluginHostArtifacts,
+        aiServices: harness.deps.aiServices,
+        skillTreeRegistry: harness.deps.skillTreeRegistry,
+        telemetry: harness.deps.telemetry,
+        terminalSessions: harness.deps.terminalSessions,
+      });
+      restarted.start();
+
+      expect(getComputerUseAction(harness.db, action.id)).toMatchObject({
+        status: "cancelled",
+        failureCode: "server-restarted",
+      });
+      expect(getComputerUseRun(harness.db, run.id)).toMatchObject({
+        status: "paused",
+        currentActionId: null,
+        failureCode: "server-restarted",
+      });
+    });
+  });
+
   it("returns a plugin response only through memory and persists metadata only", async () => {
     await withTestHarness(async (harness) => {
       const thread = seedPluginInteractionThread(harness.deps, "memory-only");

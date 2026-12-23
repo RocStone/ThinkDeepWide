@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import {
   acpNativeReasoningSchema,
   acpPermissionCliSchema,
@@ -7,6 +8,8 @@ import {
   providerNativeRootsSchema,
 } from "@bb/domain";
 import { z } from "zod";
+
+export const MODIFIED_GROK_CLI_BASENAME = "xai-grok-pager";
 
 const acpNativeSkillRootsSchema = z
   .object({
@@ -55,6 +58,28 @@ export const acpLaunchSpecSchema = z
   })
   .strict();
 export type AcpLaunchSpec = z.infer<typeof acpLaunchSpecSchema>;
+
+export function applyHostModifiedGrokCliPath(
+  command: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const override = env.BB_GROK_CLI_PATH?.trim();
+  if (override === undefined || override === "") {
+    return command;
+  }
+  return basename(command) === MODIFIED_GROK_CLI_BASENAME ? override : command;
+}
+
+export function applyHostModifiedGrokCliPathToLaunchSpec(
+  spec: AcpLaunchSpec,
+  env: NodeJS.ProcessEnv = process.env,
+): AcpLaunchSpec {
+  const command = applyHostModifiedGrokCliPath(spec.command, env);
+  if (command === spec.command) {
+    return spec;
+  }
+  return { ...spec, command };
+}
 
 export function normalizeAcpLaunchSpec(spec: AcpLaunchSpec): AcpLaunchSpec {
   const {

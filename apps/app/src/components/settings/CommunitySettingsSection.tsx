@@ -5,14 +5,16 @@ import {
   SettingsWithControl,
 } from "@/components/ui/settings-section.js";
 import { openUrlInExternalBrowser } from "@/lib/url-open-routing";
+import { appSettingsMessage } from "@/lib/app-i18n";
+import { useAppLocale } from "@/lib/app-locale";
 
-const DISCORD_INVITE_URL = "https://discord.gg/kvBU6tJhcJ";
-const GITHUB_REPO_URL = "https://github.com/get-bb/bb";
+const GITHUB_REPO_URL = "https://github.com/RocStone/ThinkDeepWide";
 
 interface CommunityLinkRowProps {
   description: string;
   href: string;
   icon: IconName;
+  itemId: string;
   label: string;
   openLabel: string;
 }
@@ -21,11 +23,16 @@ function CommunityLinkRow({
   description,
   href,
   icon,
+  itemId,
   label,
   openLabel,
 }: CommunityLinkRowProps) {
   return (
-    <SettingsWithControl label={label} description={description}>
+    <SettingsWithControl
+      itemId={itemId}
+      label={label}
+      description={description}
+    >
       <Button
         type="button"
         variant="outline"
@@ -48,25 +55,26 @@ function CommunityLinkRow({
 }
 
 export function CommunitySettingsSection() {
+  const locale = useAppLocale();
   return (
     <SettingsSection
-      title="Community"
-      description="Chat with other bb users and follow development on GitHub."
+      title={appSettingsMessage(locale, "Community")}
+      description={appSettingsMessage(
+        locale,
+        "Follow development, report issues, and view releases on GitHub.",
+      )}
     >
       <div className="space-y-5">
         <CommunityLinkRow
-          label="Discord"
-          description="Join the server for support, feedback, and announcements."
-          href={DISCORD_INVITE_URL}
-          icon="Discord"
-          openLabel="Join Discord"
-        />
-        <CommunityLinkRow
-          label="GitHub"
-          description="Source code, issues, and releases for the bb project."
+          itemId="community.github"
+          label={appSettingsMessage(locale, "GitHub")}
+          description={appSettingsMessage(
+            locale,
+            "Source code, issues, and releases for ThinkDeepWide.",
+          )}
           href={GITHUB_REPO_URL}
           icon="Github"
-          openLabel="View on GitHub"
+          openLabel={appSettingsMessage(locale, "View on GitHub")}
         />
       </div>
     </SettingsSection>

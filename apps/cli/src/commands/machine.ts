@@ -221,6 +221,60 @@ export function registerMachineCommands(
       }),
     );
 
+  machine
+    .command("directory <id-or-name> [path]")
+    .description("List one directory on an execution machine")
+    .option("--json", "Print machine-readable JSON output")
+    .action(
+      action(
+        async (
+          target: string,
+          path: string | undefined,
+          opts: MachineListCommandOptions,
+        ) => {
+          const sdk = createCliBbSdk(getUrl());
+          const hostId = resolveMachineId(await sdk.hosts.list(), target);
+          const result = await sdk.hosts.directory({
+            hostId,
+            ...(path === undefined ? {} : { path }),
+          });
+          if (outputJson(opts, result)) return;
+          console.log(`Directory: ${result.directory}`);
+          console.log(`Parent: ${result.parent ?? "none"}`);
+          for (const entry of result.entries)
+            console.log(`${entry.kind}\t${entry.path}`);
+        },
+      ),
+    );
+
+  machine
+    .command("workspace-paths")
+    .description("Inspect candidate workspace paths on a machine")
+    .command("preflight <id-or-name> <path...>")
+    .description("Validate and resolve candidate workspace directories")
+    .option("--json", "Print machine-readable JSON output")
+    .action(
+      action(
+        async (
+          target: string,
+          paths: string[],
+          opts: MachineListCommandOptions,
+        ) => {
+          const sdk = createCliBbSdk(getUrl());
+          const hostId = resolveMachineId(await sdk.hosts.list(), target);
+          const result = await sdk.hosts.preflightWorkspacePaths({
+            hostId,
+            paths,
+          });
+          if (outputJson(opts, result)) return;
+          for (const entry of result.entries)
+            console.log(
+              `${entry.inputPath}\t${entry.ok ? entry.path : entry.reason}`,
+            );
+        },
+      ),
+    );
+
   const providerCli = machine
     .command("provider-cli")
     .description("Inspect and install provider CLIs on a machine");

@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import {
   definePluginApp,
+  experimental_useAppLocale,
   useRpc,
   type StandardSchemaV1InferOutput,
 } from "@get-bb/plugin-sdk/app";
 import { Checkbox } from "@bb/shared-ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@bb/shared-ui/radio-group";
 import { Switch } from "@bb/shared-ui/switch";
+import { keepAwakeMessages } from "./i18n.js";
 import type { keepAwakeRpcContract } from "./server.js";
 
 type ConfigurationView = StandardSchemaV1InferOutput<
@@ -26,6 +28,7 @@ function persistedConfiguration(
 }
 
 function KeepAwakeSettings() {
+  const copy = keepAwakeMessages(experimental_useAppLocale());
   const rpc = useRpc<typeof keepAwakeRpcContract>();
   const [view, setView] = useState<ConfigurationView | null>(null);
   const [saveState, setSaveState] = useState<SaveState>("idle");
@@ -131,7 +134,7 @@ function KeepAwakeSettings() {
         }
         role={error === null ? "status" : "alert"}
       >
-        {error ?? "Loading hosts…"}
+        {error ?? copy.loadingHosts}
       </p>
     );
   }
@@ -145,17 +148,16 @@ function KeepAwakeSettings() {
       <div className="flex items-start justify-between gap-6">
         <div className="min-w-0">
           <h3 className="text-sm font-medium text-foreground">
-            Prevent idle sleep
+            {copy.preventIdleSleep}
           </h3>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            Keep selected Macs awake while bb is running. Closing the lid or
-            choosing Sleep still sleeps the Mac.
+            {copy.preventIdleSleepDescription}
           </p>
         </div>
         <Switch
           checked={view.enabled}
           size="default"
-          aria-label="Keep Awake"
+          aria-label={copy.keepAwake}
           onCheckedChange={(enabled) => {
             updateConfiguration((current) => ({ ...current, enabled }));
           }}
@@ -165,9 +167,9 @@ function KeepAwakeSettings() {
       {view.enabled ? (
         <>
           <div className="border-t border-border/60 pt-4">
-            <h3 className="text-sm font-medium text-foreground">Hosts</h3>
+            <h3 className="text-sm font-medium text-foreground">{copy.hosts}</h3>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              Choose which Macs to keep awake.
+              {copy.hostsDescription}
             </p>
             <RadioGroup
               className="mt-2 gap-1"
@@ -183,14 +185,15 @@ function KeepAwakeSettings() {
                 <RadioGroupItem
                   id="keep-awake-all-hosts"
                   value="all"
-                  aria-label="All hosts"
+                  aria-label={copy.allHosts}
                   className="mt-0.5"
                 />
                 <span>
-                  <span className="block text-sm font-medium">All hosts</span>
+                  <span className="block text-sm font-medium">
+                    {copy.allHosts}
+                  </span>
                   <span className="block text-xs text-muted-foreground">
-                    Include hosts added in the future. Only macOS hosts are
-                    supported.
+                    {copy.allHostsDescription}
                   </span>
                 </span>
               </label>
@@ -205,16 +208,16 @@ function KeepAwakeSettings() {
                 <RadioGroupItem
                   id="keep-awake-selected-hosts"
                   value="selected"
-                  aria-label="Specific hosts"
+                  aria-label={copy.specificHosts}
                   disabled={!hasHosts}
                   className="mt-0.5"
                 />
                 <span>
                   <span className="block text-sm font-medium">
-                    Specific hosts
+                    {copy.specificHosts}
                   </span>
                   <span className="block text-xs text-muted-foreground">
-                    Choose individual Macs below.
+                    {copy.specificHostsDescription}
                   </span>
                 </span>
               </label>
@@ -247,8 +250,8 @@ function KeepAwakeSettings() {
                         </span>
                         <span className="text-xs text-muted-foreground">
                           {host.status === "connected"
-                            ? "Connected"
-                            : "Offline"}
+                            ? copy.connected
+                            : copy.offline}
                         </span>
                       </div>
                     );
@@ -256,7 +259,7 @@ function KeepAwakeSettings() {
                 </div>
               ) : (
                 <p className="px-3 py-4 text-sm text-muted-foreground">
-                  No hosts available.
+                  {copy.noHosts}
                 </p>
               )}
             </div>
@@ -271,7 +274,7 @@ function KeepAwakeSettings() {
           </span>
         ) : (
           <span className="text-xs text-muted-foreground" role="status">
-            {saveState === "saving" ? "Saving…" : "Saved"}
+            {saveState === "saving" ? copy.saving : copy.saved}
           </span>
         )}
       </div>

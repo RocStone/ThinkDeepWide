@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_THREAD_WAIT_POLL_INTERVAL_MS } from "@bb/sdk";
 import {
   buildSpawnEnvironment,
+  impliedSpawnHostIdFromSources,
   looksLikePath,
   requireHostId,
 } from "../commands/thread/spawn.js";
@@ -91,6 +92,36 @@ describe("requireHostId", () => {
 
   it("throws when host ID is empty string", () => {
     expect(() => requireHostId("")).toThrow("Cannot reach local host daemon");
+  });
+});
+
+describe("impliedSpawnHostIdFromSources", () => {
+  it("returns the only source host", () => {
+    expect(
+      impliedSpawnHostIdFromSources([{ hostId: "host_uts" }]),
+    ).toBe("host_uts");
+  });
+
+  it("returns the host once when several sources share it", () => {
+    expect(
+      impliedSpawnHostIdFromSources([
+        { hostId: "host_uts" },
+        { hostId: "host_uts" },
+      ]),
+    ).toBe("host_uts");
+  });
+
+  it("returns null when the project has no sources", () => {
+    expect(impliedSpawnHostIdFromSources([])).toBeNull();
+  });
+
+  it("requires --machine when sources are on more than one host", () => {
+    expect(() =>
+      impliedSpawnHostIdFromSources([
+        { hostId: "host_mac" },
+        { hostId: "host_uts" },
+      ]),
+    ).toThrow("Pass --machine <id-or-name>");
   });
 });
 

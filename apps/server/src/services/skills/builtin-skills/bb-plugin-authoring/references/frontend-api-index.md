@@ -20,6 +20,8 @@ Read the installed SDK declarations for the exact current signatures.
 - `useRealtime`
 - `useRealtimeConnectionState`
 - `useSettings`
+- `experimental_useAppLocale`
+- `experimental_useLocalFolderPicker`
 - `useBbContext`
 - `useBbNavigate`
 - `experimental_useAppPanel`
@@ -40,6 +42,11 @@ Read the installed SDK declarations for the exact current signatures.
 - `ExperimentalAppOverlayProps`
 - `PluginNavPanelProps`
 - `PluginThreadPanelProps`
+- `PluginThreadConversationSegment`
+- `PluginThreadConversationHistoricalBranch`
+- `PluginThreadConversationSelection`
+- `PluginThreadSecondaryPanelFocusView`
+- `PluginThreadSecondaryPanelProps`
 - `PluginNewThreadPanelProps`
 - `PluginPendingInteractionView`
 - `PluginPendingInteractionProps`
@@ -78,6 +85,7 @@ Read the installed SDK declarations for the exact current signatures.
 - `PluginPanelActionOpenOptions`
 - `PluginThreadPanelActionContext`
 - `PluginThreadPanelActionRegistration`
+- `PluginThreadSecondaryPanelRegistration`
 - `PluginNewThreadPanelActionContext`
 - `PluginNewThreadPanelActionRegistration`
 - `PluginPendingInteractionRegistration`
@@ -115,6 +123,8 @@ Read the installed SDK declarations for the exact current signatures.
 - `ThreadChatMessageReference`
 - `PluginTargetedPanelActionOpenOptions`
 - `PluginMessageActionContext`
+- `PluginMessageActionAvailabilityContext`
+- `PluginMessageActionAvailabilityRegistration`
 - `PluginMessageActionRegistration`
 - `PluginCommandPaletteActionContext`
 - `PluginCommandPaletteActionRegistration`
@@ -122,6 +132,7 @@ Read the installed SDK declarations for the exact current signatures.
 - `PluginTimelineRowPresentation`
 - `PluginTimelineRowStatus`
 - `PluginTimelineRendererRow`
+- `PluginTreePlaybackFrame`
 - `PluginTimelineRendererProps`
 - `PluginTimelineRendererRegistration`
 - `PluginAppSlots`
@@ -160,6 +171,7 @@ Read the installed SDK declarations for the exact current signatures.
 - `ExperimentalLiveFileTarget`
 - `ExperimentalFileLocation`
 - `ExperimentalFileOpenOptions`
+- `ExperimentalLocalFolderPicker`
 - `ExperimentalFileLinkProps`
 - `ExperimentalAppPanelSurface`
 - `ExperimentalFixedTabTargetState`

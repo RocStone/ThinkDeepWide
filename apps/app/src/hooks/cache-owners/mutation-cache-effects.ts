@@ -2,6 +2,8 @@ import {
   hostsQueryKey,
   projectPathsQueryKeyPrefix,
   sidebarNavigationQueryKey,
+  threadComputerUseQueryKey,
+  threadDetailBootstrapQueryKey,
   threadQueuedMessagesQueryKey,
   threadPromptHistoryQueryKey,
   threadQueryKey,
@@ -12,6 +14,7 @@ import {
   threadStorageLocationQueryKey,
   threadStoragePathsForThreadQueryKeyPrefix,
   threadTimelineQueryKeyPrefix,
+  threadTimelineSnapshotQueryKeyPrefix,
   threadTimelineTurnSummaryDetailsQueryKeyPrefix,
 } from "../queries/query-keys";
 import { threadDefaultExecutionOptionsQueryKey } from "../queries/thread-default-execution-options-query";
@@ -26,6 +29,7 @@ import {
   getProjectPromptHistoryInvalidationQueryKeys,
   getProjectSourceDependentInvalidationQueryKeys,
   getThreadDetailInvalidationQueryKeys,
+  getThreadComputerUseInvalidationQueryKeys,
   getThreadListInvalidationQueryKeys,
   getThreadPendingInteractionInvalidationQueryKeys,
   getThreadPromptHistoryInvalidationQueryKeys,
@@ -41,6 +45,15 @@ export function invalidateHostListQueries({
   queryClient,
 }: QueryClientArg): void {
   queryClient.invalidateQueries({ queryKey: hostsQueryKey() });
+}
+
+export async function invalidateSshConnectionQueries({
+  queryClient,
+}: QueryClientArg): Promise<void> {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["sshConnections"] }),
+    queryClient.invalidateQueries({ queryKey: hostsQueryKey() }),
+  ]);
 }
 
 export function invalidateProjectListQueries({
@@ -272,11 +285,32 @@ export function invalidateThreadPendingInteractionResolutionQueries({
   });
 }
 
+/** Control responses are Server truth, so refetch every visible projection. */
+export function invalidateThreadComputerUseQueries({
+  queryClient,
+  threadId,
+}: ThreadArg): void {
+  invalidateQueryKeys({
+    queryClient,
+    queryKeys: [
+      ...getThreadComputerUseInvalidationQueryKeys({ threadId }),
+      ...getThreadPendingInteractionInvalidationQueryKeys({ threadId }),
+      ...getThreadTimelineInvalidationQueryKeys({ threadId }),
+    ],
+  });
+}
+
 export function removeThreadScopedQueries({
   queryClient,
   threadId,
 }: ThreadArg): void {
   queryClient.removeQueries({ queryKey: threadQueryKey(threadId) });
+  queryClient.removeQueries({
+    queryKey: threadDetailBootstrapQueryKey(threadId),
+  });
+  queryClient.removeQueries({
+    queryKey: threadTimelineSnapshotQueryKeyPrefix(threadId),
+  });
   queryClient.removeQueries({
     queryKey: threadTimelineQueryKeyPrefix(threadId),
   });
@@ -292,6 +326,7 @@ export function removeThreadScopedQueries({
   queryClient.removeQueries({
     queryKey: threadPromptHistoryQueryKey(threadId),
   });
+  queryClient.removeQueries({ queryKey: threadComputerUseQueryKey(threadId) });
   queryClient.removeQueries({
     queryKey: threadStorageFilesForThreadQueryKeyPrefix(threadId),
   });

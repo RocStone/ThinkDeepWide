@@ -111,6 +111,40 @@ export interface ThreadProvisionContext {
   request: ThreadProvisionOperationPayload;
   state: ThreadProvisioningState;
 }
+export const persistedThreadProvisionContextSchema = z
+  .object({
+    request: threadProvisionCommonPayloadSchema,
+    state: z.object({
+      environmentId: z.string().nullable(),
+      provisionEventSequence: z.number().int().nonnegative().nullable(),
+      provisioningId: z.string().min(1),
+      stage: z.enum(threadProvisioningStageValues),
+      workspaceReadyEventSequence: z.number().int().nonnegative().nullable(),
+    }),
+  })
+  .superRefine(({ state }, ctx) => {
+    const early =
+      state.stage === "metadata-pending" ||
+      state.stage === "environment-pending";
+    const preparing =
+      state.stage === "environment-prepared" ||
+      state.stage === "environment-provisioning";
+    if (
+      (early &&
+        (state.environmentId !== null ||
+          state.provisionEventSequence !== null ||
+          state.workspaceReadyEventSequence !== null)) ||
+      (!early && state.environmentId === null) ||
+      (preparing && state.provisionEventSequence === null) ||
+      (state.stage !== "workspace-ready" &&
+        state.workspaceReadyEventSequence !== null)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Invalid persisted provisioning state",
+      });
+    }
+  });
 
 export type ThreadProvisionMetadataPendingContext = ThreadProvisionContext & {
   state: ThreadProvisioningState & {

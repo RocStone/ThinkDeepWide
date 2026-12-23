@@ -5,7 +5,7 @@
 This skill is a guide, not the contract. For an exact signature or a symbol it
 does not cover:
 
-1. **`bb plugin types`**, run in the plugin directory (or given its path),
+1. **`tdw plugin types`**, run in the plugin directory (or given its path),
    syncs that plugin's SDK surface to the running bb — no server needed. For a
    plugin that depends on the npm package it repins the exact
    `@get-bb/plugin-sdk` devDependency to this bb's SDK version and brings the
@@ -47,11 +47,11 @@ Users can install third-party plugins directly from a local path, npm package,
 or Git repository:
 
 ```sh
-bb plugin install ./bb-plugin-notes
-bb plugin install npm:bb-plugin-notes@^1.0.0
-bb plugin install https://github.com/acme/bb-plugin-notes
-bb plugin install git:https://github.com/acme/bb-plugin-notes.git@main
-bb plugin install git:https://github.com/acme/bb-plugin-notes.git@^1.2.0
+tdw plugin install ./bb-plugin-notes
+tdw plugin install npm:bb-plugin-notes@^1.0.0
+tdw plugin install https://github.com/acme/bb-plugin-notes
+tdw plugin install git:https://github.com/acme/bb-plugin-notes.git@main
+tdw plugin install git:https://github.com/acme/bb-plugin-notes.git@^1.2.0
 ```
 
 A bare HTTP(S) repository URL tracks its default branch. Use the `git:` form
@@ -64,7 +64,7 @@ user confirms that exact source and version.
 
 Tag each release `vX.Y.Z` and users can install a range instead of a ref:
 bb reads the repository's tags, installs the highest release the range allows,
-and `bb plugin update` moves them to later releases in the same range.
+and `tdw plugin update` moves them to later releases in the same range.
 Prereleases stay out unless the range names one. Give each plugin of a
 multi-plugin repository its own tag prefix — `notes/v1.2.3` — and users add
 `--tag-prefix notes/`.
@@ -96,9 +96,9 @@ file is an index only — it never overrides a plugin's identity, branding,
 entry points, or engine ranges. Users install one plugin at a time:
 
 ```sh
-bb plugin install git:https://github.com/acme/bb-plugins.git@main --plugin notes
-bb plugin install git:https://github.com/acme/bb-plugins.git@main --subdirectory plugins/notes
-bb plugin install path:. --plugin notes
+tdw plugin install git:https://github.com/acme/bb-plugins.git@main --plugin notes
+tdw plugin install git:https://github.com/acme/bb-plugins.git@main --subdirectory plugins/notes
+tdw plugin install path:. --plugin notes
 ```
 
 `--subdirectory` works without a collection manifest; `--plugin` resolves an
@@ -150,12 +150,12 @@ own origin.
 Host it three ways, and users add whichever fits:
 
 ```sh
-bb marketplace add https://plugins.acme.dev/marketplace.json
-bb marketplace add git:github.com/acme/bb-marketplace@main
-bb marketplace add path:/work/acme-marketplace
-bb marketplace list
-bb marketplace refresh acme-plugins
-bb marketplace remove acme-plugins
+tdw marketplace add https://plugins.acme.dev/marketplace.json
+tdw marketplace add git:github.com/acme/bb-marketplace@main
+tdw marketplace add path:/work/acme-marketplace
+tdw marketplace list
+tdw marketplace refresh acme-plugins
+tdw marketplace remove acme-plugins
 ```
 
 `list` shows configured catalogs. `refresh` updates discovery metadata and
@@ -184,7 +184,7 @@ State the outcome the user gets.
 
 `PLUGIN_OVERVIEW.md` beside package.json holds the long-form description. The
 detail page shows it in an Overview section under the lead paragraph, in the
-app and on the public getbb.app marketplace. `bb plugin new` scaffolds one, the
+app and on the public getbb.app marketplace. `tdw plugin new` scaffolds one, the
 BB Community marketplace requires one, and a plugin that is only installed from
 a local path or a private source still reads better with one.
 

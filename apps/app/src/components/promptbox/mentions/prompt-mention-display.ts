@@ -12,9 +12,22 @@ export const PROMPT_MENTION_PILL_CLASS = cn(
   "align-baseline",
 );
 
+export function isTreeNodePromptMention(
+  resource: PromptMentionResource,
+): boolean {
+  return (
+    resource.kind === "plugin" &&
+    resource.pluginId === "chat-tree" &&
+    resource.itemId.startsWith("tree-nodes:")
+  );
+}
+
 export function promptMentionIconLabel(
   resource: PromptMentionResource,
 ): string {
+  if (isTreeNodePromptMention(resource)) {
+    return "Conversation Tree Node";
+  }
   if (resource.kind === "thread") {
     return "Thread";
   }
@@ -39,6 +52,9 @@ export function promptMentionIconLabel(
 export function promptMentionIconName(
   resource: PromptMentionResource,
 ): IconName {
+  if (isTreeNodePromptMention(resource)) {
+    return "GitBranch";
+  }
   if (resource.kind === "thread") {
     return "UserRound";
   }

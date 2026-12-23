@@ -242,7 +242,7 @@ export function registerSkillCommands(
     .requiredOption("--file <path>", "Local SKILL.md to upload")
     .requiredOption(
       "--revision <sha256>",
-      "Revision returned by bb skill show --json",
+      "Revision returned by tdw skill show --json",
     )
     .action(
       action(async (skillId: string, options: SkillUpdateOptions) => {
@@ -383,7 +383,9 @@ export function registerSkillCommands(
 
   skill
     .command("install <registry-skill-id>")
-    .description("Install a canonical skills.sh entry into bb user skills")
+    .description(
+      "Install a canonical skills.sh entry into ThinkDeepWide user skills",
+    )
     .option("--json", "Print machine-readable JSON output")
     .action(
       action(async (registrySkillId: string, options: JsonOutputOptions) => {

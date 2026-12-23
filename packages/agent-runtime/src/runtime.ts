@@ -1,3 +1,10 @@
+import {
+  providerMcpListResultSchema,
+  providerMcpLoginResultSchema,
+  providerMcpOperationResultSchema,
+  providerMcpReloadResultSchema,
+} from "@bb/provider-bridge-protocol";
+import type { ProviderMcpAdapterCommand } from "./provider-adapter.js";
 import path from "node:path";
 import { z } from "zod";
 import {
@@ -13,6 +20,7 @@ import {
   providerInstallationStatusSchema,
   providerUsageResultSchema,
   ThreadEventGrammar,
+  threadGoalSetResultSchema,
   threadIdentityResultSchema,
 } from "@bb/provider-bridge-protocol";
 import {
@@ -122,7 +130,7 @@ interface ResolveProviderProcessKeyArgs {
 
 interface ArchiveOrUnarchiveThreadArgs {
   bridgeLaunch?: AgentRuntimeBridgeLaunch;
-  commandType: "thread/archive" | "thread/unarchive";
+  commandType: "thread/archive" | "thread/delete" | "thread/unarchive";
   providerId: string;
   providerThreadId: string;
   threadId: string;
@@ -249,6 +257,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
   let nextRequestId = 1;
   const threadIdentityRegistry = new RuntimeThreadIdentityRegistry();
   const threadRuntimeConfigs = new Map<string, ThreadRuntimeConfig>();
+  const pendingMcpWaits = new Set<{ threadId: string | undefined }>();
   const rateLimitedRetryDelaysMs =
     options.rateLimitRetry?.delaysMs ?? DEFAULT_RATE_LIMITED_RETRY_DELAYS_MS;
   const threadCreationRequestTimeoutMs =
@@ -298,6 +307,15 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
   const providerProcesses = new RuntimeProviderProcessManager({
     additionalWorkspaceWriteRoots,
     bridgeBundleDir: options.bridgeBundleDir,
+    ...(options.codexCliPath !== undefined
+      ? { codexCliPath: options.codexCliPath }
+      : {}),
+    ...(options.codexAppServerPath !== undefined
+      ? { codexAppServerPath: options.codexAppServerPath }
+      : {}),
+    ...(options.codexSqliteHome !== undefined
+      ? { codexSqliteHome: options.codexSqliteHome }
+      : {}),
     ...(bridgeNodeEnv !== undefined ? { bridgeNodeEnv } : {}),
     bridgeNodeExecutablePath: process.execPath,
     captureThreadExitState: (threadId) => ({
@@ -384,7 +402,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
   async function releaseIdleProviderProcess(
     proc: ProviderProcess,
   ): Promise<void> {
-    if (proc.identity.threadIds.size > 0) {
+    if (proc.identity.threadIds.size > 0 || proc.pending.size > 0) {
       return;
     }
     await providerProcesses.shutdownProvider({
@@ -1088,17 +1106,38 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       threadId,
       providerThreadId,
     };
-    const cmd = requireProviderRequestPlan({
-      commandType: adapterCommand.type,
-      plan: proc.adapter.buildCommandPlan(adapterCommand),
-      providerId,
-    });
-    await sendCommand({
-      proc,
-      message: cmd,
-      resultSchema: ignoredJsonRpcResultSchema,
-    });
-    if (commandType === "thread/archive") {
+    const plan = proc.adapter.buildCommandPlan(adapterCommand);
+    if (plan.kind !== "request") {
+      if (commandType === "thread/delete") {
+        forgetThreadRuntimeStateForProviderState(proc.identity, threadId);
+        await releaseIdleProviderProcess(proc);
+        return;
+      }
+      throw new Error(
+        `Adapter "${providerId}" returned no provider request for ${commandType}: ${plan.reason}`,
+      );
+    }
+    try {
+      await sendCommand({
+        proc,
+        message: plan,
+        resultSchema: ignoredJsonRpcResultSchema,
+      });
+    } catch (error) {
+      if (
+        commandType !== "thread/delete" ||
+        !(error instanceof Error) ||
+        !(
+          error.message.includes(`thread not found: ${providerThreadId}`) ||
+          error.message.includes(
+            `no rollout found for thread id ${providerThreadId}`,
+          )
+        )
+      ) {
+        throw error;
+      }
+    }
+    if (commandType !== "thread/unarchive") {
       forgetThreadRuntimeStateForProviderState(proc.identity, threadId);
     }
     await releaseIdleProviderProcess(proc);
@@ -1451,6 +1490,34 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         prepared.cleanupPromise = null;
       }
     }
+  }
+
+  async function runProviderMcpCommand<TResult>(
+    bridgeLaunch: AgentRuntimeBridgeLaunch,
+    command: ProviderMcpAdapterCommand,
+    resultSchema: z.ZodType<TResult>,
+  ): Promise<TResult> {
+    const { providerId, threadId } = command.params;
+    if (threadId === undefined) {
+      await runtime.ensureProvider({ providerId, bridgeLaunch });
+    }
+    const proc =
+      threadId !== undefined
+        ? requireProviderProcessForThread(threadId)
+        : providerProcesses.requireProviderProcess({
+            processKey: resolveProviderProcessKey({ bridgeLaunch, providerId }),
+            providerId,
+          });
+    if (proc.adapter.id !== providerId)
+      throw new Error("MCP provider does not match the loaded thread");
+    const plan = proc.adapter.buildCommandPlan(command);
+    if (plan.kind === "noop") return resultSchema.parse({ supported: false });
+    return sendCommand({
+      proc,
+      message: plan,
+      resultSchema,
+      timeoutMs: command.type === "provider/mcp/oauth/wait" ? 310_000 : 30_000,
+    });
   }
 
   const runtime: AgentRuntime = {
@@ -2231,6 +2298,41 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       });
     },
 
+    async setThreadGoal({ threadId, objective, status }) {
+      return runThreadOperation({
+        threadId,
+        work: async () => {
+          const pid = threadIdentityRegistry.resolveProviderForThread(threadId);
+          const proc = requireProviderProcessForThread(threadId);
+          const adapterCommand: AdapterCommand = {
+            type: "thread/goal/set",
+            threadId,
+            providerThreadId: requireProviderThreadId(threadId),
+            ...(objective !== undefined ? { objective } : {}),
+            status,
+          };
+          const cmd = requireProviderRequestPlan({
+            commandType: adapterCommand.type,
+            plan: proc.adapter.buildCommandPlan(adapterCommand),
+            providerId: pid,
+          });
+          const updateRevision = threadGoalState.getUpdateRevision(threadId);
+          const result = await sendCommand({
+            proc,
+            message: cmd,
+            resultSchema: threadGoalSetResultSchema,
+          });
+          const confirmed = await threadGoalState.waitForGoalUpdate({
+            afterRevision: updateRevision,
+            expected: result.goal,
+            threadId,
+            timeoutMs: THREAD_GOAL_CLEAR_EVENT_TIMEOUT_MS,
+          });
+          return { goal: result.goal, confirmed };
+        },
+      });
+    },
+
     async renameThread({ threadId, title }) {
       return runThreadOperation({
         threadId,
@@ -2280,6 +2382,26 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
           await archiveOrUnarchiveThread({
             bridgeLaunch,
             commandType: "thread/archive",
+            providerId,
+            providerThreadId,
+            threadId,
+          });
+        },
+      });
+    },
+
+    async deleteThread({
+      threadId,
+      providerId,
+      providerThreadId,
+      bridgeLaunch,
+    }) {
+      return runThreadOperation({
+        threadId,
+        work: async () => {
+          await archiveOrUnarchiveThread({
+            ...(bridgeLaunch !== undefined ? { bridgeLaunch } : {}),
+            commandType: "thread/delete",
             providerId,
             providerThreadId,
             threadId,
@@ -2348,6 +2470,52 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         message: plan,
         resultSchema: providerHealthResultSchema,
       });
+    },
+
+    async providerMcpList({ bridgeLaunch, ...params }) {
+      return runProviderMcpCommand(
+        bridgeLaunch,
+        { type: "provider/mcp/list", params },
+        providerMcpListResultSchema,
+      );
+    },
+
+    async providerMcpLogin({ bridgeLaunch, ...params }) {
+      return runProviderMcpCommand(
+        bridgeLaunch,
+        { type: "provider/mcp/oauth/login", params },
+        providerMcpLoginResultSchema,
+      );
+    },
+
+    async providerMcpCancel({ bridgeLaunch, ...params }) {
+      return runProviderMcpCommand(
+        bridgeLaunch,
+        { type: "provider/mcp/oauth/cancel", params },
+        providerMcpOperationResultSchema,
+      );
+    },
+
+    async providerMcpWait({ bridgeLaunch, ...params }) {
+      const pending = { threadId: params.threadId };
+      pendingMcpWaits.add(pending);
+      try {
+        return await runProviderMcpCommand(
+          bridgeLaunch,
+          { type: "provider/mcp/oauth/wait", params },
+          providerMcpOperationResultSchema,
+        );
+      } finally {
+        pendingMcpWaits.delete(pending);
+      }
+    },
+
+    async providerMcpReload({ bridgeLaunch, ...params }) {
+      return runProviderMcpCommand(
+        bridgeLaunch,
+        { type: "provider/mcp/reload", params },
+        providerMcpReloadResultSchema,
+      );
     },
 
     async providerUsage({ providerId, bridgeLaunch, cwd }) {
@@ -2459,7 +2627,12 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
           } catch {
             return null;
           }
-          if (backgroundWorkState.hasOpenThreadWork(candidate.threadId)) {
+          if (
+            backgroundWorkState.hasOpenThreadWork(candidate.threadId) ||
+            [...pendingMcpWaits.values()].some(
+              (pending) => pending.threadId === candidate.threadId,
+            )
+          ) {
             return null;
           }
 
@@ -2505,7 +2678,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     },
 
     hasOpenBackgroundWork() {
-      return backgroundWorkState.hasOpenWork();
+      return backgroundWorkState.hasOpenWork() || pendingMcpWaits.size > 0;
     },
 
     async shutdown() {

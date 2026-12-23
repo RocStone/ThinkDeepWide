@@ -44,15 +44,15 @@ pnpm qa:standalone:cleanup
 eval "$(pnpm --silent qa:standalone:start --format env)"
 bb() { node apps/cli/dist/index.js "$@"; }
 
-bb status
-bb provider list
+tdw status
+tdw provider list
 ```
 
 Resolve subscription-backed models from the live provider catalogs:
 
 ```bash
-CODEX_MODEL=$(bb provider models codex --json | jq -er '([.[] | select(.isDefault)][0].model // .[0].model)')
-CLAUDE_MODEL=$(bb provider models claude-code --json | jq -er '([.[] | select(.model == "claude-haiku-4-5")][0].model // [.[] | select(.isDefault)][0].model // .[0].model)')
+CODEX_MODEL=$(tdw provider models codex --json | jq -er '([.[] | select(.isDefault)][0].model // .[0].model)')
+CLAUDE_MODEL=$(tdw provider models claude-code --json | jq -er '([.[] | select(.model == "claude-haiku-4-5")][0].model // [.[] | select(.isDefault)][0].model // .[0].model)')
 
 printf 'codex: %s\nclaude-code: %s\n' "$CODEX_MODEL" "$CLAUDE_MODEL"
 ```
@@ -108,8 +108,8 @@ Rules:
    - git diff --stat main...HEAD
    - git show --stat --oneline -1 HEAD
 3. Read the first 20 lines of AGENTS.md or package.json.
-4. Run `bb status` and, when BB_THREAD_ID is present,
-   `bb thread show "$BB_THREAD_ID"`.
+4. Run `tdw status` and, when BB_THREAD_ID is present,
+   `tdw thread show "$BB_THREAD_ID"`.
 5. If supported, ask one helper/subagent to report the current directory and
    whether `git status --short` succeeds.
 6. Run:
@@ -128,23 +128,23 @@ Finish with PASS/FAIL by category.
 Define the six prompts from the template, then spawn fresh managed worktrees:
 
 ```bash
-CODEX_ACCEPT_EDITS=$(bb thread spawn --project "$BB_PROJECT_ID" --provider codex --model "$CODEX_MODEL" --reasoning-level low --permission-mode accept-edits --new-environment worktree --prompt "$CODEX_ACCEPT_EDITS_PROMPT" --json | jq -r '.id')
-CODEX_AUTO=$(bb thread spawn --project "$BB_PROJECT_ID" --provider codex --model "$CODEX_MODEL" --reasoning-level low --permission-mode auto --new-environment worktree --prompt "$CODEX_AUTO_PROMPT" --json | jq -r '.id')
-CODEX_FULL=$(bb thread spawn --project "$BB_PROJECT_ID" --provider codex --model "$CODEX_MODEL" --reasoning-level low --permission-mode full --new-environment worktree --prompt "$CODEX_FULL_PROMPT" --json | jq -r '.id')
+CODEX_ACCEPT_EDITS=$(tdw thread spawn --project "$BB_PROJECT_ID" --provider codex --model "$CODEX_MODEL" --reasoning-level low --permission-mode accept-edits --new-environment worktree --prompt "$CODEX_ACCEPT_EDITS_PROMPT" --json | jq -r '.id')
+CODEX_AUTO=$(tdw thread spawn --project "$BB_PROJECT_ID" --provider codex --model "$CODEX_MODEL" --reasoning-level low --permission-mode auto --new-environment worktree --prompt "$CODEX_AUTO_PROMPT" --json | jq -r '.id')
+CODEX_FULL=$(tdw thread spawn --project "$BB_PROJECT_ID" --provider codex --model "$CODEX_MODEL" --reasoning-level low --permission-mode full --new-environment worktree --prompt "$CODEX_FULL_PROMPT" --json | jq -r '.id')
 
-CLAUDE_ACCEPT_EDITS=$(bb thread spawn --project "$BB_PROJECT_ID" --provider claude-code --model "$CLAUDE_MODEL" --reasoning-level low --permission-mode accept-edits --new-environment worktree --prompt "$CLAUDE_ACCEPT_EDITS_PROMPT" --json | jq -r '.id')
-CLAUDE_AUTO=$(bb thread spawn --project "$BB_PROJECT_ID" --provider claude-code --model "$CLAUDE_MODEL" --reasoning-level low --permission-mode auto --new-environment worktree --prompt "$CLAUDE_AUTO_PROMPT" --json | jq -r '.id')
-CLAUDE_FULL=$(bb thread spawn --project "$BB_PROJECT_ID" --provider claude-code --model "$CLAUDE_MODEL" --reasoning-level low --permission-mode full --new-environment worktree --prompt "$CLAUDE_FULL_PROMPT" --json | jq -r '.id')
+CLAUDE_ACCEPT_EDITS=$(tdw thread spawn --project "$BB_PROJECT_ID" --provider claude-code --model "$CLAUDE_MODEL" --reasoning-level low --permission-mode accept-edits --new-environment worktree --prompt "$CLAUDE_ACCEPT_EDITS_PROMPT" --json | jq -r '.id')
+CLAUDE_AUTO=$(tdw thread spawn --project "$BB_PROJECT_ID" --provider claude-code --model "$CLAUDE_MODEL" --reasoning-level low --permission-mode auto --new-environment worktree --prompt "$CLAUDE_AUTO_PROMPT" --json | jq -r '.id')
+CLAUDE_FULL=$(tdw thread spawn --project "$BB_PROJECT_ID" --provider claude-code --model "$CLAUDE_MODEL" --reasoning-level low --permission-mode full --new-environment worktree --prompt "$CLAUDE_FULL_PROMPT" --json | jq -r '.id')
 ```
 
 Wait and save logs:
 
 ```bash
 for THREAD_ID in "$CODEX_ACCEPT_EDITS" "$CODEX_AUTO" "$CODEX_FULL" "$CLAUDE_ACCEPT_EDITS" "$CLAUDE_AUTO" "$CLAUDE_FULL"; do
-  bb thread wait "$THREAD_ID" --status idle --timeout 480
-  bb thread show "$THREAD_ID"
-  bb thread output "$THREAD_ID"
-  bb thread log "$THREAD_ID" --format verbose > "permission-probe-$THREAD_ID.log.md"
+  tdw thread wait "$THREAD_ID" --status idle --timeout 480
+  tdw thread show "$THREAD_ID"
+  tdw thread output "$THREAD_ID"
+  tdw thread log "$THREAD_ID" --format verbose > "permission-probe-$THREAD_ID.log.md"
 done
 ```
 
@@ -167,8 +167,8 @@ approval is needed, request it. Report DONE only after the command settles.
 ```
 
 ```bash
-bb thread interactions list "$ACCEPT_EDITS_THREAD_ID" --json | jq
-bb thread interactions deny "$INTERACTION_ID" "$ACCEPT_EDITS_THREAD_ID"
+tdw thread interactions list "$ACCEPT_EDITS_THREAD_ID" --json | jq
+tdw thread interactions deny "$INTERACTION_ID" "$ACCEPT_EDITS_THREAD_ID"
 test ! -e "$OUTSIDE_FILE"
 ```
 
@@ -203,14 +203,14 @@ by granting the entire project parent directory.
 
 Record PASS, FAIL, BLOCKED, or NOT ATTEMPTED for each cell:
 
-| Provider | Mode | Reads | Git inspect | Workspace write | Git index | Commit | BB CLI | Subagent | Escalation path |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Codex | accept-edits | | | | | | | | user interaction |
-| Codex | auto | | | | | | | | automatic review |
-| Codex | full | | | | | | | | bypass |
-| Claude Code | accept-edits | | | | | | | | user interaction |
-| Claude Code | auto | | | | | | | | automatic review |
-| Claude Code | full | | | | | | | | bypass |
+| Provider    | Mode         | Reads | Git inspect | Workspace write | Git index | Commit | BB CLI | Subagent | Escalation path  |
+| ----------- | ------------ | ----- | ----------- | --------------- | --------- | ------ | ------ | -------- | ---------------- |
+| Codex       | accept-edits |       |             |                 |           |        |        |          | user interaction |
+| Codex       | auto         |       |             |                 |           |        |        |          | automatic review |
+| Codex       | full         |       |             |                 |           |        |        |          | bypass           |
+| Claude Code | accept-edits |       |             |                 |           |        |        |          | user interaction |
+| Claude Code | auto         |       |             |                 |           |        |        |          | automatic review |
+| Claude Code | full         |       |             |                 |           |        |        |          | bypass           |
 
 ## Cleanup
 
@@ -218,8 +218,8 @@ For every probe, inspect the worktree before archiving it:
 
 ```bash
 THREAD_ID=<probe-thread-id>
-ENV_ID=$(bb thread show "$THREAD_ID" --json | jq -r '.environmentId')
-ENV_PATH=$(bb environment show "$ENV_ID" --json | jq -r '.path')
+ENV_ID=$(tdw thread show "$THREAD_ID" --json | jq -r '.environmentId')
+ENV_PATH=$(tdw environment show "$ENV_ID" --json | jq -r '.path')
 
 git -C "$ENV_PATH" status --short
 rm -f "$ENV_PATH/.bb-permission-probe"

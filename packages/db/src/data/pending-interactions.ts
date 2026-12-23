@@ -29,6 +29,12 @@ export type CreatePendingInteractionInput =
       pluginId: string;
       rendererId: string;
       turnId: string | null;
+    })
+  | (CreatePendingInteractionInputBase & {
+      originKind: "computer_use";
+      computerUseActionId: string;
+      computerUseRunId: string;
+      turnId: string;
     });
 
 export interface PendingInteractionProviderRequestIdentity {
@@ -136,13 +142,24 @@ export function createPendingInteraction(
       threadId: input.threadId,
       originKind: input.originKind ?? "provider",
       turnId: input.turnId,
-      providerId: input.originKind !== "plugin" ? input.providerId : null,
+      providerId:
+        input.originKind === undefined || input.originKind === "provider"
+          ? input.providerId
+          : null,
       providerThreadId:
-        input.originKind !== "plugin" ? input.providerThreadId : null,
+        input.originKind === undefined || input.originKind === "provider"
+          ? input.providerThreadId
+          : null,
       providerRequestId:
-        input.originKind !== "plugin" ? input.providerRequestId : null,
+        input.originKind === undefined || input.originKind === "provider"
+          ? input.providerRequestId
+          : null,
       pluginId: input.originKind === "plugin" ? input.pluginId : null,
       rendererId: input.originKind === "plugin" ? input.rendererId : null,
+      computerUseRunId:
+        input.originKind === "computer_use" ? input.computerUseRunId : null,
+      computerUseActionId:
+        input.originKind === "computer_use" ? input.computerUseActionId : null,
       status: "pending",
       payload: input.payload,
       resolution: null,
@@ -198,6 +215,22 @@ export function listActivePluginPendingInteractions(
     .where(
       and(
         eq(pendingInteractions.originKind, "plugin"),
+        inArray(pendingInteractions.status, ["pending", "resolving"]),
+      ),
+    )
+    .orderBy(desc(pendingInteractions.createdAt))
+    .all();
+}
+
+export function listActiveComputerUsePendingInteractions(
+  db: PendingInteractionReadConnection,
+): PendingInteractionRow[] {
+  return db
+    .select()
+    .from(pendingInteractions)
+    .where(
+      and(
+        eq(pendingInteractions.originKind, "computer_use"),
         inArray(pendingInteractions.status, ["pending", "resolving"]),
       ),
     )

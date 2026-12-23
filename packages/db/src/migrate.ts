@@ -181,6 +181,18 @@ const pendingInteractionColumns: ExpectedColumn[] = [
   },
   { name: "plugin_id", type: "text", notNull: false, primaryKey: false },
   { name: "renderer_id", type: "text", notNull: false, primaryKey: false },
+  {
+    name: "computer_use_run_id",
+    type: "text",
+    notNull: false,
+    primaryKey: false,
+  },
+  {
+    name: "computer_use_action_id",
+    type: "text",
+    notNull: false,
+    primaryKey: false,
+  },
   { name: "status", type: "text", notNull: true, primaryKey: false },
   { name: "payload", type: "text", notNull: true, primaryKey: false },
   { name: "resolution", type: "text", notNull: false, primaryKey: false },
@@ -230,6 +242,11 @@ const pendingInteractionIndexes: ExpectedIndex[] = [
     name: "pending_interactions_plugin_status_created_idx",
     columns: ["plugin_id", "status", "created_at"],
     unique: false,
+  },
+  {
+    name: "pending_interactions_computer_use_action_idx",
+    columns: ["computer_use_action_id"],
+    unique: true,
   },
 ];
 
@@ -1306,6 +1323,106 @@ function seedKeepAwakePluginConfiguration(db: DbConnection): void {
   `);
 }
 
+function ensurePendingInteractionComputerUseColumns(db: DbConnection): void {
+  if (!tableExists(db, "pending_interactions")) {
+    return;
+  }
+  if (!columnExists(db, "pending_interactions", "computer_use_run_id")) {
+    db.$client.exec(
+      "ALTER TABLE pending_interactions ADD COLUMN computer_use_run_id text",
+    );
+  }
+  if (!columnExists(db, "pending_interactions", "computer_use_action_id")) {
+    db.$client.exec(
+      "ALTER TABLE pending_interactions ADD COLUMN computer_use_action_id text",
+    );
+  }
+}
+
+function ensureThreadsOriginPluginOperation(db: DbConnection): void {
+  if (!tableExists(db, "threads")) {
+    return;
+  }
+  if (!columnExists(db, "threads", "origin_plugin_operation_id")) {
+    db.$client.exec(
+      "ALTER TABLE threads ADD COLUMN origin_plugin_operation_id text",
+    );
+  }
+  db.$client.exec(
+    `CREATE UNIQUE INDEX IF NOT EXISTS threads_origin_plugin_operation_unique ON threads (origin_plugin_id, origin_plugin_operation_id) WHERE origin_plugin_operation_id IS NOT NULL`,
+  );
+}
+
+function ensurePendingInteractionComputerUseActionIndex(db: DbConnection): void {
+  if (
+    !tableExists(db, "pending_interactions") ||
+    !columnExists(db, "pending_interactions", "computer_use_action_id")
+  ) {
+    return;
+  }
+  db.$client.exec(
+    "CREATE UNIQUE INDEX IF NOT EXISTS pending_interactions_computer_use_action_idx ON pending_interactions (computer_use_action_id)",
+  );
+}
+
+function isIgnorableReplaySqlError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /already exists|duplicate column name|duplicate column/iu.test(
+    message,
+  );
+}
+
+function applyMigrationStatementsIgnoringReplayErrors(
+  db: DbConnection,
+  migration: ExpectedAppliedMigration,
+): void {
+  const apply = db.$client.transaction(() => {
+    for (const statement of migration.sql) {
+      try {
+        db.$client.exec(statement);
+      } catch (error) {
+        if (!isIgnorableReplaySqlError(error)) {
+          throw error;
+        }
+      }
+    }
+    markMigrationApplied(db, migration);
+  });
+  apply();
+}
+
+/**
+ * Fork DBs applied parallel 0087-0095 tags with newer timestamps than official
+ * 0.41's same numbers. Drizzle then skips the official files. Replay those
+ * skipped statements, ignoring objects the fork already created.
+ */
+function repairSkippedOlderOfficialMigrationsAfterForkJournal(
+  db: DbConnection,
+  migrationsFolder: string,
+): void {
+  if (!tableExists(db, "__drizzle_migrations")) {
+    return;
+  }
+
+  const expectedMigrations = readExpectedAppliedMigrations(migrationsFolder);
+  const appliedCreatedAts = readAppliedMigrationCreatedAts(db);
+  const latestApplied = readLatestAppliedMigrationCreatedAt(db);
+  if (latestApplied === null) {
+    return;
+  }
+
+  for (const migration of expectedMigrations) {
+    if (appliedCreatedAts.has(migration.createdAt)) {
+      continue;
+    }
+    if (migration.createdAt > latestApplied) {
+      continue;
+    }
+    applyMigrationStatementsIgnoringReplayErrors(db, migration);
+    appliedCreatedAts.add(migration.createdAt);
+  }
+}
+
 function repairBranchLocalThreadSearchMigrations(db: DbConnection): void {
   if (!tableExists(db, "__drizzle_migrations")) {
     return;
@@ -1492,6 +1609,7 @@ export function migrate(db: DbConnection, options: MigrateOptions = {}): void {
       applyDeferredDestructiveLegacyCleanup(db, migrationsFolder);
     }
     repairBranchLocalThreadSearchMigrations(db);
+    repairSkippedOlderOfficialMigrationsAfterForkJournal(db, migrationsFolder);
     repairBranchLocalThreadTabsBeforePendingInteractionsMigration(
       db,
       migrationsFolder,
@@ -1505,13 +1623,17 @@ export function migrate(db: DbConnection, options: MigrateOptions = {}): void {
       db,
       migrationsFolder,
     );
+    ensurePendingInteractionComputerUseColumns(db);
     try {
       drizzleMigrate(db, { migrationsFolder });
+      applyQueuedMessageGroupingSchema(db);
     } finally {
       if (stagedConnectMachineId) restoreStagedConnectMachineIdColumn(db);
     }
+    ensurePendingInteractionComputerUseColumns(db);
+    ensurePendingInteractionComputerUseActionIndex(db);
+    ensureThreadsOriginPluginOperation(db);
     applyReorderedCleanupMigrations(db, migrationsFolder);
-    applyQueuedMessageGroupingSchema(db);
     seedKeepAwakePluginConfiguration(db);
   } finally {
     sqlite.pragma("foreign_keys = ON");

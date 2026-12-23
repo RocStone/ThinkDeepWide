@@ -22,6 +22,12 @@ const BB_APP_ENV_FILE_NAME = "env.json";
 
 export type BbAppManagedConfigKey =
   | "BB_APP_URL"
+  | "BB_CODEX_APP_SERVER_PATH"
+  | "BB_CODEX_CLI_PATH"
+  | "BB_CODEX_SESSION_STATE_HOME"
+  | "BB_CODEX_SQLITE_HOME"
+  | "BB_GROK_CLI_PATH"
+  | "BB_GROK_SESSION_STATE_HOME"
   | "BB_INFERENCE"
   | "BB_INFERENCE_FALLBACK"
   | "BB_LOG_LEVEL"
@@ -29,6 +35,12 @@ export type BbAppManagedConfigKey =
 
 export const BB_APP_MANAGED_CONFIG_KEYS: BbAppManagedConfigKey[] = [
   "BB_APP_URL",
+  "BB_CODEX_APP_SERVER_PATH",
+  "BB_CODEX_CLI_PATH",
+  "BB_CODEX_SESSION_STATE_HOME",
+  "BB_CODEX_SQLITE_HOME",
+  "BB_GROK_CLI_PATH",
+  "BB_GROK_SESSION_STATE_HOME",
   "BB_INFERENCE",
   "BB_INFERENCE_FALLBACK",
   "BB_LOG_LEVEL",
@@ -50,6 +62,12 @@ interface ParseBbAppManagedConfigOptions {
 const bbAppManagedConfigValuesSchema = z
   .object({
     BB_APP_URL: z.string().optional(),
+    BB_CODEX_APP_SERVER_PATH: z.string().optional(),
+    BB_CODEX_CLI_PATH: z.string().optional(),
+    BB_CODEX_SESSION_STATE_HOME: z.string().optional(),
+    BB_CODEX_SQLITE_HOME: z.string().optional(),
+    BB_GROK_CLI_PATH: z.string().optional(),
+    BB_GROK_SESSION_STATE_HOME: z.string().optional(),
     BB_INFERENCE: z.string().optional(),
     BB_INFERENCE_FALLBACK: z.string().optional(),
     BB_LOG_LEVEL: z.string().optional(),

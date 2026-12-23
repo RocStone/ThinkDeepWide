@@ -1,7 +1,10 @@
 import type { ThreadTab } from "@bb/server-contract";
 import { describe, expect, it } from "vitest";
-import { createEmptyFixedPanelTabsState } from "./fixed-panel-tabs-state";
-import { createPluginPageFixedPanelTab } from "./fixed-panel-tabs-state";
+import {
+  createEmptyFixedPanelTabsState,
+  createPluginPageFixedPanelTab,
+  createWorkspaceFilesFixedPanelTab,
+} from "./fixed-panel-tabs-state";
 import {
   areThreadTabListsEquivalent,
   reconcileFixedPanelTabsState,
@@ -70,13 +73,16 @@ describe("thread tab synchronization", () => {
     expect(reconciled.secondary.tabs).toEqual([browser]);
   });
 
-  it("keeps plugin page fixed tabs out of thread synchronization", () => {
+  it("keeps app-fixed views out of thread synchronization", () => {
     const pageTab = createPluginPageFixedPanelTab({
       fixedTabId: "navigation",
       pageId: "tasks",
       pluginId: "tasks",
     });
+    const workspaceFilesTab = createWorkspaceFilesFixedPanelTab();
 
-    expect(areThreadTabListsEquivalent([pageTab], [])).toBe(true);
+    expect(
+      areThreadTabListsEquivalent([pageTab, workspaceFilesTab], []),
+    ).toBe(true);
   });
 });

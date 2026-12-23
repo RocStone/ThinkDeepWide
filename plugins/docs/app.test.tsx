@@ -133,6 +133,26 @@ function makeDataTransfer(path: string) {
   };
 }
 
+function stubRangeClientRects(): () => void {
+  const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+  const descriptor = Object.getOwnPropertyDescriptor(
+    Range.prototype,
+    "getClientRects",
+  );
+  Object.defineProperty(Range.prototype, "getClientRects", {
+    configurable: true,
+    value: () => [new DOMRect(0, 0, 1, 1)],
+  });
+  return () => {
+    if (descriptor) {
+      Object.defineProperty(Range.prototype, "getClientRects", descriptor);
+    } else {
+      delete (Range.prototype as { getClientRects?: unknown }).getClientRects;
+    }
+    scrollBy.mockRestore();
+  };
+}
+
 describe("Docs nav panel", () => {
   it("registers the Docs surfaces", () => {
     expect(app.navPanels[0]).toMatchObject({
@@ -749,60 +769,70 @@ describe("Docs nav panel", () => {
   });
 
   it("renders and autosaves editable Markdown tables", async () => {
+    const restoreRangeClientRects = stubRangeClientRects();
     const saveNote = vi.fn((_input: unknown) => ({
       outcome: "written",
       sha256: "next-sha",
     }));
-    const slot = renderSlot(
-      app.navPanels[0]!,
-      { subPath: "personal/status.md" },
-      {
-        rpc: {
-          listNotes: () =>
-            listNotesResult([
-              {
-                path: "status.md",
-                title: "Status",
-                preview: "Docs Ready",
-                modifiedAtMs: 1,
-              },
-            ]),
-          readNote: () => ({
-            content:
-              "# Status\n\n| Project | State |\n| --- | --- |\n| Docs | Ready |",
-            sha256: "sha",
-          }),
-          preparePreview: () => preview,
-          renameToTitle: () => ({ path: "status.md" }),
-          saveNote,
+    try {
+      const slot = renderSlot(
+        app.navPanels[0]!,
+        { subPath: "personal/status.md" },
+        {
+          rpc: {
+            listNotes: () =>
+              listNotesResult([
+                {
+                  path: "status.md",
+                  title: "Status",
+                  preview: "Docs Ready",
+                  modifiedAtMs: 1,
+                },
+              ]),
+            readNote: () => ({
+              content:
+                "# Status\n\n| Project | State |\n| --- | --- |\n| Docs | Ready |",
+              sha256: "sha",
+            }),
+            preparePreview: () => preview,
+            renameToTitle: () => ({ path: "status.md" }),
+            saveNote,
+          },
         },
-      },
-    );
+      );
 
-    await slot.findByText("Ready");
-    const table = slot.container.querySelector("table");
-    expect(table).toBeTruthy();
-    expect(table?.querySelector("th")?.textContent).toBe("Project");
-    expect(table?.querySelector("td")?.textContent).toBe("Docs");
-    expect(table?.closest(".tableWrapper")).toBeTruthy();
-    expect(table?.closest('[contenteditable="true"]')).toBeTruthy();
+      await slot.findByText("Ready");
+      const table = slot.container.querySelector("table");
+      expect(table).toBeTruthy();
+      expect(table?.querySelector("th")?.textContent).toBe("Project");
+      expect(table?.querySelector("td")?.textContent).toBe("Docs");
+      expect(table?.closest(".tableWrapper")).toBeTruthy();
+      expect(table?.closest('[contenteditable="true"]')).toBeTruthy();
 
-    const styles = document.head.querySelector(
-      "style[data-bb-simple-notes-styles]",
-    );
-    expect(styles?.textContent).toContain("border-collapse: collapse");
-    expect(styles?.textContent).toContain("column-resize-handle");
+      const styles = document.head.querySelector(
+        "style[data-bb-simple-notes-styles]",
+      );
+      expect(styles?.textContent).toContain("border-collapse: collapse");
+      expect(styles?.textContent).toContain("column-resize-handle");
 
-    const firstBodyCell = table?.querySelector("td p");
-    expect(firstBodyCell).toBeTruthy();
-    firstBodyCell!.textContent = "Plans";
-    fireEvent.input(firstBodyCell!);
-    await waitFor(() => expect(saveNote).toHaveBeenCalled(), {
-      timeout: 2_000,
-    });
-    expect(saveNote.mock.calls.at(-1)?.[0]).toMatchObject({
-      content: expect.stringContaining("| Plans | Ready |"),
-    });
+      await waitFor(() => {
+        expect(document.activeElement).toBe(
+          table?.closest('[contenteditable="true"]'),
+        );
+      });
+      const firstBodyCell = table?.querySelector("td p");
+      expect(firstBodyCell).toBeTruthy();
+      firstBodyCell!.textContent = "Plans";
+      fireEvent.input(firstBodyCell!);
+      await waitFor(() => expect(saveNote).toHaveBeenCalled(), {
+        timeout: 2_000,
+      });
+      expect(saveNote.mock.calls.at(-1)?.[0]).toMatchObject({
+        content: expect.stringContaining("| Plans | Ready |"),
+      });
+    } finally {
+      restoreRangeClientRects();
+    }
   });
 
   it("hides and preserves YAML frontmatter when editing a document", async () => {
@@ -1234,6 +1264,7 @@ describe("Docs nav panel", () => {
       app.threadPanelActions[0]!,
       {
         threadId: "thr_1",
+        experimental_closePanel: vi.fn(),
         params: {
           vaultId: "personal",
           path: "plans/release.md",

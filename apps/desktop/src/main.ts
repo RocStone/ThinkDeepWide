@@ -1,5 +1,7 @@
+import { createDesktopUpdateInstaller } from "./desktop-update-install.js";
+import { handleDesktopStartupFailure } from "./startup-failure.js";
 import { randomUUID } from "node:crypto";
-import { accessSync, constants as fsConstants } from "node:fs";
+import { accessSync, constants as fsConstants, realpathSync } from "node:fs";
 import { arch, homedir, release, type as osType } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
@@ -20,9 +22,19 @@ import {
 } from "electron";
 import { autoUpdater } from "electron-updater";
 import {
+  DESKTOP_APP_DISPLAY_NAME,
+  configurePackagedChannelRuntime,
+} from "./desktop-app-identity.js";
+import { configurePackagedEngines } from "./packaged-engines.js";
+import { prepareProductionDataDirectory } from "./production-data-setup.js";
+import { startSharedDesktopRuntime } from "./shared-desktop-runtime.js";
+import type { SharedRuntimeClient } from "@bb/config/shared-runtime";
+import { openProductionDataDialog } from "./production-data-dialog.js";
+import {
   APP_SURFACE_DESKTOP,
   APP_SURFACE_ENV_NAME,
 } from "@bb/config/app-surface";
+import { BB_PROD_DATA_DIR_NAME } from "@bb/config/runtime";
 import type { ConnectCredential } from "@bb/connect-client";
 import type { AppKeybindings } from "@bb/domain";
 import {
@@ -48,6 +60,7 @@ import {
   startBbAppProcess,
 } from "./bb-process.js";
 import { openExistingServerDialog } from "./existing-server-dialog.js";
+import { probeDesktopPage } from "./desktop-page-probe.js";
 import {
   readForeignRuntimeDetails,
   stopForeignRuntime,
@@ -118,15 +131,10 @@ import {
 } from "./desktop-about-panel.js";
 import { registerDesktopContextMenu } from "./desktop-context-menu.js";
 import { resolveBbDesktopPlatform } from "./desktop-platform.js";
-import {
-  createDesktopUpdateService,
-  createDesktopUpdateFeedUrl,
-  type DesktopUpdateService,
-} from "./desktop-update-check.js";
+import { type DesktopUpdateService } from "./desktop-update-check.js";
 import {
   DESKTOP_RELEASE_CHANNEL,
   DESKTOP_RELEASE_INFO,
-  resolveDesktopUpdateSupport,
 } from "./desktop-update-provider.js";
 import {
   createDesktopAutoUpdateService,
@@ -138,6 +146,7 @@ import {
 import { mergeDesktopUpdateInfo } from "./desktop-update-info.js";
 import {
   BB_DESKTOP_CHECK_FOR_UPDATES_CHANNEL,
+  BB_DESKTOP_CLEAR_UPDATE_CACHE_CHANNEL,
   BB_DESKTOP_GET_INFO_CHANNEL,
   BB_DESKTOP_INFO_CHANGED_CHANNEL,
   BB_DESKTOP_INSTALL_UPDATE_CHANNEL,
@@ -197,6 +206,19 @@ const OWNED_RUNTIME_KILL_TIMEOUT_MS = 1_000;
 const FOREIGN_RUNTIME_STOP_TIMEOUT_MS = 15_000;
 const FOREIGN_RUNTIME_KILL_TIMEOUT_MS = 3_000;
 const REMOTE_SYSTEM_CONFIG_POLL_INTERVAL_MS = 5 * 60 * 1000;
+function openAllowedExternalUrl(rawUrl: string): void {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      void shell.openExternal(parsed.toString());
+    }
+  } catch {
+    // Ignore invalid URLs.
+  }
+}
+
+const openDesktopExternalUrl = openAllowedExternalUrl;
+const openDesktopWindowExternalUrl = openAllowedExternalUrl;
 
 interface DesktopRuntime {
   bbProcess: BbAppProcess | null;
@@ -273,11 +295,6 @@ interface ResolveDesktopWindowUrlArgs {
   serverUrl: string;
 }
 
-interface ResolveDesktopUpdateFeedUrlArgs {
-  env: NodeJS.ProcessEnv;
-  platform: BbDesktopInfo["platform"];
-}
-
 interface FetchSystemConfigArgs {
   fetchImpl: typeof fetch;
   serverUrl: string;
@@ -304,6 +321,7 @@ let currentAppKeybindings: AppKeybindings = [];
 let currentApplicationMenuAccelerators = DEFAULT_APPLICATION_MENU_ACCELERATORS;
 let desktopUpdateService: DesktopUpdateService | null = null;
 let desktopAutoUpdateService: DesktopAutoUpdateService | null = null;
+let cachedUpdateBytes = 0;
 let currentRuntime: DesktopRuntime | null = null;
 let currentWindowUrl: string | null = null;
 let logViewerIpcHandlersInstalled = false;
@@ -328,6 +346,7 @@ let serverTargetGeneration = 0;
 let connectAccountServers: ConnectAccountServer[] = [];
 let connectServerSyncSkipReason: ConnectServerSyncSkipReason | null = null;
 let builtinServerUrl: string = DEFAULT_BB_SERVER_URL;
+let sharedRuntimeClient: SharedRuntimeClient | null = null;
 let desktopBridgePath: string | null = null;
 let desktopUserDataPath: string | null = null;
 let serverUrlDialogPreloadPath: string | null = null;
@@ -375,16 +394,6 @@ function canReplaceAppImage(appImagePath: string): boolean {
   } catch {
     return false;
   }
-}
-
-function resolveDesktopUpdateFeedUrl(
-  args: ResolveDesktopUpdateFeedUrlArgs,
-): string {
-  const rawFeedUrl = args.env.BB_DESKTOP_VERSION_FEED_URL?.trim();
-  if (rawFeedUrl === undefined || rawFeedUrl.length === 0) {
-    return createDesktopUpdateFeedUrl(args.platform);
-  }
-  return rawFeedUrl;
 }
 
 function getDesktopVersion(version: string | undefined): string {
@@ -442,6 +451,7 @@ function getCurrentDesktopInfo(): BbDesktopInfo | null {
   }
   return {
     ...info,
+    cachedUpdateBytes,
     serverDaemonLogsAvailable: shouldEnableServerDaemonLogsMenu(),
   };
 }
@@ -542,7 +552,7 @@ function createDesktopLogger(): DesktopAutoUpdateLogger {
 function resolveDataDirFromEnv(args: ResolveDataDirFromEnvArgs): string {
   const rawDataDir = args.env.BB_DATA_DIR?.trim();
   if (rawDataDir === undefined || rawDataDir.length === 0) {
-    return join(args.homeDir, ".bb");
+    return join(args.homeDir, BB_PROD_DATA_DIR_NAME);
   }
   if (rawDataDir === "~") {
     return args.homeDir;
@@ -1013,6 +1023,24 @@ function registerApplicationWindow(browserWindow: DesktopBrowserWindow): void {
   });
 }
 
+async function probeBeforeStartingRuntime(
+  serverUrl: string,
+): Promise<ServerProbeResult> {
+  const probe = await probeBbServer({
+    serverUrl,
+    timeoutMs: ATTACH_PROBE_TIMEOUT_MS,
+  });
+  if (probe.kind !== "unresponsive") return probe;
+  const settled = await waitForCompatibleServer({
+    intervalMs: STARTUP_POLL_INTERVAL_MS,
+    serverUrl,
+    timeoutMs: STARTUP_TIMEOUT_MS,
+  });
+  if (settled.kind === "compatible" || settled.kind === "incompatible")
+    return settled;
+  return { ...settled, kind: "unresponsive" };
+}
+
 async function ensureBuiltinRuntimeAttached(): Promise<boolean> {
   if (currentRuntime !== null) {
     return true;
@@ -1020,11 +1048,17 @@ async function ensureBuiltinRuntimeAttached(): Promise<boolean> {
   if (desktopBridgePath === null || desktopUserDataPath === null) {
     return false;
   }
+  if (process.platform === "darwin") {
+    return (
+      (await attachSharedRuntime({
+        bridgePath: desktopBridgePath,
+        serverUrl: builtinServerUrl,
+        userDataPath: desktopUserDataPath,
+      })) !== null
+    );
+  }
 
-  const existingProbe = await probeBbServer({
-    serverUrl: builtinServerUrl,
-    timeoutMs: ATTACH_PROBE_TIMEOUT_MS,
-  });
+  const existingProbe = await probeBeforeStartingRuntime(builtinServerUrl);
 
   if (existingProbe.kind === "compatible") {
     setCurrentRuntime({
@@ -1036,7 +1070,7 @@ async function ensureBuiltinRuntimeAttached(): Promise<boolean> {
     return true;
   }
 
-  if (existingProbe.kind === "incompatible") {
+  if (existingProbe.kind !== "unavailable") {
     return false;
   }
 
@@ -1067,7 +1101,7 @@ async function authenticateConnectTarget(
     }
     if (cachedResult.code === "unauthorized") {
       createDesktopLogger().info(
-        "[desktop] bb Connect refused the cached machine credential — dropping it",
+        "[desktop] Connect refused the cached machine credential — dropping it",
       );
       await clearCachedConnectCredential();
     } else if (cachedResult.code === "network") {
@@ -1091,7 +1125,7 @@ async function authenticateConnectTarget(
       cachedFailure ?? {
         code: "network",
         detail:
-          "the local bb server is unavailable, and this app has no stored bb Connect credential",
+          "the local ThinkDeepWide server is unavailable, and this app has no stored Connect credential",
         ok: false,
       }
     );
@@ -1127,7 +1161,7 @@ function ensureDesktopMachineEnrolled(): void {
   }
   if (!cache.canPersist()) {
     createDesktopLogger().info(
-      "[desktop] no OS keychain available — keeping the local bb server for bb Connect sessions",
+      "[desktop] no OS keychain available — keeping the local ThinkDeepWide server for Connect sessions",
     );
     return;
   }
@@ -1136,13 +1170,13 @@ function ensureDesktopMachineEnrolled(): void {
     const result = await enrollDesktopMachine({ localServerUrl });
     if (!result.ok) {
       logger.info(
-        `[desktop] could not enroll this app with bb Connect (${result.code}): ${result.detail}`,
+        `[desktop] could not enroll this app with Connect (${result.code}): ${result.detail}`,
       );
       return;
     }
     cachedConnectCredential = result.credential;
     await cache.write(result.credential);
-    logger.info("[desktop] enrolled this app as a bb Connect machine");
+    logger.info("[desktop] enrolled this app as a Connect machine");
   })().finally(() => {
     enrollingDesktopMachine = null;
   });
@@ -1166,7 +1200,7 @@ async function applyServerTarget(): Promise<void> {
     if (!attached) {
       await loadStartupError({
         details:
-          "Could not connect to the local bb server on this Mac. Check that the port is free or that a compatible bb server is running.",
+          "Could not connect to the local ThinkDeepWide server on this Mac. Check that the port is free or that a compatible ThinkDeepWide server is running.",
         logs: "",
         title: "Could not connect",
       });
@@ -1198,7 +1232,7 @@ async function applyServerTarget(): Promise<void> {
           "The desktop app could not establish a session for this Connect server. " +
           `Try switching servers again. (${result.code}: ${result.detail})`,
         logs: "",
-        title: "Could not authenticate with bb Connect",
+        title: "Could not authenticate with Connect",
       });
       refreshApplicationMenu();
       return;
@@ -1371,7 +1405,7 @@ async function loadLogViewerWindow(
     minHeight: 520,
     minWidth: 840,
     show: false,
-    title: "bb - Server & Daemon Logs",
+    title: "ThinkDeepWide - Server & Daemon Logs",
     titleBarStyle: "default",
     webPreferences: {
       contextIsolation: true,
@@ -1462,8 +1496,9 @@ async function loadLoadingView(): Promise<void> {
     url: createLocalViewUrl({
       viewModel: {
         kind: "loading",
-        message: "Starting local services and opening the bb workspace.",
-        title: "Opening bb",
+        message:
+          "Starting local services and opening the ThinkDeepWide workspace.",
+        title: "Opening ThinkDeepWide",
       },
     }),
   });
@@ -1484,6 +1519,26 @@ async function loadStartupError(args: LoadStartupErrorArgs): Promise<void> {
 }
 
 async function loadBbApp(serverUrl: string): Promise<void> {
+  const generation = serverTargetGeneration;
+  const page = await probeDesktopPage({
+    url: serverUrl,
+    timeoutMs: 10_000,
+    maxAttempts: 3,
+    onRetry: (attempt, reason) =>
+      console.warn(
+        `[desktop-page] attempt ${attempt}: ${reason} Retrying startup.`,
+      ),
+    fetchImpl: (input, init) => net.fetch(input, init),
+  });
+  if (generation !== serverTargetGeneration) return;
+  if (!page.ok) {
+    await loadStartupError({
+      title: "Could not open ThinkDeepWide",
+      details: `${page.reason} The application page is not ready. Try reopening ThinkDeepWide after the service finishes starting; if it still fails, check the logs below. Your conversation data is retained.`,
+      logs: "",
+    });
+    return;
+  }
   bbAppLoaded = true;
   await loadWindowUrl({ url: serverUrl });
   if (shouldOpenDevTools()) {
@@ -1514,6 +1569,8 @@ async function createApplicationWindow(
 }
 
 async function stopOwnedRuntime(): Promise<void> {
+  sharedRuntimeClient?.close();
+  sharedRuntimeClient = null;
   const runtime = currentRuntime;
   if (runtime === null || runtime.ownership !== "spawned") {
     setCurrentRuntime(null);
@@ -1559,7 +1616,11 @@ async function finishQuit(): Promise<void> {
 }
 
 function registerDesktopUpdateIpc(): void {
-  ipcMain.handle(BB_DESKTOP_GET_INFO_CHANNEL, () => {
+  ipcMain.handle(BB_DESKTOP_CLEAR_UPDATE_CACHE_CHANNEL, async () => {
+    cachedUpdateBytes = 0;
+    sendDesktopInfoChanged();
+  });
+  ipcMain.handle(BB_DESKTOP_GET_INFO_CHANNEL, async () => {
     return getCurrentDesktopInfo();
   });
   ipcMain.handle(BB_DESKTOP_GET_WINDOW_STATE_CHANNEL, (event) => {
@@ -1575,28 +1636,31 @@ function registerDesktopUpdateIpc(): void {
     ]);
     return getCurrentDesktopInfo();
   });
-  ipcMain.handle(BB_DESKTOP_INSTALL_UPDATE_CHANNEL, async () => {
-    if (desktopAutoUpdateService === null) {
-      return;
-    }
-    if (!desktopAutoUpdateService.getInfo().updateDownloaded) {
-      desktopAutoUpdateService.installUpdate();
-      return;
-    }
-    const appImagePath = process.env.APPIMAGE?.trim() ?? "";
-    if (
-      process.platform === "linux" &&
-      (appImagePath.length === 0 || !canReplaceAppImage(appImagePath))
-    ) {
-      createDesktopLogger().error(
-        `Desktop update install skipped: ${appImagePath || "this build"} cannot be replaced in place. The runtime stays up; download the new AppImage instead.`,
-      );
-      return;
-    }
-    quitting = true;
-    stoppingForQuit = true;
-    await finishQuit();
-    desktopAutoUpdateService.installUpdate();
+  const requestUpdateInstall = createDesktopUpdateInstaller({
+    locale: () => app.getLocale(),
+    isReady: () =>
+      desktopAutoUpdateService?.getInfo().updateDownloaded === true,
+    confirm: (options) => dialog.showMessageBox(options),
+    install: async () => {
+      const appImagePath = process.env.APPIMAGE?.trim() ?? "";
+      if (
+        process.platform === "linux" &&
+        (appImagePath.length === 0 || !canReplaceAppImage(appImagePath))
+      ) {
+        createDesktopLogger().error(
+          `Desktop update install skipped: ${appImagePath || "this build"} cannot be replaced in place. The runtime stays up; download the new AppImage instead.`,
+        );
+        return;
+      }
+      if (!(await desktopAutoUpdateService?.prepareInstall())) return;
+      quitting = true;
+      stoppingForQuit = true;
+      await finishQuit();
+      desktopAutoUpdateService?.installUpdate();
+    },
+  });
+  ipcMain.handle(BB_DESKTOP_INSTALL_UPDATE_CHANNEL, () => {
+    return requestUpdateInstall();
   });
   ipcMain.on(BB_DESKTOP_SET_THEME_CHANNEL, (_event, payload: unknown) => {
     const parsed = bbDesktopThemeSchema.safeParse(payload);
@@ -1619,19 +1683,7 @@ function registerDesktopUpdateIpc(): void {
   ipcMain.on(
     BB_DESKTOP_OPEN_EXTERNAL_URL_CHANNEL,
     (_event, payload: unknown) => {
-      if (typeof payload !== "string") {
-        return;
-      }
-      let parsed: URL;
-      try {
-        parsed = new URL(payload);
-      } catch {
-        return;
-      }
-      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-        return;
-      }
-      void shell.openExternal(parsed.toString());
+      if (typeof payload === "string") openDesktopExternalUrl(payload);
     },
   );
 }
@@ -1675,14 +1727,107 @@ function registerDesktopBrowserWindowLifecycle({
   });
 }
 
+let productionDataChoiceMade = false;
+
+async function attachSharedRuntime(
+  args: InitializeRuntimeArgs,
+): Promise<DesktopRuntime | null> {
+  if (!(await prepareProductionData())) return null;
+  const dataDir =
+    process.env.BB_DATA_DIR?.trim() || join(homedir(), BB_PROD_DATA_DIR_NAME);
+  process.env.BB_DATA_DIR = dataDir;
+  const client = await startSharedDesktopRuntime({
+    dataDir,
+    bridgePath: args.bridgePath,
+    env: {
+      ...process.env,
+      BB_APP_VERSION: app.getVersion(),
+      [APP_SURFACE_ENV_NAME]: APP_SURFACE_DESKTOP,
+    },
+    isPackaged: app.isPackaged,
+    processExecPath: process.execPath,
+  });
+  sharedRuntimeClient?.close();
+  sharedRuntimeClient = client;
+  const serverUrl = `http://127.0.0.1:${client.info.serverPort}`;
+  builtinServerUrl = serverUrl;
+  const probe = await waitForCompatibleServer({
+    serverUrl,
+    intervalMs: STARTUP_POLL_INTERVAL_MS,
+    timeoutMs: STARTUP_TIMEOUT_MS,
+  });
+  if (
+    probe.kind !== "compatible" ||
+    probe.dataDir === null ||
+    realpathSync(probe.dataDir) !== client.info.dataDir
+  ) {
+    client.close();
+    sharedRuntimeClient = null;
+    await loadStartupError({
+      title: "Could not connect to ThinkDeepWide",
+      details:
+        probe.kind === "compatible"
+          ? "The running server uses a different conversation directory."
+          : probe.reason,
+      logs: "",
+    });
+    return null;
+  }
+  const runtime: DesktopRuntime = {
+    bbProcess: null,
+    ownership: "attached",
+    serverUrl,
+    userDataPath: null,
+  };
+  setCurrentRuntime(runtime);
+  return runtime;
+}
+
+async function prepareProductionData(): Promise<boolean> {
+  if (
+    productionDataChoiceMade ||
+    !app.isPackaged ||
+    DESKTOP_RELEASE_CHANNEL !== "latest" ||
+    process.env.BB_DATA_DIR?.trim()
+  )
+    return true;
+
+  const sourceDir = join(homedir(), ".bb");
+  const targetDir = join(homedir(), BB_PROD_DATA_DIR_NAME);
+  const proceed = await prepareProductionDataDirectory({
+    sourceDir,
+    targetDir,
+    choose: (failure, detectedSourceDir) =>
+      openProductionDataDialog({
+        sourceDir: detectedSourceDir,
+        targetDir,
+        failure,
+        parentWindow: BrowserWindow.getFocusedWindow(),
+        preloadPath: join(
+          app.getAppPath(),
+          "dist",
+          "production-data-dialog-preload.cjs",
+        ),
+      }),
+  });
+  if (!proceed) {
+    app.quit();
+    return false;
+  }
+  productionDataChoiceMade = true;
+  return true;
+}
+
 async function startOwnedRuntime(
   args: StartOwnedRuntimeArgs,
 ): Promise<DesktopRuntime | null> {
+  if (!(await prepareProductionData())) return null;
   const bbProcess = startBbAppProcess({
     bridgePath: args.bridgePath,
     cwd: homedir(),
     env: {
       ...process.env,
+      BB_APP_VERSION: app.getVersion(),
       [APP_SURFACE_ENV_NAME]: APP_SURFACE_DESKTOP,
     },
     logLineLimit: PROCESS_LOG_LINE_LIMIT,
@@ -1718,7 +1863,7 @@ async function startOwnedRuntime(
         exit,
       )}.`,
       logs: bbProcess.logs.text(),
-      title: "bb stopped",
+      title: "ThinkDeepWide stopped",
     });
   });
 
@@ -1743,7 +1888,7 @@ async function startOwnedRuntime(
         raceResult.exit,
       )}.`,
       logs: bbProcess.logs.text(),
-      title: "Could not start bb",
+      title: "Could not start ThinkDeepWide",
     });
     setCurrentRuntime(null);
     return null;
@@ -1756,10 +1901,10 @@ async function startOwnedRuntime(
   await loadStartupError({
     details:
       raceResult.result.kind === "incompatible"
-        ? `Port ${args.serverUrl} is responding, but it does not look like bb: ${raceResult.result.reason}.`
-        : `Timed out waiting for bb at ${args.serverUrl}: ${raceResult.result.reason}.`,
+        ? `Port ${args.serverUrl} is responding, but it does not look like ThinkDeepWide: ${raceResult.result.reason}.`
+        : `Timed out waiting for ThinkDeepWide at ${args.serverUrl}: ${raceResult.result.reason}.`,
     logs: bbProcess.logs.text(),
-    title: "Could not start bb",
+    title: "Could not start ThinkDeepWide",
   });
   await stopOwnedRuntime();
   return null;
@@ -1816,7 +1961,23 @@ async function decideOnExistingServer(
     dataDir: probe.dataDir,
     serverUrl: probe.serverUrl,
   });
+  const page = await probeDesktopPage({
+    url: resolveDesktopWindowUrl({
+      env: process.env,
+      serverUrl: probe.serverUrl,
+    }),
+    timeoutMs: 10_000,
+    maxAttempts: 3,
+    onRetry: (attempt, reason) =>
+      console.warn(
+        `[desktop-page] attempt ${attempt}: ${reason} Retrying startup.`,
+      ),
+    fetchImpl: (input, init) => net.fetch(input, init),
+  });
   const choice = await openExistingServerDialog({
+    connectUnavailableReason: page.ok
+      ? undefined
+      : `${page.reason} This instance is running, but its application page is not ready. Wait for startup or stop this instance to start the installed ThinkDeepWide. Your conversation data is retained.`,
     details,
     parentWindow: getFocusedApplicationWindow(),
     preloadPath,
@@ -1826,9 +1987,10 @@ async function decideOnExistingServer(
   if (choice === "quit") {
     return "quit";
   }
-  if (choice === "connect" || details === null) {
-    return "attach";
+  if (choice === "connect") {
+    return page.ok ? "attach" : "quit";
   }
+  if (details === null) return "quit";
 
   const stopResult = await stopForeignRuntime({
     details,
@@ -1838,36 +2000,36 @@ async function decideOnExistingServer(
   if (stopResult.kind === "unverified") {
     await loadStartupError({
       details:
-        `The bb at ${probe.serverUrl} records process ${String(stopResult.pid)}, but that ` +
-        "process no longer matches the record. bb did not stop it. Stop it yourself, then open bb again.",
+        `The ThinkDeepWide at ${probe.serverUrl} records process ${String(stopResult.pid)}, but that ` +
+        "process no longer matches the record. ThinkDeepWide did not stop it. Stop it yourself, then open ThinkDeepWide again.",
       logs: "",
-      title: "Could not stop the running bb",
+      title: "Could not stop the running ThinkDeepWide",
     });
     return "quit";
   }
   if (stopResult.kind === "still-running") {
     await loadStartupError({
-      details: `bb could not stop process ${String(stopResult.pid)}, even after SIGKILL.`,
+      details: `ThinkDeepWide could not stop process ${String(stopResult.pid)}, even after SIGKILL.`,
       logs: "",
-      title: "Could not stop the running bb",
+      title: "Could not stop the running ThinkDeepWide",
     });
     return "quit";
   }
   if (stopResult.kind === "replaced") {
     await loadStartupError({
       details:
-        `Another bb started at ${probe.serverUrl} while the question was open, so bb stopped nothing. ` +
-        "Open bb again to see the copy that runs now.",
+        `Another ThinkDeepWide started at ${probe.serverUrl} while the question was open, so ThinkDeepWide stopped nothing. ` +
+        "Open ThinkDeepWide again to see the copy that runs now.",
       logs: "",
-      title: "Could not stop the running bb",
+      title: "Could not stop the running ThinkDeepWide",
     });
     return "quit";
   }
   if (!(await waitForServerToStop(probe.serverUrl))) {
     await loadStartupError({
-      details: `The bb at ${probe.serverUrl} stopped, but the address is still in use.`,
+      details: `The ThinkDeepWide at ${probe.serverUrl} stopped, but the address is still in use.`,
       logs: "",
-      title: "Could not stop the running bb",
+      title: "Could not stop the running ThinkDeepWide",
     });
     return "quit";
   }
@@ -1875,10 +2037,29 @@ async function decideOnExistingServer(
 }
 
 async function initializeRuntime(args: InitializeRuntimeArgs): Promise<void> {
-  const existingProbe = await probeBbServer({
-    serverUrl: args.serverUrl,
-    timeoutMs: ATTACH_PROBE_TIMEOUT_MS,
-  });
+  if (process.platform === "darwin") {
+    try {
+      const runtime = await attachSharedRuntime(args);
+      if (runtime !== null) {
+        await loadBbApp(
+          resolveDesktopWindowUrl({
+            env: process.env,
+            serverUrl: runtime.serverUrl,
+          }),
+        );
+        startSystemConfigSync(runtime.serverUrl);
+        refreshApplicationMenu();
+      }
+    } catch (error) {
+      await loadStartupError({
+        title: "Could not start ThinkDeepWide",
+        details: error instanceof Error ? error.message : String(error),
+        logs: "",
+      });
+    }
+    return;
+  }
+  const existingProbe = await probeBeforeStartingRuntime(args.serverUrl);
 
   if (existingProbe.kind === "compatible") {
     const decision = await decideOnExistingServer(existingProbe);
@@ -1920,9 +2101,18 @@ async function initializeRuntime(args: InitializeRuntimeArgs): Promise<void> {
 
   if (existingProbe.kind === "incompatible") {
     await loadStartupError({
-      details: `Port ${args.serverUrl} is already in use, but it is not a compatible bb server: ${existingProbe.reason}.`,
+      details: `Port ${args.serverUrl} is already in use, but it is not a compatible ThinkDeepWide server: ${existingProbe.reason}.`,
       logs: "",
       title: "Port conflict",
+    });
+    return;
+  }
+
+  if (existingProbe.kind === "unresponsive") {
+    await loadStartupError({
+      details: `The service at ${args.serverUrl} did not respond in time. No additional server was started. Wait for it to finish starting, then reopen ThinkDeepWide. ${existingProbe.reason}`,
+      logs: "",
+      title: "The existing service is not responding",
     });
     return;
   }
@@ -1940,16 +2130,15 @@ async function initializeRuntime(args: InitializeRuntimeArgs): Promise<void> {
 }
 
 async function runDesktopApp(): Promise<void> {
-  ensurePackagedUserShellPath({
-    env: process.env,
+  configurePackagedChannelRuntime({
     isPackaged: app.isPackaged,
-    logger: createDesktopLogger(),
-    platform: process.platform,
+    channel: DESKTOP_RELEASE_CHANNEL,
+    homeDir: homedir(),
+    env: process.env,
   });
-
   const applicationName = app.isPackaged
     ? DESKTOP_RELEASE_INFO.applicationName
-    : "bb-dev";
+    : DESKTOP_APP_DISPLAY_NAME;
   app.setName(applicationName);
   installAboutPanel(applicationName);
 
@@ -2012,6 +2201,19 @@ async function runDesktopApp(): Promise<void> {
   });
 
   await app.whenReady();
+  app.setName(applicationName);
+  configurePackagedEngines({
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    platform: process.platform,
+    env: process.env,
+  });
+  ensurePackagedUserShellPath({
+    env: process.env,
+    isPackaged: app.isPackaged,
+    logger: createDesktopLogger(),
+    platform: process.platform,
+  });
   if (app.isPackaged) {
     await session.defaultSession.clearCache();
   }
@@ -2043,10 +2245,6 @@ async function runDesktopApp(): Promise<void> {
   desktopBridgePath = bridgePath;
   const desktopVersion = getDesktopVersion(process.env.BB_DESKTOP_VERSION);
   const desktopPlatform = resolveBbDesktopPlatform(process.platform);
-  const desktopUpdateFeedUrl = resolveDesktopUpdateFeedUrl({
-    env: process.env,
-    platform: desktopPlatform,
-  });
   const userDataPath = app.getPath("userData");
   desktopUserDataPath = userDataPath;
 
@@ -2135,37 +2333,19 @@ async function runDesktopApp(): Promise<void> {
     },
   });
 
-  const desktopUpdateSupport = resolveDesktopUpdateSupport({
-    canReplaceAppImage,
-    env: process.env,
-    platform: desktopPlatform,
-  });
-  desktopUpdateService = createDesktopUpdateService({
-    channel: DESKTOP_RELEASE_CHANNEL,
-    currentVersion: desktopVersion,
-    enabled:
-      desktopUpdateSupport.versionCheck &&
-      (app.isPackaged || process.env.BB_DESKTOP_VERSION_CHECK === "1"),
-    feedUrl: desktopUpdateFeedUrl,
-    logger: createDesktopLogger(),
-    platform: desktopPlatform,
-  });
+  desktopUpdateService = null;
   desktopAutoUpdateService = createDesktopAutoUpdateService({
     currentVersion: desktopVersion,
     enabled:
-      desktopUpdateSupport.autoUpdate &&
+      DESKTOP_RELEASE_INFO.updatesEnabled &&
       shouldEnableDesktopAutoUpdate({
         env: process.env,
         isPackaged: app.isPackaged,
       }),
-    forceDevUpdateConfig:
-      !app.isPackaged && process.env.BB_DESKTOP_AUTO_UPDATE === "1",
+    forceDevUpdateConfig: false,
     logger: createDesktopLogger(),
     platform: desktopPlatform,
     updater: createElectronAutoUpdaterAdapter(autoUpdater),
-  });
-  desktopUpdateService.subscribe(() => {
-    sendDesktopInfoChanged();
   });
   desktopAutoUpdateService.subscribe(() => {
     sendDesktopInfoChanged();
@@ -2202,16 +2382,7 @@ async function runDesktopApp(): Promise<void> {
     },
   });
   registerDesktopBrowserIpc(desktopBrowserViewManager);
-  if (desktopUpdateSupport.versionCheck) {
-    desktopUpdateService.start();
-  }
-  if (desktopUpdateSupport.autoUpdate) {
-    desktopAutoUpdateService.start();
-  } else {
-    logger.info(
-      "Desktop auto-install is disabled: only the Linux AppImage build can replace itself. Version checks still report new releases.",
-    );
-  }
+  desktopAutoUpdateService.start();
 
   const browserWindowCreator: DesktopBrowserWindowCreator = {
     create(options) {
@@ -2241,7 +2412,7 @@ async function runDesktopApp(): Promise<void> {
       return quitting;
     },
     openExternalUrl(openArgs) {
-      void shell.openExternal(openArgs.url);
+      openDesktopWindowExternalUrl(openArgs.url);
     },
     preloadPath,
     userDataPath,
@@ -2265,12 +2436,16 @@ async function runDesktopApp(): Promise<void> {
 }
 
 void runDesktopApp().catch((error) => {
-  const message =
-    error instanceof Error ? (error.stack ?? error.message) : String(error);
-  process.stderr.write(`${message}\n`);
-  void loadStartupError({
-    details: message,
-    logs: "",
-    title: "Could not open bb",
+  handleDesktopStartupFailure({
+    argv: process.argv,
+    error,
+    writeError: (message) => process.stderr.write(message),
+    exitApplication: (code) => app.exit(code),
+    showError: (message) =>
+      loadStartupError({
+        details: message,
+        logs: "",
+        title: "Could not open ThinkDeepWide",
+      }),
   });
 });

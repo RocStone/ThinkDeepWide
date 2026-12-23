@@ -2,6 +2,7 @@ import {
   createBridgeProtocolAdapter,
   type BridgeProtocolAdapter,
 } from "./bridge-protocol-adapter.js";
+import { codexLaunchEnv } from "./codex-launch-env.js";
 import { resolveBridgeWorkerProcessArgs } from "./shared/bridge-path.js";
 import type { CreateBridgeAdapterOptions } from "./provider-adapter.js";
 
@@ -25,6 +26,8 @@ export function createProviderForId(
   adapterOptions: CreateBridgeAdapterOptions,
 ): BridgeProtocolAdapter {
   const { bridgeLaunch } = adapterOptions;
+  const providerLaunchEnv =
+    providerId === "codex" ? codexLaunchEnv(adapterOptions) : {};
   return createBridgeProtocolAdapter({
     id: providerId,
     capabilities: {
@@ -46,6 +49,7 @@ export function createProviderForId(
       ],
       env: {
         ...pickDeclaredEnv(process.env, bridgeLaunch.envPassthrough),
+        ...providerLaunchEnv,
         ...adapterOptions.bridgeNodeEnv,
       },
     },

@@ -36,6 +36,16 @@ export const compatibleMigrationHashes = [
     when: 1788219579088,
     hash: "eda4daf7f011d8718c21d3fbd71030f30438863cd1e6ceddd32a5052fb3a14cd",
   },
+  {
+    tag: "0113_moaning_mister_sinister",
+    when: 1788347451955,
+    hash: "0e5a9856f646e21386864d5d2b404add169b5b280f3ab614600126bea874580a",
+  },
+  {
+    tag: "0113_moaning_mister_sinister",
+    when: 1788347451955,
+    hash: "0ec67b3d845ffdf43b66c7177840a72874a415ee615918025d9dbb15180d2d08",
+  },
 ] as const satisfies readonly CompatibleMigrationHash[];
 
 export const publishedMigrationWhensByTag: ReadonlyMap<string, number> =

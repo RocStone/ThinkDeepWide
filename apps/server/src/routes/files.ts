@@ -24,7 +24,10 @@ import {
   assertUsableHostId,
   requirePrimaryHostId,
 } from "../services/hosts/primary-host.js";
-import { requirePublicThreadEnvironment } from "../services/lib/entity-lookup.js";
+import {
+  requirePublicThread,
+  requireReadyEnvironment,
+} from "../services/lib/entity-lookup.js";
 
 const HOST_FILE_LIST_LIMIT_DEFAULT = 1000;
 
@@ -131,7 +134,11 @@ async function serveRawFilesystemHtmlFile(
 ): Promise<Response> {
   const filePath = parseRawFilesystemPath(rawPath);
   assertHtmlPreviewPath(filePath);
-  const { environment } = requirePublicThreadEnvironment(deps.db, threadId);
+  const thread = requirePublicThread(deps.db, threadId);
+  if (!thread.environmentId) {
+    throw new ApiError(409, "invalid_request", "Thread has no environment");
+  }
+  const environment = requireReadyEnvironment(deps.db, thread.environmentId);
   try {
     const result = await callHostRetryableOnlineRpc(deps, {
       hostId: environment.hostId,
@@ -139,6 +146,7 @@ async function serveRawFilesystemHtmlFile(
       command: {
         type: "host.read_file",
         path: filePath,
+        rootPath: environment.path,
       },
     });
     return createRawFilesystemHtmlPreviewResponse(result);

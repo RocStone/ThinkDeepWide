@@ -1,6 +1,60 @@
 @import "@fontsource-variable/inter";
 @import "@/components/ui/theme.css";
 
+/* The expanded follow-up footer fits actual content, never a second row. */
+[data-composer-footer-row] {
+  display: flex;
+  width: max-content;
+  min-width: 100%;
+  height: 1.5rem;
+  align-items: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+}
+
+[data-composer-footer-row] > * {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+
+[data-composer-footer-row] > :empty {
+  display: none;
+}
+
+[data-composer-footer-controls] {
+  margin-left: auto;
+  gap: 0.5rem;
+}
+
+[data-follow-up-composer-footer]:is(
+    [data-footer-stage="1"],
+    [data-footer-stage="2"],
+    [data-footer-stage="3"],
+    [data-footer-stage="4"]
+  )
+  [data-composer-footer-machine],
+[data-follow-up-composer-footer]:is(
+    [data-footer-stage="2"],
+    [data-footer-stage="3"],
+    [data-footer-stage="4"]
+  )
+  [data-composer-footer-project],
+[data-follow-up-composer-footer]:is(
+    [data-footer-stage="3"],
+    [data-footer-stage="4"]
+  )
+  :is([data-composer-footer-environment], [data-composer-footer-controls]) {
+  display: none;
+}
+
+[data-follow-up-composer-footer][data-footer-stage="4"] {
+  height: 0;
+  margin-top: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
 @layer base {
   /*
    * Keep the real app shell from becoming a second scroll container. These
@@ -460,7 +514,8 @@
     padding: 0;
   }
 
-  [data-follow-up-composer] [data-follow-up-composer-footer] {
+  [data-follow-up-composer]:not([data-follow-up-composer-expanded])
+    [data-follow-up-composer-footer] {
     min-height: 0;
     max-height: 0;
     margin-top: 0;

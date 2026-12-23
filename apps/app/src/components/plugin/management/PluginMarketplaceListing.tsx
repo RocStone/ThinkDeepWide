@@ -17,6 +17,8 @@ import {
 } from "@bb/shared-ui/resource-list";
 import type { PluginCatalogSearchEntry } from "@/hooks/queries/plugin-catalog-queries";
 import { PluginOverviewMarkdown } from "@/components/plugin/management/PluginOverviewMarkdown";
+import { useAppLocale } from "@/lib/app-locale";
+import { localizePluginMarketplaceOverview } from "@/lib/plugin-marketplace-localization";
 import { CatalogEntryIconChip, PluginCategoryLabel } from "./plugin-ui";
 import { PluginAuthorAvatar } from "./PluginAuthorAvatar";
 import { PluginAuthorLink } from "./PluginAuthorLink";
@@ -229,16 +231,18 @@ function PluginMarketplaceOverview({
 }: {
   entry: PluginCatalogSearchEntry;
 }) {
+  const locale = useAppLocale();
+  const overview = localizePluginMarketplaceOverview(locale, entry);
   return (
     <section className="space-y-6" data-resource-detail-section="overview">
       <PluginScreenshotGallery entry={entry} />
       <div className="space-y-3">
         <PluginOverviewLead description={entry.description} />
-        {entry.overview === undefined ? null : (
+        {overview === undefined ? null : (
           <>
             <hr className="border-t border-border" />
             <h2 className="text-sm font-medium text-foreground">Overview</h2>
-            <PluginOverviewMarkdown markdown={entry.overview} />
+            <PluginOverviewMarkdown markdown={overview} />
           </>
         )}
       </div>

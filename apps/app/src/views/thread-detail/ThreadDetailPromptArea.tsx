@@ -8,7 +8,12 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import type { PromptDraftScope } from "@/hooks/usePromptDraftStorage";
 import { useNavigate } from "react-router-dom";
+import {
+  isPluginThreadConversationSelectionPending,
+  usePluginThreadConversationSelectionPending,
+} from "@/lib/plugin-sdk-hooks";
 import type { IconName } from "@bb/shared-ui/icon";
 import type { PromptMentionLinkResolver } from "@/components/promptbox/editor/prompt-mention-link";
 import {
@@ -35,6 +40,7 @@ import type {
 } from "@bb/server-contract";
 import type { ChildThreadPendingAttention } from "@/hooks/queries/child-thread-pending-interactions";
 import { ThreadPendingInteractionBanner } from "@/components/thread/pending-interactions/ThreadPendingInteractionBanner";
+import { ThreadComputerUseStatusStrip } from "@/components/thread/computer-use/ThreadComputerUseStatusStrip";
 import {
   type PluginComposerHost,
   useComposerHostDraftNotifier,
@@ -106,6 +112,14 @@ import {
   type PromptDraftAttachment,
   type PromptDraftState,
 } from "@bb/client-core";
+import { useAtomValue, useSetAtom } from "jotai";
+import { ComposerAnnotationChip } from "@/components/promptbox/ComposerAnnotationChip";
+import {
+  annotationsForThread,
+  clearThreadResponseAnnotations,
+  promptInputWithResponseAnnotations,
+  responseAnnotationsAtom,
+} from "@/lib/response-annotations";
 import {
   FollowUpPromptBox,
   type FollowUpComposerProps,
@@ -145,6 +159,7 @@ const THREAD_DETAIL_COMPOSER_TEXTAREA_ID = "thread-detail-follow-up-composer";
 const EMPTY_QUEUED_MESSAGES: readonly ThreadQueuedMessage[] = [];
 
 interface ThreadDetailPromptAreaProps {
+  promptDraftScope?: PromptDraftScope;
   activeBackgroundAgentCount: number;
   canUseGitUi: boolean;
   contextWindowUsage?: ThreadTimelineResponse["contextWindowUsage"];
@@ -159,11 +174,13 @@ interface ThreadDetailPromptAreaProps {
   environmentLabel?: string;
   environmentTypeLabel?: EnvironmentWorkspaceTypeLabel;
   onCreateNewThreadInWorktree?: () => void;
+  onHistoricalBranchSend?: (input: PromptInput[]) => Promise<void>;
   onPullRequestDraft?: () => void;
   onPullRequestMerge?: (method: PullRequestMergeMethod) => void;
   onPullRequestReady?: () => void;
   pullRequestMergeMethod: PullRequestMergeMethod;
   isEnvironmentActionPending: boolean;
+  conversationSelectionSurfaceId: string;
   pendingInteractions: readonly PendingInteraction[];
   pendingInteractionsInitialLoading: boolean;
   queuedMessageCount: number;
@@ -187,6 +204,7 @@ interface ThreadDetailPromptAreaProps {
   sentMessageEdit?: ThreadDetailSentMessageEdit;
   steerActiveThreadOnEnter: boolean;
   composerFocusRequestNonce: number;
+  experimentalSelectedConversationNodeId?: string;
   thread: ThreadWithRuntime;
 }
 
@@ -352,11 +370,13 @@ export function ThreadDetailPromptArea({
   environmentLabel,
   environmentTypeLabel,
   onCreateNewThreadInWorktree,
+  onHistoricalBranchSend,
   onPullRequestDraft,
   onPullRequestMerge,
   onPullRequestReady,
   pullRequestMergeMethod,
   isEnvironmentActionPending,
+  conversationSelectionSurfaceId,
   pendingInteractions,
   pendingInteractionsInitialLoading,
   queuedMessageCount,
@@ -380,9 +400,13 @@ export function ThreadDetailPromptArea({
   sentMessageEdit,
   steerActiveThreadOnEnter,
   composerFocusRequestNonce,
+  experimentalSelectedConversationNodeId,
+  promptDraftScope,
   thread,
 }: ThreadDetailPromptAreaProps) {
   const navigate = useNavigate();
+  const isPluginConversationSelectionPending =
+    usePluginThreadConversationSelectionPending(conversationSelectionSurfaceId);
   const defaultExecutionOptionsQuery = useThreadDefaultExecutionOptions(
     thread.id,
     {
@@ -416,6 +440,9 @@ export function ThreadDetailPromptArea({
     useLatestRef<readonly ThreadQueuedMessage[]>(queuedMessages);
   const [bottomPluginFocusNonce, setBottomPluginFocusNonce] = useState(0);
   const [editFocusNonce, setEditFocusNonce] = useState(0);
+  const [isHistoricalBranchSending, setIsHistoricalBranchSending] =
+    useState(false);
+  const historicalBranchSubmittingRef = useRef(false);
   const focusBottomPluginComposer = useCallback(() => {
     setBottomPluginFocusNonce((nonce) => nonce + 1);
   }, []);
@@ -466,7 +493,7 @@ export function ThreadDetailPromptArea({
     handleChangeMessage: handleComposerMessageChange,
     removeActiveComposerAttachment,
   } = useActiveComposerDraft({
-    draftScope: {
+    draftScope: promptDraftScope ?? {
       kind: "thread",
       projectId,
       threadId: thread.id,
@@ -705,7 +732,8 @@ export function ThreadDetailPromptArea({
   const isFollowUpSubmitting =
     sendMessage.isPending ||
     createQueuedMessage.isPending ||
-    isFollowUpShortcutSending;
+    isFollowUpShortcutSending ||
+    isHistoricalBranchSending;
   const handleStopThread = useCallback(() => {
     stopThread.mutate(thread.id);
   }, [stopThread, thread.id]);
@@ -716,6 +744,12 @@ export function ThreadDetailPromptArea({
     clearThreadGoal.mutate(thread.id);
   }, [clearThreadGoal, thread.id]);
   const submitMode: FollowUpSubmitMode = useMemo(() => {
+    if (isPluginConversationSelectionPending) {
+      return { kind: "blocked", reason: "unavailable" };
+    }
+    if (onHistoricalBranchSend !== undefined) {
+      return { kind: "ready" };
+    }
     return buildFollowUpSubmitMode({
       hasPendingInteraction,
       isDefaultExecutionOptionsLoading,
@@ -728,6 +762,8 @@ export function ThreadDetailPromptArea({
     handleStopThread,
     hasPendingInteraction,
     isDefaultExecutionOptionsLoading,
+    isPluginConversationSelectionPending,
+    onHistoricalBranchSend,
     pendingInteractionsInitialLoading,
     isStopRequested,
     runtimeDisplayStatus,
@@ -748,6 +784,11 @@ export function ThreadDetailPromptArea({
   const normalPluginComposerHost = useMemo<PluginComposerHost>(
     () => ({
       scope: { kind: "thread", threadId: thread.id },
+      ...(experimentalSelectedConversationNodeId === undefined
+        ? {}
+        : {
+            experimentalSelectedConversationNodeId,
+          }),
       textEffectKey: promptDraft.storageKey,
       getCurrent: promptDraft.getCurrent,
       subscribeDraft: promptDraft.subscribe,
@@ -756,6 +797,7 @@ export function ThreadDetailPromptArea({
       submit: submitScheduledThroughRef,
     }),
     [
+      experimentalSelectedConversationNodeId,
       focusBottomPluginComposer,
       promptDraft.getCurrent,
       promptDraft.setDraft,
@@ -765,7 +807,14 @@ export function ThreadDetailPromptArea({
       thread.id,
     ],
   );
-  const hasPromptDraftInput = currentPromptDraftInput.length > 0;
+  const setResponseAnnotations = useSetAtom(responseAnnotationsAtom);
+  const responseAnnotations = useAtomValue(responseAnnotationsAtom);
+  const threadResponseAnnotations = annotationsForThread(
+    responseAnnotations,
+    thread.id,
+  );
+  const hasPromptDraftInput =
+    currentPromptDraftInput.length > 0 || threadResponseAnnotations.length > 0;
   const canSubmitModifierShortcut = canSubmitFollowUpShortcut({
     hasPromptDraftInput,
     isFollowUpSubmitting,
@@ -774,6 +823,16 @@ export function ThreadDetailPromptArea({
     runtimeDisplayStatus,
     submitModeKind: submitMode.kind,
   });
+  const clearResponseAnnotations = useCallback(() => {
+    setResponseAnnotations((current) =>
+      clearThreadResponseAnnotations(current, thread.id),
+    );
+  }, [setResponseAnnotations, thread.id]);
+  const composerInputWithAnnotations = useCallback(
+    (input: typeof currentPromptDraftInput) =>
+      promptInputWithResponseAnnotations(input, threadResponseAnnotations),
+    [threadResponseAnnotations],
+  );
   const followUpExecutionSelection = useMemo<FollowUpExecutionSelection>(() => {
     if (!hasConcreteDefaultExecutionOptions) {
       return null;
@@ -797,21 +856,37 @@ export function ThreadDetailPromptArea({
   ]);
 
   const handleSend = useCallback(async () => {
+    if (
+      isPluginThreadConversationSelectionPending(conversationSelectionSurfaceId)
+    )
+      return;
     const submittedDraft = currentPromptDraft;
-    const submittedInput = currentPromptDraftInput;
+    const submittedInput = composerInputWithAnnotations(
+      currentPromptDraftInput,
+    );
+    const isHistoricalBranch = onHistoricalBranchSend !== undefined;
     const isQueuingMessage = shouldQueueFollowUpMessage(runtimeDisplayStatus);
     if (
       submittedInput.length === 0 ||
-      (!isQueuingMessage && isDefaultExecutionOptionsLoading)
+      (isHistoricalBranch
+        ? historicalBranchSubmittingRef.current
+        : !isQueuingMessage && isDefaultExecutionOptionsLoading)
     ) {
       return;
     }
 
+    if (isHistoricalBranch) {
+      historicalBranchSubmittingRef.current = true;
+      setIsHistoricalBranchSending(true);
+    }
     promptDraft.clearIfCurrentMatches(submittedDraft);
     setBottomAttachmentError(null);
 
     try {
-      if (isQueuingMessage) {
+      if (isHistoricalBranch) {
+        await onHistoricalBranchSend(submittedInput);
+        clearResponseAnnotations();
+      } else if (isQueuingMessage) {
         const request = buildCreateQueuedFollowUpRequest({
           threadId: thread.id,
           input: submittedInput,
@@ -819,6 +894,7 @@ export function ThreadDetailPromptArea({
         });
         if (request) {
           await createQueuedMessage.mutateAsync(request);
+          clearResponseAnnotations();
         }
       } else {
         const request = buildAutoFollowUpRequest({
@@ -828,6 +904,7 @@ export function ThreadDetailPromptArea({
         });
         if (request) {
           await sendMessage.mutateAsync(request);
+          clearResponseAnnotations();
         }
       }
     } catch (nextError) {
@@ -835,21 +912,34 @@ export function ThreadDetailPromptArea({
       appToast.error(
         getMutationErrorMessage({
           error: nextError,
-          fallbackMessage: isQueuingMessage
-            ? "Failed to queue message"
-            : "Failed to send message",
-          lifecycleOperation: isQueuingMessage
-            ? "queue_message"
-            : "send_message",
+          fallbackMessage: isHistoricalBranch
+            ? "Failed to create historical branch"
+            : isQueuingMessage
+              ? "Failed to queue message"
+              : "Failed to send message",
+          lifecycleOperation:
+            isHistoricalBranch || !isQueuingMessage
+              ? "send_message"
+              : "queue_message",
         }),
       );
+    } finally {
+      if (isHistoricalBranch) {
+        historicalBranchSubmittingRef.current = false;
+        setIsHistoricalBranchSending(false);
+      }
     }
   }, [
+    clearResponseAnnotations,
+    composerInputWithAnnotations,
+    conversationSelectionSurfaceId,
     createQueuedMessage,
     currentPromptDraft,
     currentPromptDraftInput,
     followUpExecutionSelection,
+    historicalBranchSubmittingRef,
     isDefaultExecutionOptionsLoading,
+    onHistoricalBranchSend,
     promptDraft,
     sendMessage,
     setBottomAttachmentError,
@@ -858,13 +948,16 @@ export function ThreadDetailPromptArea({
   ]);
   const submitScheduled = useCallback(
     async ({ sendAt }: { sendAt: number }) => {
+      if (onHistoricalBranchSend !== undefined) {
+        throw new Error("Historical branch submissions cannot be scheduled.");
+      }
       if (isDefaultExecutionOptionsLoading) {
         throw new Error("This thread's model options are still loading.");
       }
       const submittedDraft = promptDraft.getCurrent();
       const request = buildAutoFollowUpRequest({
         threadId: thread.id,
-        input: promptDraftToInput(submittedDraft),
+        input: composerInputWithAnnotations(promptDraftToInput(submittedDraft)),
         execution: followUpExecutionSelection,
       });
       if (request === null) {
@@ -875,6 +968,7 @@ export function ThreadDetailPromptArea({
       setBottomAttachmentError(null);
       try {
         await sendMessage.mutateAsync({ ...request, sendAt });
+        clearResponseAnnotations();
       } catch (scheduleError) {
         if (clearedSubmittedDraft) {
           promptDraft.restoreIfEmpty(submittedDraft);
@@ -889,8 +983,11 @@ export function ThreadDetailPromptArea({
       }
     },
     [
+      clearResponseAnnotations,
+      composerInputWithAnnotations,
       followUpExecutionSelection,
       isDefaultExecutionOptionsLoading,
+      onHistoricalBranchSend,
       promptDraft,
       sendMessage,
       setBottomAttachmentError,
@@ -902,12 +999,18 @@ export function ThreadDetailPromptArea({
   }, [submitScheduled]);
 
   const handleModifierSubmit = useCallback(async () => {
+    if (onHistoricalBranchSend !== undefined) {
+      await handleSend();
+      return;
+    }
     if (!canSubmitModifierShortcut) {
       return;
     }
 
     const submittedDraft = currentPromptDraft;
-    const submittedInput = currentPromptDraftInput;
+    const submittedInput = composerInputWithAnnotations(
+      currentPromptDraftInput,
+    );
     const shortcutRequest = buildFollowUpShortcutRequest({
       execution: followUpExecutionSelection,
       input: submittedInput,
@@ -926,6 +1029,7 @@ export function ThreadDetailPromptArea({
         async () => {
           try {
             await sendMessage.mutateAsync(shortcutRequest.request);
+            clearResponseAnnotations();
           } catch (nextError) {
             promptDraft.restoreIfEmpty(submittedDraft);
             appToast.error(
@@ -958,9 +1062,13 @@ export function ThreadDetailPromptArea({
     );
   }, [
     canSubmitModifierShortcut,
+    clearResponseAnnotations,
+    composerInputWithAnnotations,
     currentPromptDraft,
     currentPromptDraftInput,
     followUpExecutionSelection,
+    handleSend,
+    onHistoricalBranchSend,
     promptDraft,
     queuedMessagesRef,
     sendMessage,
@@ -1601,10 +1709,12 @@ export function ThreadDetailPromptArea({
             threadId={thread.id}
           />
         ) : null}
+        <ThreadComputerUseStatusStrip threadId={thread.id} />
         {shouldHideComposer ? null : queuedMessagesPending ? (
           <QueuedMessagesPendingCard queuedMessageCount={queuedMessageCount} />
         ) : (
           <QueuedMessagesList
+            threadId={thread.id}
             attachedToComposer={true}
             queuedMessages={queuedMessages}
             resolveMentionLink={resolveMentionLink}
@@ -1692,6 +1802,7 @@ export function ThreadDetailPromptArea({
         {childPendingInteractionBanners}
         {activePromptMode ? activePromptModeCard : null}
         {goal ? activeGoalCard : null}
+        <ThreadComputerUseStatusStrip threadId={thread.id} />
       </>
     ),
     [
@@ -1700,6 +1811,7 @@ export function ThreadDetailPromptArea({
       activePromptModeCard,
       childPendingInteractionBanners,
       goal,
+      thread.id,
     ],
   );
 
@@ -1722,6 +1834,7 @@ export function ThreadDetailPromptArea({
       permission={bottomPermissionConfig}
       typeahead={typeaheadConfig}
       promptActions={promptActions}
+      header={<ComposerAnnotationChip threadId={thread.id} />}
     />
   );
 

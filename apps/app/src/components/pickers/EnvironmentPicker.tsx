@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import type { Host, ProjectSource } from "@bb/domain";
+import type { SshConnection } from "@bb/server-contract";
 import { Icon, type IconName } from "@bb/shared-ui/icon";
 import { findLocalPathProjectSourceForHost } from "@bb/domain";
 import { Button } from "@bb/shared-ui/button";
@@ -22,6 +23,12 @@ import { MachineStatusDot } from "@/components/machines/MachineStatusDot";
 import { getEnvironmentWorkspaceLabelIconName } from "@/lib/environment-workspace-display";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { formatHostUpdateStatus } from "@/lib/host-update-status";
+import { appSettingsMessage } from "@/lib/app-i18n";
+import { useAppLocale } from "@/lib/app-locale";
+import {
+  formatSshHostProgress,
+  sshHostIsPreparing,
+} from "@/lib/ssh-host-progress";
 import { cn } from "@bb/shared-ui/lib/utils";
 import {
   OPTION_BASE_CLASS_NAME,
@@ -46,6 +53,7 @@ export interface EnvironmentPickerMachines {
   hosts: readonly Host[];
   localDaemonHostId: string | null;
   primaryHostId: string | null;
+  sshConnections?: readonly SshConnection[];
 }
 
 export interface EnvironmentPickerUIProps {
@@ -81,9 +89,19 @@ export function EnvironmentPickerUI({
   machines,
   onRequestMachineSetup,
 }: EnvironmentPickerUIProps) {
+  const locale = useAppLocale();
   const hostId = host?.id ?? null;
   const isMachineMenu = (machines?.hosts.length ?? 0) > 1;
   const hostConnected = host?.status === "connected";
+  const sshConnection = machines?.sshConnections?.find(
+    (connection) => connection.hostId === hostId,
+  );
+  const hostPreparing =
+    host !== null && sshHostIsPreparing({ host, sshConnection });
+  const sshProgress =
+    host === null
+      ? null
+      : formatSshHostProgress({ host, locale, sshConnection });
   const hasSource = useMemo(
     () =>
       hostId !== null &&
@@ -94,12 +112,14 @@ export function EnvironmentPickerUI({
 
   const hostUnavailableReason = !host
     ? "No host connected"
-    : !hostConnected
-      ? "Host is offline"
-      : null;
+    : hostPreparing
+      ? (sshProgress ?? appSettingsMessage(locale, "Installing…"))
+      : !hostConnected
+        ? "Host is offline"
+        : null;
   const workspaceDisabledReason = hasSource
     ? null
-    : "Project source unavailable";
+    : "This project's folder is on another machine";
   const newWorktreeDisabledReason =
     workspaceDisabledReason ?? worktreeDisabledReason ?? null;
   const reuseDisabledReason = reuseDisabled
@@ -119,11 +139,18 @@ export function EnvironmentPickerUI({
   const selected = useMemo((): SelectedEnvironment => {
     if (hostUnavailableReason !== null) {
       return {
-        modeLabel: selectedMachineName
-          ? `${selectedMachineName} · ${hostUnavailableReason}`
-          : hostUnavailableReason,
-        compactModeLabel: host ? "Offline" : "No host",
-        icon: "AlertTriangle" as const,
+        modeLabel:
+          hostPreparing && sshProgress
+            ? sshProgress
+            : selectedMachineName
+              ? `${selectedMachineName} · ${hostUnavailableReason}`
+              : hostUnavailableReason,
+        compactModeLabel: hostPreparing
+          ? appSettingsMessage(locale, "Installing…")
+          : host
+            ? "Offline"
+            : "No host",
+        icon: hostPreparing ? ("Loading" as const) : ("AlertTriangle" as const),
       };
     }
     if (!parsed) {
@@ -159,6 +186,9 @@ export function EnvironmentPickerUI({
     isLocal,
     hostUnavailableReason,
     host,
+    hostPreparing,
+    locale,
+    sshProgress,
     selectedMachineName,
   ]);
 
@@ -184,7 +214,10 @@ export function EnvironmentPickerUI({
           <span className={OPTION_TRIGGER_CONTENT_CLASS_NAME}>
             <Icon
               name={selected.icon}
-              className={COARSE_POINTER_COMPACT_ICON_SIZE_SHRINK_CLASS}
+              className={cn(
+                COARSE_POINTER_COMPACT_ICON_SIZE_SHRINK_CLASS,
+                selected.icon === "Loading" && "animate-spin",
+              )}
             />
             <span className="min-w-0 truncate" data-promptbox-full-label="">
               {selected.modeLabel}
@@ -369,6 +402,9 @@ function MachineGroupedEnvironmentOptions({
           key={machineHost.id}
           host={machineHost}
           isThisMachine={machineHost.id === machines.localDaemonHostId}
+          sshConnection={machines.sshConnections?.find(
+            (connection) => connection.hostId === machineHost.id,
+          )}
           source={
             findLocalPathProjectSourceForHost(sources, machineHost.id) ?? null
           }
@@ -399,6 +435,7 @@ function MachineGroupedEnvironmentOptions({
 interface MachineSectionProps {
   host: Host;
   isThisMachine: boolean;
+  sshConnection?: SshConnection;
   source: ProjectSource | null;
   worktreeDisabledReason: string | null;
   now: number;
@@ -410,6 +447,7 @@ interface MachineSectionProps {
 function MachineSection({
   host,
   isThisMachine,
+  sshConnection,
   source,
   worktreeDisabledReason,
   now,
@@ -417,21 +455,43 @@ function MachineSection({
   onChange,
   onRequestMachineSetup,
 }: MachineSectionProps) {
+  const locale = useAppLocale();
   const connected = host.status === "connected";
+  const preparing = sshHostIsPreparing({ host, sshConnection });
+  const sshProgress = formatSshHostProgress({
+    host,
+    locale,
+    sshConnection,
+  });
   const localValue = encodeHostValue(host.id, "local");
   const worktreeValue = encodeHostValue(host.id, "worktree");
+  const updateStatus = formatHostUpdateStatus(host, locale);
   return (
     <DropdownMenuGroup>
       <DropdownMenuLabel className="text-muted-foreground">
         <span className="flex items-center gap-1.5">
-          <MachineStatusDot connected={connected} />
+          {preparing ? (
+            <Icon
+              name="Loading"
+              className="size-3 animate-spin text-muted-foreground"
+              aria-hidden
+            />
+          ) : (
+            <MachineStatusDot connected={connected} />
+          )}
           <span className="min-w-0 truncate">{host.name}</span>
           {isThisMachine ? (
-            <span className={MACHINE_BADGE_CLASS_NAME}>this machine</span>
+            <span className={MACHINE_BADGE_CLASS_NAME}>
+              {appSettingsMessage(locale, "This machine")}
+            </span>
           ) : null}
-          {formatHostUpdateStatus(host) !== null ? (
+          {updateStatus !== null ? (
             <span className="ml-auto shrink-0 pl-2 text-2xs text-warning-foreground">
-              {formatHostUpdateStatus(host)}
+              {updateStatus}
+            </span>
+          ) : sshProgress !== null ? (
+            <span className="ml-auto min-w-0 max-w-40 shrink-0 truncate pl-2 text-2xs">
+              {sshProgress}
             </span>
           ) : !connected && host.lastSeenAt !== null ? (
             <span className="ml-auto shrink-0 pl-2 text-2xs">

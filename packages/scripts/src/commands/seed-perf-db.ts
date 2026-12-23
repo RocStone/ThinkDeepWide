@@ -112,7 +112,7 @@ function resolveTargetDataDir(args: SeedCommandArgs): string {
   if (args.dataDir !== null) {
     return args.dataDir;
   }
-  return resolveCurrentDevInstanceConfig(repoRoot).dataDir;
+  return resolveCurrentDevInstanceConfig(repoRoot).instanceRoot;
 }
 
 function readSeedHostId(dataDir: string): string {

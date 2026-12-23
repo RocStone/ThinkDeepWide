@@ -32,6 +32,10 @@ vi.mock("@/hooks/queries/host-queries", () => ({
   useHosts: () => ({ data: mocks.hosts, isPending: mocks.isLoadingHosts }),
 }));
 
+vi.mock("@/hooks/useHostDaemon", () => ({
+  useHostDaemon: () => ({ localDaemonHostId: "host_atum" }),
+}));
+
 vi.mock("@/hooks/useLocalPathPicker", () => ({
   useLocalPathPicker: () => ({
     isAvailable: true,
@@ -83,7 +87,50 @@ describe("useQuickCreateProject", () => {
 
     act(() => result.current.openCreateDialog());
 
-    expect(mocks.openPathEntry).toHaveBeenCalledWith({ kind: "create" });
+    expect(mocks.openPathEntry).toHaveBeenCalledWith({
+      kind: "create",
+      allowedHostIds: ["host_atum"],
+    });
+  });
+
+  it("opens remote create on hosts that are not this machine", () => {
+    mocks.hosts = [
+      host("host_atum", "atum"),
+      host("host_thoth", "Thoth", "disconnected"),
+    ];
+    const { result } = renderHook(() => useQuickCreateProject());
+
+    act(() => result.current.openCreateRemoteDialog());
+
+    expect(mocks.openPathEntry).toHaveBeenCalledWith({
+      kind: "create",
+      remote: true,
+      allowedHostIds: ["host_thoth"],
+    });
+  });
+
+  it("still opens remote create when this machine is the only host", () => {
+    const { result } = renderHook(() => useQuickCreateProject());
+
+    act(() => result.current.openCreateRemoteDialog());
+
+    expect(mocks.openPathEntry).toHaveBeenCalledWith({
+      kind: "create",
+      remote: true,
+      allowedHostIds: [],
+    });
+  });
+
+  it("reports a remote host only when another machine exists", () => {
+    const { result, rerender } = renderHook(() => useQuickCreateProject());
+    expect(result.current.hasRemoteHost).toBe(false);
+
+    mocks.hosts = [
+      host("host_atum", "atum"),
+      host("host_thoth", "Thoth"),
+    ];
+    rerender();
+    expect(result.current.hasRemoteHost).toBe(true);
   });
 
   it("exposes the machine list for the dialog's picker", () => {

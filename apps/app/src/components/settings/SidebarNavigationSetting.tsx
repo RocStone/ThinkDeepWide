@@ -17,14 +17,17 @@ import {
   replacementProviderKey,
 } from "@/lib/plugin-replacement-preference";
 import { usePluginSlots } from "@/lib/plugin-slots";
+import { appSettingsMessage } from "@/lib/app-i18n";
+import { useAppLocale } from "@/lib/app-locale";
 
 const BUILT_IN_OPTION = {
   key: BUILT_IN_REPLACEMENT_PROVIDER,
-  title: "bb (built-in)",
+  title: "ThinkDeepWide (built-in)",
   description: "Native New thread, Search, Extensions, and plugin panels.",
 } as const;
 
 export function SidebarNavigationSetting() {
+  const locale = useAppLocale();
   const { experimentalSidebarNavigations } = usePluginSlots();
   const [preference, setPreference] = useAtom(sidebarNavigationProviderAtom);
 
@@ -33,23 +36,44 @@ export function SidebarNavigationSetting() {
   const options = [
     {
       key: AUTOMATIC_REPLACEMENT_PROVIDER,
-      title: "Automatic",
-      description: `Currently using ${automaticProvider.title} from ${automaticProvider.pluginId}.`,
+      title: appSettingsMessage(locale, "Automatic"),
+      description: appSettingsMessage(
+        locale,
+        "Currently using {title} from {pluginId}.",
+        {
+          title: automaticProvider.title,
+          pluginId: automaticProvider.pluginId,
+        },
+      ),
     },
-    BUILT_IN_OPTION,
+    {
+      key: BUILT_IN_OPTION.key,
+      title: appSettingsMessage(locale, BUILT_IN_OPTION.title),
+      description: appSettingsMessage(locale, BUILT_IN_OPTION.description),
+    },
     ...experimentalSidebarNavigations.map((slot) => ({
       key: replacementProviderKey(slot),
       title: slot.title,
-      description: slot.description ?? `From the ${slot.pluginId} plugin.`,
+      description:
+        slot.description ??
+        appSettingsMessage(locale, "From the {pluginId} plugin.", {
+          pluginId: slot.pluginId,
+        }),
     })),
   ];
   const selected =
-    options.find((option) => option.key === preference) ?? BUILT_IN_OPTION;
+    options.find((option) => option.key === preference) ??
+    options.find((option) => option.key === BUILT_IN_REPLACEMENT_PROVIDER) ??
+    options[0]!;
 
   return (
     <SettingsWithControl
-      label="Navigation"
-      description="Choose who arranges the host-owned sidebar destinations on this device."
+      itemId="appearance.navigation"
+      label={appSettingsMessage(locale, "Navigation")}
+      description={appSettingsMessage(
+        locale,
+        "Choose who arranges the host-owned sidebar destinations on this device.",
+      )}
     >
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -57,7 +81,7 @@ export function SidebarNavigationSetting() {
             variant="outline"
             size="sm"
             className="min-w-40 justify-between"
-            aria-label="Sidebar navigation"
+            aria-label={appSettingsMessage(locale, "Sidebar navigation")}
           >
             <span className="min-w-0 truncate">{selected.title}</span>
             <Icon

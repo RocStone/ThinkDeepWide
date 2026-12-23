@@ -16,8 +16,10 @@ import {
 } from "@bb/core-ui";
 import { extractShellCommandFromString } from "@bb/thread-view";
 import {
+  isComputerUsePendingInteraction,
   isPluginPendingInteraction,
   type ApprovalPendingInteractionPayload,
+  type ComputerUsePendingInteraction,
   type PendingInteraction,
   type PendingInteractionApprovalDecision,
   type PendingInteractionApprovalSubject,
@@ -38,6 +40,8 @@ import {
   type InteractionRequestView,
 } from "./interaction-request";
 import { getMutationErrorMessage } from "@/lib/mutation-errors";
+import { appMessage, computerUseScrollDirectionLabel } from "@/lib/app-i18n";
+import { useAppLocale } from "@/lib/app-locale";
 import {
   presentationIconName,
   presentationTintStyle,
@@ -120,6 +124,15 @@ function PendingInteractionBanner({
   sourceThread,
   threadId,
 }: ThreadPendingInteractionBannerProps) {
+  if (isComputerUsePendingInteraction(interaction)) {
+    return (
+      <ComputerUsePendingInteractionBanner
+        interaction={interaction}
+        sourceThread={sourceThread}
+        threadId={threadId}
+      />
+    );
+  }
   const request = classifyInteractionRequest(interaction);
   if (request.family === "approval") {
     return (
@@ -180,6 +193,90 @@ function PendingInteractionBanner({
         </div>
       );
   }
+}
+
+function ComputerUsePendingInteractionBanner({
+  interaction,
+  sourceThread,
+  threadId,
+}: {
+  interaction: ComputerUsePendingInteraction;
+  sourceThread?: ThreadPendingInteractionSourceThread;
+  threadId: string;
+}) {
+  const locale = useAppLocale();
+  const resolvePendingInteraction = useResolveThreadPendingInteraction();
+  const isResolving = interaction.status === "resolving";
+  const submittedDecision = approvalResolutionDecision(interaction.resolution);
+  const { proposal } = interaction.payload.subject;
+  const mutationErrorMessage = resolvePendingInteraction.error
+    ? getMutationErrorMessage({
+        error: resolvePendingInteraction.error,
+        fallbackMessage: appMessage(locale, "computerUseDecisionFailed"),
+        lifecycleOperation: "resolve_interaction",
+      })
+    : null;
+  const submitDisabled = resolvePendingInteraction.isPending || isResolving;
+  const submitDecision = (
+    decision: PendingInteractionApprovalDecision,
+  ): void => {
+    const resolution = buildPendingInteractionApprovalResolution(
+      interaction,
+      decision,
+    );
+    void resolvePendingInteraction
+      .mutateAsync({ threadId, interactionId: interaction.id, resolution })
+      .catch(() => {});
+  };
+
+  return (
+    <BannerShell
+      label={appMessage(locale, "computerUse")}
+      title={appMessage(locale, "computerUseActionApproval")}
+      summary={appMessage(locale, "computerUseScroll", {
+        direction: computerUseScrollDirectionLabel(locale, proposal.direction),
+        pages: appMessage(locale, "computerUsePageQuarter"),
+      })}
+      initiallyExpanded={false}
+      errorMessage={mutationErrorMessage}
+      sourceThread={sourceThread}
+      testId="computer-use-approval-banner"
+      footer={(layout) => (
+        <ApprovalDecisionButtons
+          decisions={interaction.payload.availableDecisions}
+          disabled={submitDisabled}
+          layout={layout}
+          loadingDecision={isResolving ? submittedDecision : null}
+          onDecide={submitDecision}
+          subjectKind="computer_use"
+          locale={locale}
+        />
+      )}
+    >
+      {() => (
+        <ApprovalDetailList
+          className="rounded-lg border border-border bg-card px-3 py-2"
+          lines={[
+            appMessage(locale, "computerUseApp", {
+              appId: proposal.target.appId,
+              displayName: proposal.target.appDisplayName,
+            }),
+            appMessage(locale, "computerUseTarget", {
+              elementIndex: proposal.elementIndex,
+              expectedText: proposal.expectedElementText,
+            }),
+            appMessage(locale, "computerUseScroll", {
+              direction: computerUseScrollDirectionLabel(
+                locale,
+                proposal.direction,
+              ),
+              pages: appMessage(locale, "computerUsePageQuarter"),
+            }),
+          ]}
+        />
+      )}
+    </BannerShell>
+  );
 }
 
 interface PlanReviewRequestBannerProps {
@@ -530,7 +627,8 @@ interface ApprovalDecisionButtonsProps {
   layout: BannerLayout;
   loadingDecision: PendingInteractionApprovalDecision | null;
   onDecide: (decision: PendingInteractionApprovalDecision) => void;
-  subjectKind: PendingInteractionApprovalSubject["kind"];
+  subjectKind: PendingInteractionApprovalSubject["kind"] | "computer_use";
+  locale?: ReturnType<typeof useAppLocale>;
 }
 
 function ApprovalDecisionButtons({
@@ -540,6 +638,7 @@ function ApprovalDecisionButtons({
   loadingDecision,
   onDecide,
   subjectKind,
+  locale,
 }: ApprovalDecisionButtonsProps) {
   const denyFirst = [...decisions].sort(
     (left, right) =>
@@ -554,6 +653,7 @@ function ApprovalDecisionButtons({
       layout={layout}
       onClick={() => onDecide(decision)}
       subjectKind={subjectKind}
+      locale={locale}
       className={
         layout === "card" && index === 0 && decision === "deny"
           ? "mr-auto"
@@ -570,7 +670,8 @@ interface ApprovalDecisionButtonProps {
   disabled: boolean;
   isLoading: boolean;
   onClick: () => void;
-  subjectKind: PendingInteractionApprovalSubject["kind"];
+  subjectKind: PendingInteractionApprovalSubject["kind"] | "computer_use";
+  locale?: ReturnType<typeof useAppLocale>;
 }
 
 function ApprovalDecisionButton({
@@ -581,8 +682,11 @@ function ApprovalDecisionButton({
   layout,
   onClick,
   subjectKind,
+  locale,
 }: ApprovalDecisionButtonProps) {
-  const label = labelForApprovalDecision(decision, subjectKind);
+  const label = labelForApprovalDecision(decision, subjectKind, locale);
+  const announcesSendingDecision =
+    isLoading && subjectKind === "computer_use" && locale !== undefined;
   const spinner = isLoading ? (
     <Icon name="Spinner" className="size-3 animate-spin" />
   ) : null;
@@ -598,7 +702,13 @@ function ApprovalDecisionButton({
         )}
       >
         {spinner}
-        {label}
+        {announcesSendingDecision ? (
+          <span role="status" aria-live="polite">
+            {appMessage(locale, "computerUseSendingDecision")}
+          </span>
+        ) : (
+          label
+        )}
       </PromptBannerActionButton>
     );
   }
@@ -612,7 +722,13 @@ function ApprovalDecisionButton({
       className={className}
     >
       {spinner}
-      {label}
+      {announcesSendingDecision ? (
+        <span role="status" aria-live="polite">
+          {appMessage(locale, "computerUseSendingDecision")}
+        </span>
+      ) : (
+        label
+      )}
     </Button>
   );
 }
@@ -843,8 +959,14 @@ function buildApprovalSubject({
 
 function labelForApprovalDecision(
   decision: PendingInteractionApprovalDecision,
-  subjectKind: PendingInteractionApprovalSubject["kind"],
+  subjectKind: PendingInteractionApprovalSubject["kind"] | "computer_use",
+  locale?: ReturnType<typeof useAppLocale>,
 ): string {
+  if (subjectKind === "computer_use") {
+    return decision === "allow_once"
+      ? appMessage(locale ?? "en", "computerUseAllowOnce")
+      : appMessage(locale ?? "en", "computerUseDeny");
+  }
   if (subjectKind === "plan") {
     return decision === "deny" ? "Keep planning" : "Approve plan";
   }

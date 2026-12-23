@@ -754,6 +754,9 @@ describe("FollowUpPromptBox", () => {
         }}
       />,
     );
+    act(() =>
+      screen.getByRole("textbox", { name: "Follow-up prompt" }).focus(),
+    );
 
     expect(mocks.permissionModePicker).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -767,6 +770,9 @@ describe("FollowUpPromptBox", () => {
     const props = createFollowUpPromptBoxProps({ kind: "ready" });
 
     render(<FollowUpPromptBox {...props} permissionReadOnly />);
+    act(() =>
+      screen.getByRole("textbox", { name: "Follow-up prompt" }).focus(),
+    );
 
     expect(mocks.executionControls).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -803,8 +809,12 @@ describe("FollowUpPromptBox", () => {
     const props = createFollowUpPromptBoxProps({ kind: "ready" });
     props.environmentSummary = <span>Local environment</span>;
     render(<FollowUpPromptBox {...props} />);
+    const input = screen.getByRole("textbox", { name: "Follow-up prompt" });
 
+    expect(screen.queryByText("Local environment")).toBeNull();
+    act(() => input.focus());
     expect(screen.getByText("Local environment")).toBeTruthy();
+
     fireEvent.click(
       screen.getByRole("button", { name: "Collapse prompt box" }),
     );
@@ -819,7 +829,7 @@ describe("FollowUpPromptBox", () => {
     );
 
     expect(screen.getByTestId("prompt-box").getAttribute("data-compact")).toBe(
-      null,
+      "false",
     );
     expect(screen.getByText("Local environment")).toBeTruthy();
   });
@@ -847,7 +857,7 @@ describe("FollowUpPromptBox", () => {
 
     expect(document.activeElement).toBe(input);
     expect(screen.getByTestId("prompt-box").getAttribute("data-compact")).toBe(
-      null,
+      "false",
     );
     expect(screen.getByText("Local environment")).toBeTruthy();
   });
@@ -1204,6 +1214,9 @@ describe("FollowUpPromptBox", () => {
     const props = createFollowUpPromptBoxProps({ kind: "ready" });
     props.environmentSummary = <span>Local environment</span>;
     render(<FollowUpPromptBox {...props} />);
+    act(() =>
+      screen.getByRole("textbox", { name: "Follow-up prompt" }).focus(),
+    );
 
     const footer = document.querySelector("[data-follow-up-composer-footer]");
     expect(footer?.classList.contains("select-none")).toBe(true);
@@ -1212,15 +1225,63 @@ describe("FollowUpPromptBox", () => {
     );
   });
 
-  it("keeps the full composer visible on desktop", () => {
+  it("keeps a desktop composer compact until the user types, then collapses on outside click", async () => {
     const props = createFollowUpPromptBoxProps({ kind: "ready" });
+    if (props.composer === null) throw new Error("Missing composer");
+    props.composer.message = "";
     props.environmentSummary = <span>Local environment</span>;
-    render(<FollowUpPromptBox {...props} />);
+    const view = render(
+      <>
+        <FollowUpPromptBox {...props} />
+        <button type="button">Outside composer</button>
+      </>,
+    );
+    const input = screen.getByRole("textbox", { name: "Follow-up prompt" });
 
     expect(screen.getByTestId("prompt-box").getAttribute("data-compact")).toBe(
-      null,
+      "true",
+    );
+    expect(screen.queryByText("Local environment")).toBeNull();
+    expect(screen.getByTestId("prompt-box").dataset.heightAnimationKey).toBe(
+      "compact",
+    );
+
+    act(() => input.focus());
+    expect(screen.getByTestId("prompt-box").getAttribute("data-compact")).toBe(
+      "true",
+    );
+    expect(screen.queryByText("Local environment")).toBeNull();
+
+    props.composer = {
+      ...props.composer,
+      message: "looped transformer",
+    };
+    view.rerender(
+      <>
+        <FollowUpPromptBox {...props} />
+        <button type="button">Outside composer</button>
+      </>,
+    );
+    act(() =>
+      screen.getByRole("textbox", { name: "Follow-up prompt" }).focus(),
+    );
+    expect(screen.getByTestId("prompt-box").getAttribute("data-compact")).toBe(
+      "false",
     );
     expect(screen.getByText("Local environment")).toBeTruthy();
+    expect(screen.getByTestId("prompt-box").dataset.heightAnimationKey).toBe(
+      "expanded",
+    );
+
+    act(() =>
+      screen.getByRole("button", { name: "Outside composer" }).focus(),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("prompt-box").getAttribute("data-compact"),
+      ).toBe("true"),
+    );
+    expect(screen.queryByText("Local environment")).toBeNull();
   });
 
   it.each(["recording", "transcribing"] as const)(

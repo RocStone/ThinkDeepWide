@@ -114,8 +114,7 @@ for (const providerId of providers) {
 
         expect(getThreadText(ctx.events, threadId)).toContain(token);
       } finally {
-        await ctx.runtime.shutdown();
-        cleanup(ctx);
+        await cleanup(ctx);
         rmSync(workspacePath, { recursive: true, force: true });
       }
     }, 80_000);

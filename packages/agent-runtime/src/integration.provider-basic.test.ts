@@ -44,8 +44,7 @@ for (const providerId of providers) {
         }
         expect(models.some((m) => m.isDefault)).toBe(true);
       } finally {
-        await ctx.runtime.shutdown();
-        cleanup(ctx);
+        await cleanup(ctx);
       }
     });
 
@@ -87,8 +86,7 @@ for (const providerId of providers) {
         const text = getAgentText(ctx.events) || getStreamedText(ctx.events);
         expect(text.length).toBeGreaterThan(0);
       } finally {
-        await ctx.runtime.shutdown();
-        cleanup(ctx);
+        await cleanup(ctx);
       }
     });
 
@@ -145,8 +143,7 @@ for (const providerId of providers) {
         expect(turnEnds.length).toBeGreaterThanOrEqual(2);
         expectInputAcceptedCount(ctx.events, 2);
       } finally {
-        await ctx.runtime.shutdown();
-        cleanup(ctx);
+        await cleanup(ctx);
       }
     });
 
@@ -231,8 +228,7 @@ for (const providerId of providers) {
 
         await ctx.runtime.stopThread({ threadId });
       } finally {
-        await ctx.runtime.shutdown();
-        cleanup(ctx);
+        await cleanup(ctx);
       }
     }, 90_000);
 
@@ -335,8 +331,7 @@ for (const providerId of providers) {
         ).length;
         expect(inputAcceptedCount).toBe(2);
       } finally {
-        await ctx.runtime.shutdown();
-        cleanup(ctx);
+        await cleanup(ctx);
       }
     }, 90_000);
 
@@ -376,8 +371,7 @@ for (const providerId of providers) {
         const text = getAgentText(ctx.events) || getStreamedText(ctx.events);
         expect(text).toContain("[TEST_TAG]");
       } finally {
-        await ctx.runtime.shutdown();
-        cleanup(ctx);
+        await cleanup(ctx);
       }
     });
 
@@ -443,8 +437,7 @@ for (const providerId of providers) {
 
         expect(turnCompletedCount(ctx.events)).toBeGreaterThanOrEqual(2);
       } finally {
-        await ctx.runtime.shutdown();
-        cleanup(ctx);
+        await cleanup(ctx);
       }
     });
 
@@ -517,8 +510,7 @@ for (const providerId of providers) {
 
         expect(toolCalled).toBe(true);
       } finally {
-        await ctx.runtime.shutdown();
-        cleanup(ctx);
+        await cleanup(ctx);
       }
     });
   });

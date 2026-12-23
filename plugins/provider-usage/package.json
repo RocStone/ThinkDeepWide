@@ -3,14 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Show live agent-provider usage in the bb sidebar footer",
+  "description": "Show live agent-provider usage in the ThinkDeepWide sidebar footer",
   "engines": {
     "bb": ">=0.0",
     "bbPluginSdk": ">=0.4.47"
   },
   "bb": {
     "name": "Provider usage",
-    "description": "Show live agent-provider usage in the bb sidebar footer.",
+    "description": "Show live agent-provider usage in the ThinkDeepWide sidebar footer.",
     "branding": {
       "icon": "ChartColumn"
     },
@@ -31,7 +31,7 @@
   "devDependencies": {
     "@get-bb/plugin-sdk": "workspace:*",
     "@testing-library/react": "^16.3.2",
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "jsdom": "^29.0.1",

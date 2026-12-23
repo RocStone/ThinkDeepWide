@@ -1,4 +1,9 @@
-import { getNonDestroyedHost, updateHost } from "@bb/db";
+import {
+  getDefaultProjectSource,
+  getNonDestroyedHost,
+  listPublicProjects,
+  updateHost,
+} from "@bb/db";
 import {
   publicApiRoutes,
   typedRoutes,
@@ -8,7 +13,10 @@ import type { Hono } from "hono";
 import { HOST_DAEMON_PROTOCOL_VERSION } from "@bb/host-daemon-contract";
 import type { AppDeps } from "../types.js";
 import { getProviderInstallations } from "../services/system/provider-installations.js";
-import { resolveBridgeLaunchForProviderId } from "../services/system/provider-bridge-launch.js";
+import {
+  requireBridgeLaunchForProviderId,
+  resolveBridgeLaunchForProviderId,
+} from "../services/system/provider-bridge-launch.js";
 import type { PluginService } from "../services/plugins/plugin-service.js";
 import { COMMAND_TIMEOUT_MS } from "../constants.js";
 import { ApiError } from "../errors.js";
@@ -31,9 +39,15 @@ import {
   callHostRetryableOnlineRpc,
 } from "../services/hosts/online-rpc.js";
 import { handleHostRemoved } from "../internal/session-owner-side-effects.js";
+import type { SshConnectionService } from "../services/ssh-connections/service.js";
+import {
+  beginProjectDeletion,
+  requestProjectDeletionAdvance,
+} from "../services/projects/project-deletion.js";
 
 const PROVIDER_CLI_INSTALL_TIMEOUT_MS = 15 * 60 * 1000;
 const FOLDER_PICKER_TIMEOUT_MS = 10 * 60 * 1000;
+const WORKSPACE_PATH_PREFLIGHT_TIMEOUT_MS = 30_000;
 
 function providerCliInstallEventsToNdjson(events: readonly unknown[]): string {
   return events.map((event) => `${JSON.stringify(event)}\n`).join("");
@@ -90,6 +104,7 @@ export function registerHostRoutes(
   app: Hono,
   deps: AppDeps,
   plugins: PluginService,
+  sshConnections: SshConnectionService,
 ): void {
   const { del, get, patch, post } = typedRoutes<PublicApiSchema>(app, {
     onValidationError: (message) =>
@@ -182,6 +197,19 @@ export function registerHostRoutes(
       );
     }
 
+    const sshBound = (await sshConnections.list()).connections.some(
+      (connection) => connection.hostId === hostId,
+    );
+    await sshConnections.removeByHostId(hostId);
+    if (sshBound) {
+      for (const project of listPublicProjects(deps.db)) {
+        if (project.kind === "personal") continue;
+        const source = getDefaultProjectSource(deps.db, project.id);
+        if (source?.hostId !== hostId) continue;
+        beginProjectDeletion(deps, { projectId: project.id });
+        requestProjectDeletionAdvance(deps, { projectId: project.id });
+      }
+    }
     await deps.machineAuth.revokeHostAuthKeys({
       hostId,
       hostType: host.type,
@@ -242,6 +270,58 @@ export function registerHostRoutes(
       },
     });
     return context.json(result);
+  });
+
+  post(routes.workspacePathPreflight, async (context, payload) => {
+    const hostId = context.req.param("id");
+    assertUsableHostId(deps, { hostId });
+    const pathResult = await callHostRetryableOnlineRpc(deps, {
+      hostId,
+      timeoutMs: WORKSPACE_PATH_PREFLIGHT_TIMEOUT_MS,
+      command: {
+        type: "host.preflight_workspace_paths",
+        paths: payload.paths,
+      },
+    });
+    const validPaths = pathResult.results.filter(
+      (result) => result.resolvedPath !== null && result.error === null,
+    );
+    let codexError: string | null = null;
+    if (validPaths.length > 0) {
+      try {
+        await callHostRetryableOnlineRpc(deps, {
+          hostId,
+          timeoutMs: WORKSPACE_PATH_PREFLIGHT_TIMEOUT_MS,
+          command: {
+            type: "provider.list_models",
+            providerId: "codex",
+            bridgeLaunch: requireBridgeLaunchForProviderId(deps, "codex"),
+          },
+        });
+      } catch (error) {
+        codexError = `Codex preflight failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`;
+      }
+    }
+
+    return context.json({
+      entries: pathResult.results.map((result) => {
+        const reason = result.error ?? codexError;
+        if (result.resolvedPath === null || reason !== null) {
+          return {
+            inputPath: result.inputPath,
+            ok: false as const,
+            reason: reason ?? "Workspace path preflight failed",
+          };
+        }
+        return {
+          inputPath: result.inputPath,
+          ok: true as const,
+          path: result.resolvedPath,
+        };
+      }),
+    });
   });
 
   post(routes.pickFolder, async (context, payload) => {

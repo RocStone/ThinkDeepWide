@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Questions and support
-    url: https://discord.gg/kvBU6tJhcJ
-    about: Ask on Discord. Issues are for reproducible bugs, feature requests, and tasks.
+  - name: Questions and discussions
+    url: https://github.com/RocStone/ThinkDeepWide/discussions
+    about: Ask questions and share ideas in GitHub Discussions. Issues are for reproducible bugs, feature requests, and tasks.
+  - name: Security advisories
+    url: https://github.com/RocStone/ThinkDeepWide/security/advisories
+    about: Report security vulnerabilities privately instead of opening a public issue.

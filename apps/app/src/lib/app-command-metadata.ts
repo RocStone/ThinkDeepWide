@@ -4,6 +4,7 @@ import {
   THREAD_JUMP_APP_COMMAND_IDS,
   type AppCommandId,
 } from "@bb/domain";
+import type { AppLocale } from "@bb/domain";
 
 interface AppCommandMetadata {
   command: AppCommandId;
@@ -78,19 +79,23 @@ export const APP_COMMAND_GROUPS: readonly AppCommandGroup[] = [
       paletteHiddenCommand(
         "palette.open",
         "Open quick palette",
-        "Search and run bb commands from the keyboard.",
+        "Search and run ThinkDeepWide commands from the keyboard.",
       ),
-      command("window.new", "New window", "Open another bb desktop window."),
+      command(
+        "window.new",
+        "New window",
+        "Open another ThinkDeepWide desktop window.",
+      ),
       command(
         "app.back",
         "Back to app",
         "Return from Settings or Extensions to the app.",
       ),
-      command("settings.open", "Open settings", "Open bb settings."),
+      command("settings.open", "Open settings", "Open ThinkDeepWide settings."),
       command(
         "settings.openServers",
         "Open server settings",
-        "Open settings to add or manage bb servers.",
+        "Open settings to add or manage ThinkDeepWide servers.",
       ),
       command(
         "sidebar.toggle",
@@ -147,7 +152,7 @@ export const APP_COMMAND_GROUPS: readonly AppCommandGroup[] = [
       command(
         "logs.openServerDaemon",
         "Open server and daemon logs",
-        "Open the desktop log viewer for the bb server and host daemon.",
+        "Open the desktop log viewer for the ThinkDeepWide server and host daemon.",
       ),
       command(
         "notifications.open",
@@ -252,7 +257,7 @@ export const APP_COMMAND_GROUPS: readonly AppCommandGroup[] = [
       paletteHiddenCommand(
         id,
         `Choose answer ${index + 1}`,
-        `Choose visible answer ${index + 1} when bb asks a question.`,
+        `Choose visible answer ${index + 1} when ThinkDeepWide asks a question.`,
       ),
     ),
   },
@@ -272,4 +277,174 @@ export function getAppCommandMetadata(
     throw new Error(`Missing metadata for app command ${commandId}`);
   }
   return metadata;
+}
+
+const APP_COMMAND_GROUP_LABELS_ZH_HANS: Readonly<Record<string, string>> = {
+  Threads: "任务",
+  "Window and layout": "窗口与布局",
+  Workspace: "工作区",
+  "Composer and models": "输入框与模型",
+  Browser: "浏览器",
+  Questions: "问题",
+};
+
+const APP_COMMAND_METADATA_ZH_HANS: Readonly<
+  Partial<
+    Record<AppCommandId, Omit<AppCommandMetadata, "command" | "paletteVisible">>
+  >
+> = {
+  "thread.new": { label: "新建任务", description: "在当前项目中开始新任务。" },
+  "thread.search": { label: "搜索任务", description: "聚焦侧边栏任务搜索。" },
+  "thread.previous": {
+    label: "上一个任务",
+    description: "打开侧边栏中上一个可见任务。",
+  },
+  "thread.next": {
+    label: "下一个任务",
+    description: "打开侧边栏中下一个可见任务。",
+  },
+  "window.new": {
+    label: "新建窗口",
+    description: "打开另一个 ThinkDeepWide 桌面窗口。",
+  },
+  "settings.open": {
+    label: "打开设置",
+    description: "打开 ThinkDeepWide 设置。",
+  },
+  "settings.openServers": {
+    label: "打开服务器设置",
+    description: "打开用于添加或管理 ThinkDeepWide 服务器的设置。",
+  },
+  "sidebar.toggle": {
+    label: "显示或隐藏侧边栏",
+    description: "显示或隐藏应用侧边栏。",
+  },
+  "panel.newTab": {
+    label: "新建面板标签页",
+    description: "在辅助面板中打开标签页。",
+  },
+  "panel.close": {
+    label: "关闭面板标签页",
+    description: "关闭当前面板标签页或终端。",
+  },
+  "panel.toggle": {
+    label: "显示或隐藏面板",
+    description: "显示或隐藏辅助面板。",
+  },
+  "pane.focus.previous": {
+    label: "聚焦上一个对话面板",
+    description: "按阅读顺序聚焦上一个对话面板。",
+  },
+  "pane.focus.next": {
+    label: "聚焦下一个对话面板",
+    description: "按阅读顺序聚焦下一个对话面板。",
+  },
+  "pane.maximize.toggle": {
+    label: "切换当前对话面板大小",
+    description: "最大化当前对话面板，或恢复分栏布局。",
+  },
+  "pane.close": {
+    label: "关闭当前对话面板",
+    description: "打开多个对话面板时关闭当前面板。",
+  },
+  "file.quickOpen": {
+    label: "快速打开文件",
+    description: "在新面板标签页中搜索工作区文件。",
+  },
+  "diff.toggle": {
+    label: "显示或隐藏差异",
+    description: "打开或关闭环境差异。",
+  },
+  "terminal.open": { label: "打开终端", description: "在辅助面板中打开终端。" },
+  "workspace.openPreferred": {
+    label: "在首选应用中打开",
+    description: "在首选编辑器或终端中打开工作区。",
+  },
+  "composer.focus": {
+    label: "聚焦输入框",
+    description: "聚焦当前输入框，并将光标移到末尾。",
+  },
+  "modelPicker.toggle": {
+    label: "显示或隐藏模型选择器",
+    description: "打开或关闭当前输入框的模型选择器。",
+  },
+  "modelPicker.cycleModel": {
+    label: "下一个模型",
+    description: "选择当前提供方的下一个模型。",
+  },
+  "modelPicker.cycleReasoning": {
+    label: "下一个推理级别",
+    description: "选择当前模型的下一个推理级别。",
+  },
+  "browser.focusLocation": {
+    label: "聚焦地址栏",
+    description: "聚焦内嵌浏览器地址栏。",
+  },
+  "browser.reload": {
+    label: "重新加载页面",
+    description: "重新加载当前内嵌浏览器页面。",
+  },
+};
+
+function indexedCommandMetadata(
+  commandId: AppCommandId,
+): AppCommandMetadata | null {
+  const index = Number(commandId.split(".").at(-1));
+  if (!Number.isInteger(index)) return null;
+  if (commandId.startsWith("thread.jump.")) {
+    return {
+      command: commandId,
+      label: `打开第 ${index} 个任务`,
+      description: `打开侧边栏中第 ${index} 个可见任务。`,
+      paletteVisible: false,
+    };
+  }
+  if (commandId.startsWith("pane.focus.")) {
+    return {
+      command: commandId,
+      label: `聚焦第 ${index} 个对话面板`,
+      description: `按阅读顺序聚焦第 ${index} 个对话面板。`,
+      paletteVisible: false,
+    };
+  }
+  if (commandId.startsWith("question.select.")) {
+    return {
+      command: commandId,
+      label: `选择第 ${index} 个答案`,
+      description: `ThinkDeepWide 提问时选择第 ${index} 个可见答案。`,
+      paletteVisible: false,
+    };
+  }
+  return null;
+}
+
+export function getLocalizedAppCommandMetadata(
+  commandId: AppCommandId,
+  locale: AppLocale,
+): AppCommandMetadata {
+  const source = getAppCommandMetadata(commandId);
+  if (locale === "en") return source;
+  const translated = APP_COMMAND_METADATA_ZH_HANS[commandId];
+  if (translated !== undefined) {
+    return {
+      command: commandId,
+      paletteVisible: source.paletteVisible,
+      ...translated,
+    };
+  }
+  const indexed = indexedCommandMetadata(commandId);
+  if (indexed !== null) return indexed;
+  throw new Error(`Missing zh-Hans metadata for app command ${commandId}`);
+}
+
+export function getLocalizedAppCommandGroupLabel(
+  label: string,
+  locale: AppLocale,
+): string {
+  if (locale === "en") return label;
+  const translated = APP_COMMAND_GROUP_LABELS_ZH_HANS[label];
+  if (translated === undefined) {
+    throw new Error(`Missing zh-Hans label for app command group ${label}`);
+  }
+  return translated;
 }

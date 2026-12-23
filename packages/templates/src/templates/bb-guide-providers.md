@@ -1,6 +1,6 @@
 ---
 kind: instruction
-title: bb Guide — Providers
+title: tdw Guide — Providers
 summary: Command reference for discovering providers and models.
 intent: Provide complete provider command documentation for agents.
 editingNotes: Keep flags accurate against the CLI implementation.
@@ -9,17 +9,45 @@ Provider commands
 
 Providers are agent backends (e.g., codex, claude-code). Each supports different models.
 
-  bb provider list [--machine <id-or-name> | --environment <id>]
+  tdw provider list [--machine <id-or-name> | --environment <id>]
                                           List available providers
-  bb provider models [providerId] [--machine <id-or-name> | --environment <id>]
+  tdw provider models [providerId] [--machine <id-or-name> | --environment <id>]
                                           List models for a provider
 
 Use these before spawning threads if you are unsure which provider or model to use.
+
+Codex launch paths
+
+`BB_CODEX_CLI_PATH` is the complete Codex CLI used for login, version checks,
+schema generation, diagnostics, and the fallback `app-server` subcommand. It
+defaults to `codex`. `BB_CODEX_APP_SERVER_PATH` optionally overrides the
+standalone App Server. Leave it unset: source `pnpm dev` finds
+`thinkdeepwide-engine-codex`, and an SSH Host uses
+`<data-dir>/engines/codex-app-server`. tdw executes that binary
+directly without an `app-server` subcommand. Configure an override with `bb-app
+config set <key> <path>` and restart bb. Both processes share `CODEX_HOME` for
+ChatGPT subscription authentication and configuration; run
+`<BB_CODEX_CLI_PATH> login` for authentication. BBE Sessions default to
+`<BB_DATA_DIR>/runtime/codex/session-state` and BBE SQLite defaults to
+`<BB_DATA_DIR>/runtime/codex/sqlite`, so they do not appear in official Codex.
+On a shared remote Host, set `BB_CODEX_SESSION_STATE_HOME` and
+`BB_CODEX_SQLITE_HOME` to distinct host-local directories used only by BBE.
+
+Grok launch paths
+
+`BB_GROK_CLI_PATH` optionally overrides the modified Grok CLI for the built-in
+`grok` provider, shown as Modified Grok. Leave it unset: source `pnpm dev` finds
+`thinkdeepwide-engine-grok`, and an SSH Host uses
+`<data-dir>/engines/xai-grok-pager`. The Host forwards it into the provider
+bridge; putting `xai-grok-pager` on PATH is not required. Official Grok Build
+on PATH is not registered as a second provider. Do not launch the TUI. BBE Grok
+sessions default to `<BB_DATA_DIR>/runtime/grok/session-state`.
+
 `--host` is an alias for `--machine`. Machine and environment selectors are
 mutually exclusive because an environment already selects its machine. When no
 selector is supplied, both commands intentionally inspect the primary machine.
-When provider and model are omitted from bb thread spawn, the project's
-remembered defaults apply. If the project has no remembered choice, bb uses
+When provider and model are omitted from tdw thread spawn, the project's
+remembered defaults apply. If the project has no remembered choice, tdw uses
 the explicitly requested provider or Codex, then resolves the model marked
 default by that provider on the target machine (falling back to the first
 catalog model when none is marked).
@@ -34,7 +62,7 @@ an active turn. These settings are separate from bb's optional Memory plugin,
 an official plugin bundled with the app.
 
 Provider-native subagents can also be disabled on those provider pages. For
-Codex, bb turns off the native multi-agent feature and caps V2 sessions at the
+Codex, tdw turns off the native multi-agent feature and caps V2 sessions at the
 root thread so remote session policy cannot start a child. For Claude Code, bb
 removes the native Task tool. The preferences default off and apply
 when a provider thread is started, resumed, or forked; they do not modify the
@@ -63,11 +91,11 @@ Automatic waits default to a maximum of six hours. Longer reset windows are not
 scheduled. Set `maximumWait` to `24 hours` or `No limit` under the plugin
 settings, or run:
 
-  bb plugin config provider-retry set maximumWait "24 hours"
+  tdw plugin config provider-retry set maximumWait "24 hours"
 
-  bb provider-retry status [thread-id] [--json]    Inspect pending retries
-  bb provider-retry cancel <thread-id> [--json]    Cancel an automatic retry
-  bb provider-retry retry <thread-id> [--json]     Send a pending retry now
+  tdw provider-retry status [thread-id] [--json]    Inspect pending retries
+  tdw provider-retry cancel <thread-id> [--json]    Cancel an automatic retry
+  tdw provider-retry retry <thread-id> [--json]     Send a pending retry now
 
 A pending retry is a queued row on the thread, so it survives a server restart
 and appears above the composer with its reason and time. Credit and
@@ -79,50 +107,50 @@ page. This preference also defaults off and applies to newly started, resumed,
 or forked provider sessions.
 
 Claude Code can opt into releasing its native process after 30 seconds of
-quiescence while keeping the bb thread attached and resumable. This defaults
+quiescence while keeping the ThinkDeepWide thread attached and resumable. This defaults
 off during its bake period. Enable it with
-`bb plugin config provider-claude-code set idleQueryReleaseEnabled true`.
+`tdw plugin config provider-claude-code set idleQueryReleaseEnabled true`.
 Changes apply on the next start, resume, or turn command and do not interrupt
 active work.
 
-Claude Code runs without its Claude in Chrome browser tools under bb by
+Claude Code runs without its Claude in Chrome browser tools under tdw by
 default. Enable them with
-`bb plugin config provider-claude-code set chromeEnabled true`. The host needs
+`tdw plugin config provider-claude-code set chromeEnabled true`. The host needs
 the Chrome extension and a claude.ai login. A change restarts the thread's
 Claude process before its next turn and keeps the conversation.
 
 Known ACP agents can appear automatically when their CLI is installed on the
-host. For example, opencode, omp, Grok Build's grok CLI, or Hermes' hermes CLI
-on PATH appears as provider acp-opencode, acp-omp, acp-grok, or
-acp-hermes-agent.
+host. For example, opencode, omp, or Hermes' hermes CLI on PATH appears as
+provider acp-opencode, acp-omp, or acp-hermes-agent. Grok remains the single
+modified provider `grok`.
 
-bb indexes the native user and project skill roots for Codex, Claude Code, Pi,
+tdw indexes the native user and project skill roots for Codex, Claude Code, Pi,
 Cursor, OpenCode, omp, Grok Build, and Hermes Agent. This includes compatibility
 roots such as .agents/skills and .claude/skills when the provider supports them.
 It also includes project ancestor roots for providers that search to the Git
 repository root. Configured Pi, omp, Grok, and Hermes directories are included.
 Enabled provider plugins also contribute skills to the selected provider's `/`
-command menu. `bb skill list` shows native skills for Claude Code, Codex, and
+command menu. `tdw skill list` shows native skills for Claude Code, Codex, and
 Cursor.
 
 ACP providers discover models from the agent itself. For acp-opencode, the
 list mirrors the OpenCode catalog, so a custom model from the OpenCode config
 appears automatically. Discover and select one with:
 
-  bb provider models acp-opencode --environment "$BB_ENVIRONMENT_ID"
-  bb thread spawn --provider acp-opencode --model <provider/model>
+  tdw provider models acp-opencode --environment "$BB_ENVIRONMENT_ID"
+  tdw thread spawn --provider acp-opencode --model <provider/model>
 
-bb applies the selected model to the ACP session before the first prompt.
+tdw applies the selected model to the ACP session before the first prompt.
 
 An OpenCode model and an OpenCode agent are different selections. An OpenCode
 agent (build, plan, or a custom primary agent such as an orchestrator) is a
-session mode, not a model. bb does not select OpenCode agents; configure the
+session mode, not a model. tdw does not select OpenCode agents; configure the
 default agent in the OpenCode config and the ACP session uses it.
 
 Top-level customModels in the app data-dir config.json adds extra picker
 entries. Each entry has a providerId (a built-in provider id or any acp-*
-provider id), a model id, and an optional displayName. bb skips an invalid
-entry with a warning. The entry then appears in bb provider models output and
+provider id), a model id, and an optional displayName. tdw skips an invalid
+entry with a warning. The entry then appears in tdw provider models output and
 in the model picker, but the provider must still accept the id: claude-code
 and codex accept unlisted ids, while an ACP agent can reject an id it does
 not know at session start. OpenCode rejects unlisted ids, so add an OpenCode
@@ -132,35 +160,35 @@ General setting hides every entry from these lists; see the customization
 chapter.
 
 Custom ACP agents live in the ACP providers plugin's customAgents setting, a
-JSON array. Set it with bb plugin config provider-acp set customAgents '[...]'.
+JSON array. Set it with tdw plugin config provider-acp set customAgents '[...]'.
 Each entry needs id (lowercase letters, digits and dashes), displayName, and
-command. bb derives provider id acp-<id> from the slug id. The id is permanent.
-The id cursor is reserved because bb always lists that agent. The ids opencode,
+command. tdw derives provider id acp-<id> from the slug id. The id is permanent.
+The id cursor is reserved because tdw always lists that agent. The ids opencode,
 omp, grok and hermes-agent are not reserved, so an entry with one of those ids
 replaces the shipped agent. Use args, env, and cwd for the launch, modelCli
 for CLI model listing/selection, reasoningCli for launch-time reasoning flags,
 nativeReasoning for ACP session/set_config_option reasoning, permissionCli for
 permission-mode launch flags, and dialect (cursor, opencode, omp, or grok) for
-the vendor side channels bb reads. Use nativeSkillRoots to add native skills to
+the vendor side channels tdw reads. Use nativeSkillRoots to add native skills to
 the composer.
 Give it a user list and a project list. User roots resolve from the target host
 home directory. Project roots resolve from the selected workspace. Each root
 must use a relative path without dot segments. Set supportsManualCompaction to true only
 if the agent accepts an explicit compaction request; it defaults to false, and
-bb hides the /compact command for agents that do not declare it. The plugin
+tdw hides the /compact command for agents that do not declare it. The plugin
 re-registers its providers as soon as the setting changes, so no restart or
 config refresh is needed.
 
 The old customAcpAgents array in the app data-dir config.json is deprecated. bb
 still reads it and logs a warning for each agent it finds, until 0.41. Move each
 entry into the customAgents setting. The shapes match except for logo, which the
-setting does not accept: bb drops that field when it reads the old array, and a
+setting does not accept: tdw drops that field when it reads the old array, and a
 configured agent shows the generic tool glyph.
 
 Use top-level sharedSkillRoots for one provider-neutral skill collection. The
-user and project paths use the same relative-path rules. bb indexes these roots
+user and project paths use the same relative-path rules. tdw indexes these roots
 as read-only sources. It then injects the selected skills into all providers.
-The bb user and project roots keep higher precedence than matching shared roots.
+The tdw user and project roots keep higher precedence than matching shared roots.
 
 OpenCode ACP declares support for the built-in /compact command. Cursor ACP does
 not expose compatible manual compaction through ACP.

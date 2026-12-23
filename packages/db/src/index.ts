@@ -1,3 +1,4 @@
+export { withExpiringTransactionView } from "./transaction-scope.js";
 export { createConnection } from "./connection.js";
 export type {
   DbConnection,
@@ -10,6 +11,8 @@ export type {
 export * from "./schema.js";
 export {
   createQueuedThreadMessageId,
+  createComputerUseActionId,
+  createComputerUseRunId,
   createEnvironmentId,
   createEventId,
   createHostDaemonSessionId,

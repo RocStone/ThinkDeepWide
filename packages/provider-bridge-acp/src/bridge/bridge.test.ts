@@ -369,6 +369,18 @@ function contextWindowDeltasFor(
   });
 }
 
+function usageDeltasFor(threadId: string): Record<string, unknown>[] {
+  return messagesForThread(threadId).flatMap((message) => {
+    if (message.method !== THREAD_DELTA_NOTIFICATION_METHOD) {
+      return [];
+    }
+    const params = message.params as
+      | { deltas?: Record<string, unknown>[] }
+      | undefined;
+    return (params?.deltas ?? []).filter((delta) => delta.kind === "usage");
+  });
+}
+
 function sendModelList(
   args: AgentLaunchArgs & { modelLines?: string } = {},
 ): number {
@@ -578,7 +590,7 @@ describe("acp bridge", () => {
     });
     expect((await waitForResponse(initializeId)).result).toMatchObject({
       protocolVersion: PROVIDER_BRIDGE_PROTOCOL_VERSION,
-      capabilities: { fork: "tip", approvalEnforcedBy: "runtime" },
+      capabilities: { fork: "checkpoint", approvalEnforcedBy: "runtime" },
     });
 
     const modelListId = sendModelList({
@@ -1214,6 +1226,49 @@ describe("acp bridge", () => {
     ).toBe(true);
   });
 
+  it.each([
+    ["grok-4.6", "low", "low", "full"],
+    ["grok-4.5", "medium", "medium", "accept-edits"],
+    ["grok-4.6", "high", "high", "full"],
+    ["grok-4.6", "none", "low", "full"],
+    ["grok-4.6", "xhigh", "high", "full"],
+  ] as const)(
+    "applies Grok %s/%s to the agent subcommand in %s/%s mode",
+    async (model, reasoningLevel, expectedReasoning, permissionMode) => {
+      chmodSync(FAKE_AGENT_PATH, 0o755);
+      const { providerThreadId } = await startThread({
+        dialectId: "grok",
+        agent: { command: FAKE_AGENT_PATH, args: ["agent", "stdio"] },
+        modelListArgs: ["--list-models"],
+        selectFlag: "--model",
+        model,
+        reasoningLevel,
+        permissionMode,
+        reasoningCli: {
+          flag: "--reasoning-effort",
+          supportedLevels: ["low", "medium", "high"],
+          levelValues: { none: "low", xhigh: "high", max: "high" },
+          defaultLevel: "low",
+        },
+        permissionCli: {
+          full: ["--always-approve"],
+          insertAfterArgs: 1,
+        },
+      });
+      sendTurnRequest("turn/start", providerThreadId, {
+        input: [{ type: "text", text: "echo-agent-selection", mentions: [] }],
+      });
+      await waitForTurnCompleted();
+      expect(agentMessageTexts()).toContain(
+        JSON.stringify({
+          model,
+          reasoning: expectedReasoning,
+          full: permissionMode === "full",
+        }),
+      );
+    },
+  );
+
   it("launches full-mode ACP agents with configured permission CLI args", async () => {
     chmodSync(FAKE_AGENT_PATH, 0o755);
 
@@ -1560,6 +1615,7 @@ describe("acp bridge", () => {
     expect(threadEventsOfType("turn/started")).toHaveLength(1);
     expect(agentMessageTexts()).toContain("echo:hello there");
   });
+
 
   it("authenticates ACP sessions with cached tokens when advertised", async () => {
     const { providerThreadId } = await startThread({
@@ -1987,7 +2043,7 @@ describe("acp bridge", () => {
     const prompt: unknown = JSON.parse(
       readFileSync(promptLog, "utf8").trim().split("\n")[0] ?? "null",
     );
-    expect(prompt).toContain("Available bb skills:");
+    expect(prompt).toContain("Available ThinkDeepWide skills:");
     expect(prompt).toContain(
       "- deploy: Ship the app. (SKILL.md: /staged/acp-skills/deploy/SKILL.md)",
     );
@@ -2267,6 +2323,219 @@ describe("acp bridge", () => {
     expect(agentMessageTexts()).not.toContain("echo:hang");
     expect(threadEventsOfType("turn/started")).toHaveLength(1);
     expect(threadEventsOfType("turn/completed")).toHaveLength(1);
+  });
+
+  it("reports Grok's prompt total and last model call separately", async () => {
+    const promptMeta = {
+      inputTokens: 8,
+      outputTokens: 3,
+      cachedReadTokens: 5,
+      reasoningTokens: 1,
+      usage: {
+        inputTokens: 20,
+        outputTokens: 7,
+        totalTokens: 27,
+        cachedReadTokens: 12,
+        reasoningTokens: 2,
+      },
+    };
+    const { bbThreadId, providerThreadId } = await startThread({
+      dialectId: "grok",
+      envVars: {
+        FAKE_ACP_PROMPT_RESULT_METAS: JSON.stringify([promptMeta]),
+      },
+    });
+
+    const turnId = sendTurnRequest("turn/start", providerThreadId, {
+      input: [{ type: "text", text: "hi", mentions: [] }],
+    });
+    await waitForResponse(turnId);
+    await waitForTurnCompleted();
+
+    expect(usageDeltasFor(bbThreadId)).toEqual([
+      {
+        kind: "usage",
+        total: {
+          totalTokens: 27,
+          inputTokens: 20,
+          cachedInputTokens: 12,
+          outputTokens: 7,
+          reasoningOutputTokens: 2,
+        },
+        last: {
+          totalTokens: 11,
+          inputTokens: 8,
+          cachedInputTokens: 5,
+          outputTokens: 3,
+          reasoningOutputTokens: 1,
+        },
+        modelContextWindow: null,
+      },
+    ]);
+  });
+
+  it("accumulates complete Grok prompt bills across a steer", async () => {
+    const firstPromptMeta = {
+      inputTokens: 3,
+      outputTokens: 2,
+      cachedReadTokens: 1,
+      reasoningTokens: 0,
+      usage: {
+        inputTokens: 10,
+        outputTokens: 4,
+        totalTokens: 14,
+        cachedReadTokens: 6,
+        reasoningTokens: 1,
+      },
+    };
+    const secondPromptMeta = {
+      inputTokens: 8,
+      outputTokens: 3,
+      cachedReadTokens: 5,
+      reasoningTokens: 1,
+      usage: {
+        inputTokens: 20,
+        outputTokens: 7,
+        totalTokens: 27,
+        cachedReadTokens: 12,
+        reasoningTokens: 2,
+      },
+    };
+    const { bbThreadId, providerThreadId } = await startThread({
+      dialectId: "grok",
+      envVars: {
+        FAKE_ACP_PROMPT_RESULT_METAS: JSON.stringify([
+          firstPromptMeta,
+          secondPromptMeta,
+        ]),
+      },
+    });
+    const turnId = sendTurnRequest("turn/start", providerThreadId, {
+      input: [{ type: "text", text: "hang", mentions: [] }],
+    });
+    await waitForResponse(turnId);
+
+    const steerId = sendTurnRequest("turn/steer", providerThreadId, {
+      expectedTurnId: "turn-1",
+      input: [{ type: "text", text: "steered", mentions: [] }],
+    });
+    await waitForResponse(steerId);
+    await waitForTurnCompleted();
+
+    expect(usageDeltasFor(bbThreadId)).toEqual([
+      {
+        kind: "usage",
+        total: {
+          totalTokens: 41,
+          inputTokens: 30,
+          cachedInputTokens: 18,
+          outputTokens: 11,
+          reasoningOutputTokens: 3,
+        },
+        last: {
+          totalTokens: 11,
+          inputTokens: 8,
+          cachedInputTokens: 5,
+          outputTokens: 3,
+          reasoningOutputTokens: 1,
+        },
+        modelContextWindow: null,
+      },
+    ]);
+  });
+
+  it("does not interpret Grok metadata for another ACP dialect", async () => {
+    const { bbThreadId, providerThreadId } = await startThread({
+      envVars: {
+        FAKE_ACP_PROMPT_RESULT_METAS: JSON.stringify([
+          {
+            inputTokens: 8,
+            outputTokens: 3,
+            cachedReadTokens: 5,
+            reasoningTokens: 1,
+            usage: {
+              inputTokens: 20,
+              outputTokens: 7,
+              totalTokens: 27,
+              cachedReadTokens: 12,
+              reasoningTokens: 2,
+            },
+          },
+        ]),
+      },
+    });
+    const turnId = sendTurnRequest("turn/start", providerThreadId, {
+      input: [{ type: "text", text: "hi", mentions: [] }],
+    });
+    await waitForResponse(turnId);
+    await waitForTurnCompleted();
+
+    expect(usageDeltasFor(bbThreadId)).toEqual([]);
+  });
+
+  it("recovers on the next Grok turn after incomplete metadata", async () => {
+    const validPromptMeta = {
+      inputTokens: 8,
+      outputTokens: 3,
+      cachedReadTokens: 5,
+      reasoningTokens: 1,
+      usage: {
+        inputTokens: 20,
+        outputTokens: 7,
+        totalTokens: 27,
+        cachedReadTokens: 12,
+        reasoningTokens: 2,
+      },
+    };
+    const { bbThreadId, providerThreadId } = await startThread({
+      dialectId: "grok",
+      envVars: {
+        FAKE_ACP_PROMPT_RESULT_METAS: JSON.stringify([
+          {
+            ...validPromptMeta,
+            usage: { ...validPromptMeta.usage, usageIsIncomplete: true },
+          },
+          validPromptMeta,
+        ]),
+      },
+    });
+
+    const firstTurnId = sendTurnRequest("turn/start", providerThreadId, {
+      input: [{ type: "text", text: "first", mentions: [] }],
+    });
+    await waitForResponse(firstTurnId);
+    await waitForTurnCompleted();
+    expect(usageDeltasFor(bbThreadId)).toEqual([]);
+
+    const secondTurnId = sendTurnRequest("turn/start", providerThreadId, {
+      input: [{ type: "text", text: "second", mentions: [] }],
+    });
+    await waitForResponse(secondTurnId);
+    await waitFor(
+      () =>
+        threadEventsOfType("turn/completed").length === 2 ? true : undefined,
+      "second turn completion",
+    );
+    expect(usageDeltasFor(bbThreadId)).toEqual([
+      {
+        kind: "usage",
+        total: {
+          totalTokens: 27,
+          inputTokens: 20,
+          cachedInputTokens: 12,
+          outputTokens: 7,
+          reasoningOutputTokens: 2,
+        },
+        last: {
+          totalTokens: 11,
+          inputTokens: 8,
+          cachedInputTokens: 5,
+          outputTokens: 3,
+          reasoningOutputTokens: 1,
+        },
+        modelContextWindow: null,
+      },
+    ]);
   });
 
   it("keeps partial output from the cancelled prompt then continues", async () => {
@@ -2787,6 +3056,175 @@ describe("acp bridge", () => {
     expect(notifications("thread/identity")).toEqual([]);
   });
 
+  it("does not take a vendor fork unless the dialect names one", async () => {
+    const forkLog = join(workspaceDir, "generic-vendor-fork-params.json");
+    const forkId = sendRequest("thread/fork", {
+      threadId: "thread-generic-vendor-fork",
+      cwd: workspaceDir,
+      instructionMode: "append",
+      options: executionOptions({
+        providerOptions: {
+          acpLaunchSpec: acpLaunchSpec({
+            envVars: {
+              FAKE_ACP_GROK_VENDOR_FORK: "1",
+              FAKE_ACP_FORK_LOG: forkLog,
+            },
+          }),
+        },
+      }),
+      sourceProviderThreadId: "source-session",
+    });
+    const response = await waitForResponse(forkId);
+    expect(response.error?.message).toMatch(
+      /does not advertise session\/fork support/u,
+    );
+    expect(existsSync(forkLog)).toBe(false);
+    expect(notifications("thread/identity")).toEqual([]);
+  });
+
+  it.each([undefined, "grok-prompt-index:0"])(
+    "forks Grok through _x.ai/session/fork then session/load at %s",
+    async (sourceProviderCheckpointId) => {
+      const forkLog = join(workspaceDir, "grok-vendor-fork-params.json");
+      const requestLog = join(workspaceDir, "grok-vendor-fork-requests.jsonl");
+      const forkId = sendRequest("thread/fork", {
+        threadId: "thread-grok-vendor-fork",
+        cwd: workspaceDir,
+        instructionMode: "append",
+        options: executionOptions({
+          providerOptions: {
+            acpDialect: "grok",
+            acpLaunchSpec: acpLaunchSpec({
+              envVars: {
+                FAKE_ACP_GROK_VENDOR_FORK: "1",
+                FAKE_ACP_FORK_LOG: forkLog,
+                FAKE_ACP_REQUEST_LOG: requestLog,
+              },
+            }),
+          },
+        }),
+        sourceProviderThreadId: "source-session",
+        ...(sourceProviderCheckpointId === undefined
+          ? {}
+          : { sourceProviderCheckpointId }),
+      });
+      const response = await waitForResponse(forkId);
+      const providerThreadId = providerThreadIdOf(response);
+      startedProviderThreadIds.push(providerThreadId);
+      expect(providerThreadId).toMatch(/^fake-grok-fork-/u);
+
+      await waitForFileWithRealTimer(forkLog);
+      expect(JSON.parse(readFileSync(forkLog, "utf8"))).toEqual({
+        sourceSessionId: "source-session",
+        sourceCwd: workspaceDir,
+        newCwd: workspaceDir,
+        sessionKind: "fork",
+        ...(sourceProviderCheckpointId === undefined
+          ? {}
+          : { targetPromptIndex: 0 }),
+      });
+      const methods = loggedAcpRequests(requestLog).map(
+        (request) => request.method,
+      );
+      expect(methods).toContain("_x.ai/session/fork");
+      expect(methods).toContain("session/load");
+      expect(methods).not.toContain("session/fork");
+      expect(methods).not.toContain("ext_method");
+      expect(notifications("thread/identity").at(-1)?.params).toEqual({
+        threadId: "thread-grok-vendor-fork",
+        providerThreadId,
+        sessionRestorable: true,
+      });
+    },
+  );
+
+  it("rejects a Grok vendor fork that reuses the source session id", async () => {
+    const forkId = sendRequest("thread/fork", {
+      threadId: "thread-grok-vendor-collide",
+      cwd: workspaceDir,
+      instructionMode: "append",
+      options: executionOptions({
+        providerOptions: {
+          acpDialect: "grok",
+          acpLaunchSpec: acpLaunchSpec({
+            envVars: {
+              FAKE_ACP_GROK_VENDOR_FORK: "1",
+              FAKE_ACP_FORK_REUSE_SOURCE_ID: "1",
+            },
+          }),
+        },
+      }),
+      sourceProviderThreadId: "source-session",
+    });
+    const response = await waitForResponse(forkId);
+    expect(response.error?.message).toMatch(
+      /returned an active session ID for x\.ai\/session\/fork/u,
+    );
+    expect(notifications("thread/identity")).toEqual([]);
+  });
+
+  it("does not keep a Grok vendor fork whose session/load fails", async () => {
+    const forkId = sendRequest("thread/fork", {
+      threadId: "thread-grok-vendor-load-fail",
+      cwd: workspaceDir,
+      instructionMode: "append",
+      options: executionOptions({
+        providerOptions: {
+          acpDialect: "grok",
+          acpLaunchSpec: acpLaunchSpec({
+            envVars: {
+              FAKE_ACP_GROK_VENDOR_FORK: "1",
+              FAKE_ACP_FAIL_LOAD: "1",
+            },
+          }),
+        },
+      }),
+      sourceProviderThreadId: "source-session",
+    });
+    const response = await waitForResponse(forkId);
+    expect(response.error?.message).toMatch(
+      /forked as fake-grok-fork-.* via x\.ai\/session\/fork but session\/load failed/u,
+    );
+    expect(notifications("thread/identity")).toEqual([]);
+  });
+
+  it("still uses ACP session/fork when a Grok dialect agent advertises it", async () => {
+    const forkLog = join(workspaceDir, "grok-acp-fork-params.json");
+    const requestLog = join(workspaceDir, "grok-acp-fork-requests.jsonl");
+    const forkId = sendRequest("thread/fork", {
+      threadId: "thread-grok-acp-fork",
+      cwd: workspaceDir,
+      instructionMode: "append",
+      options: executionOptions({
+        providerOptions: {
+          acpDialect: "grok",
+          acpLaunchSpec: acpLaunchSpec({
+            envVars: {
+              FAKE_ACP_FORK_SESSION: "1",
+              FAKE_ACP_FORK_LOG: forkLog,
+              FAKE_ACP_REQUEST_LOG: requestLog,
+            },
+          }),
+        },
+      }),
+      sourceProviderThreadId: "source-session",
+    });
+    const response = await waitForResponse(forkId);
+    const providerThreadId = providerThreadIdOf(response);
+    startedProviderThreadIds.push(providerThreadId);
+    await waitForFileWithRealTimer(forkLog);
+    expect(JSON.parse(readFileSync(forkLog, "utf8"))).toMatchObject({
+      sessionId: "source-session",
+      cwd: workspaceDir,
+    });
+    expect(
+      loggedAcpRequests(requestLog).map((request) => request.method),
+    ).toContain("session/fork");
+    expect(
+      loggedAcpRequests(requestLog).map((request) => request.method),
+    ).not.toContain("ext_method");
+  });
+
   it("resumes via session/load when the agent supports it", async () => {
     const first = await startThread({
       envVars: { FAKE_ACP_LOAD_SESSION: "1" },
@@ -2813,6 +3251,33 @@ describe("acp bridge", () => {
       sessionRestorable: true,
     });
     expect(threadEventsOfType("provider/warning")).toHaveLength(0);
+    startedProviderThreadIds.push(first.providerThreadId);
+  });
+
+  it("does not invent Grok token usage while resuming", async () => {
+    const first = await startThread({
+      dialectId: "grok",
+      envVars: { FAKE_ACP_LOAD_SESSION: "1" },
+    });
+    await stopThread(first.providerThreadId);
+    startedProviderThreadIds.pop();
+
+    const resumeId = sendRequest("thread/resume", {
+      threadId: first.bbThreadId,
+      cwd: workspaceDir,
+      instructionMode: "append",
+      options: executionOptions({
+        providerOptions: {
+          acpDialect: "grok",
+          acpLaunchSpec: acpLaunchSpec({
+            envVars: { FAKE_ACP_LOAD_SESSION: "1" },
+          }),
+        },
+      }),
+      providerThreadId: first.providerThreadId,
+    });
+    expect((await waitForResponse(resumeId)).error).toBeUndefined();
+    expect(usageDeltasFor(first.bbThreadId)).toEqual([]);
     startedProviderThreadIds.push(first.providerThreadId);
   });
 

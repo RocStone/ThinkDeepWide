@@ -48,6 +48,7 @@ export interface DesktopAutoUpdaterAdapter {
   onUpdateDownloaded(handler: DesktopAutoUpdateDownloadedHandler): void;
   onUpdateNotAvailable(handler: DesktopAutoUpdateNotAvailableHandler): void;
   quitAndInstall(): void;
+  prepareInstall(): Promise<void>;
   setAutoDownload(enabled: boolean): void;
   setAutoInstallOnAppQuit(enabled: boolean): void;
   setFeedURL(config: DesktopAutoUpdateFeedConfig): void;
@@ -88,7 +89,49 @@ interface ApplyUpdateNotAvailableArgs {
 type DesktopUpdateIntervalHandle = ReturnType<typeof setInterval>;
 
 export interface DesktopAutoUpdateService extends DesktopUpdateService {
+  prepareInstall(): Promise<boolean>;
   installUpdate(): void;
+}
+
+export interface NativeMacUpdatePreparation {
+  once(event: "update-downloaded", listener: () => void): unknown;
+  once(event: "error", listener: (error: Error) => void): unknown;
+  removeListener(event: "update-downloaded", listener: () => void): unknown;
+  removeListener(event: "error", listener: (error: Error) => void): unknown;
+  checkForUpdates(): void;
+}
+
+// With autoInstallOnAppQuit=false, Squirrel only validates the staged ZIP after
+// explicit consent. Keep the current runtime alive until this phase succeeds.
+export function prepareNativeMacUpdate(
+  updater: NativeMacUpdatePreparation,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timer);
+      updater.removeListener("update-downloaded", ready);
+      updater.removeListener("error", failed);
+    };
+    const ready = () => {
+      cleanup();
+      resolve();
+    };
+    const failed = (error: Error) => {
+      cleanup();
+      reject(error);
+    };
+    const timer = setTimeout(
+      () => failed(new Error("Update verification timed out")),
+      120_000,
+    );
+    updater.once("update-downloaded", ready);
+    updater.once("error", failed);
+    try {
+      updater.checkForUpdates();
+    } catch (error) {
+      failed(error instanceof Error ? error : new Error(String(error)));
+    }
+  });
 }
 
 function createBaseInfo(
@@ -150,11 +193,12 @@ function formatCheckedAt(now: () => number): string {
 export function shouldEnableDesktopAutoUpdate(
   args: ShouldEnableDesktopAutoUpdateArgs,
 ): boolean {
-  return args.isPackaged || args.env.BB_DESKTOP_AUTO_UPDATE === "1";
+  return args.isPackaged && !args.env.BB_DESKTOP_APP_URL?.trim();
 }
 
 export function createElectronAutoUpdaterAdapter(
   updater: AppUpdater,
+  nativeMacUpdater?: NativeMacUpdatePreparation,
 ): DesktopAutoUpdaterAdapter {
   return {
     checkForUpdates() {
@@ -179,6 +223,11 @@ export function createElectronAutoUpdaterAdapter(
     },
     quitAndInstall() {
       updater.quitAndInstall();
+    },
+    prepareInstall() {
+      return nativeMacUpdater === undefined
+        ? Promise.resolve()
+        : prepareNativeMacUpdate(nativeMacUpdater);
     },
     setAutoDownload(enabled) {
       updater.autoDownload = enabled;
@@ -362,7 +411,7 @@ export function createDesktopAutoUpdateService(
     args.updater.setLogger(logger);
     args.updater.setFeedURL(DESKTOP_AUTO_UPDATE_FEED_CONFIG);
     args.updater.setAutoDownload(false);
-    args.updater.setAutoInstallOnAppQuit(true);
+    args.updater.setAutoInstallOnAppQuit(false);
     args.updater.setForceDevUpdateConfig(args.forceDevUpdateConfig);
     args.updater.onUpdateAvailable((info) => {
       logger.info(
@@ -376,7 +425,7 @@ export function createDesktopAutoUpdateService(
     });
     args.updater.onUpdateDownloaded((event) => {
       logger.info(
-        `Desktop auto-update downloaded: ${event.version}; it will install on restart or quit.`,
+        `Desktop auto-update downloaded: ${event.version}; waiting for the user to restart and install.`,
       );
       applyUpdateDownloaded({
         checkedAt: formatCheckedAt(now),
@@ -397,10 +446,15 @@ export function createDesktopAutoUpdateService(
           errorArgs.error,
         )}`,
       );
-      if (currentInfo.downloadState === "downloading") {
+      if (
+        currentInfo.downloadState === "downloading" ||
+        currentInfo.updateDownloaded
+      ) {
         updateInfo({
           ...currentInfo,
           downloadState: "failed",
+          updateDownloaded: false,
+          pendingVersion: null,
         });
       }
     });
@@ -421,6 +475,24 @@ export function createDesktopAutoUpdateService(
       return checkForUpdates();
     },
     checkForUpdates,
+    async prepareInstall() {
+      if (!args.enabled || !currentInfo.updateDownloaded) return false;
+      try {
+        await args.updater.prepareInstall();
+        return currentInfo.updateDownloaded;
+      } catch (error) {
+        updateInfo({
+          ...currentInfo,
+          downloadState: "failed",
+          updateDownloaded: false,
+          pendingVersion: null,
+        });
+        logger.error(
+          `Desktop update verification failed; keeping the current runtime: ${formatErrorMessage(error)}`,
+        );
+        return false;
+      }
+    },
     getInfo(): BbDesktopInfo {
       return currentInfo;
     },

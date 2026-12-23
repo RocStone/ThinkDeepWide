@@ -8,6 +8,7 @@ import {
   type Host,
   defaultAppSettings,
   type AppSettings,
+  type LanguagePreference,
 } from "@bb/domain";
 import { makeHost } from "@bb/test-helpers/domain-fixtures";
 import type {
@@ -199,6 +200,12 @@ function useSettingsStoryState() {
   const [steerActiveThreadOnEnter, setSteerActiveThreadOnEnter] =
     useState(false);
   const [streamerMode, setStreamerMode] = useState(false);
+  const [language, setLanguage] = useState<LanguagePreference>(
+    defaultAppSettings.language,
+  );
+  const [computerUseEnabled, setComputerUseEnabled] = useState(
+    defaultAppSettings.computerUseEnabled,
+  );
   const [managedBranchPrefix, setManagedBranchPrefix] = useState(
     defaultAppSettings.managedBranchPrefix,
   );
@@ -215,9 +222,11 @@ function useSettingsStoryState() {
 
   return {
     appearance,
+    computerUseEnabled,
     directoryTargetId,
     experiments,
     fileTargetId,
+    language,
     managedBranchPrefix,
     navigateToThreadAfterCreate,
     openLinksInAppBrowser,
@@ -228,9 +237,11 @@ function useSettingsStoryState() {
     streamerMode,
     showUnhandledProviderEvents,
     setAppearance,
+    setComputerUseEnabled,
     setDirectoryTargetId,
     setExperiments,
     setFileTargetId,
+    setLanguage,
     setManagedBranchPrefix,
     setNavigateToThreadAfterCreate,
     setOpenLinksInAppBrowser,
@@ -271,9 +282,15 @@ function GeneralSettingsStory({
   return (
     <>
       <GeneralSettingsSection
+        computerUseDisabled={false}
+        computerUseEnabled={state.computerUseEnabled}
         desktopBrowserAvailable={desktopBrowserAvailable}
+        language={state.language}
+        languageDisabled={false}
         managedBranchPrefix={state.managedBranchPrefix}
         managedBranchPrefixDisabled={false}
+        onComputerUseEnabledChange={state.setComputerUseEnabled}
+        onLanguageChange={state.setLanguage}
         onManagedBranchPrefixChange={state.setManagedBranchPrefix}
         navigateToThreadAfterCreate={state.navigateToThreadAfterCreate}
         onNavigateToThreadAfterCreateChange={

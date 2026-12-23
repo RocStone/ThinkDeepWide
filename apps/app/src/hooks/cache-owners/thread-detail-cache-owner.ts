@@ -1,7 +1,8 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { notifyManager, type QueryClient } from "@tanstack/react-query";
 import type { Host } from "@bb/domain";
 import type {
   ThreadResponse,
+  ThreadTimelineResponse,
   ThreadWithIncludesResponse,
 } from "@bb/server-contract";
 import {
@@ -9,6 +10,8 @@ import {
   hostQueryKey,
   hostsQueryKey,
   threadQueryKey,
+  threadTimelineQueryKey,
+  threadTimelineSnapshotQueryKey,
 } from "../queries/query-keys";
 
 type HostList = Host[];
@@ -22,6 +25,21 @@ interface UpsertHostListArgs {
 interface ThreadDetailBootstrapIngestionArgs {
   queryClient: QueryClient;
   thread: ThreadWithIncludesResponse;
+}
+
+interface ReplaceThreadTimelineArgs {
+  queryClient: QueryClient;
+  threadId: string;
+  timeline: ThreadTimelineResponse;
+}
+
+interface CacheThreadTimelineSnapshotsArgs {
+  queryClient: QueryClient;
+  snapshots: ReadonlyArray<{
+    threadId: string;
+    throughSequence: number | null;
+    timeline: ThreadTimelineResponse;
+  }>;
 }
 
 function stripThreadIncludes(
@@ -71,4 +89,29 @@ export function ingestThreadDetailBootstrap({
       upsertHostList({ host, hosts }),
     );
   }
+}
+
+export function replaceThreadTimeline({
+  queryClient,
+  threadId,
+  timeline,
+}: ReplaceThreadTimelineArgs): void {
+  queryClient.setQueryData(threadTimelineQueryKey(threadId), timeline);
+}
+
+export function cacheThreadTimelineSnapshots({
+  queryClient,
+  snapshots,
+}: CacheThreadTimelineSnapshotsArgs): void {
+  notifyManager.batch(() => {
+    for (const snapshot of snapshots) {
+      queryClient.setQueryData(
+        threadTimelineSnapshotQueryKey(
+          snapshot.threadId,
+          snapshot.throughSequence,
+        ),
+        snapshot.timeline,
+      );
+    }
+  });
 }

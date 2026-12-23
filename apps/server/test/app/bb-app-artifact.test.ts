@@ -20,16 +20,17 @@ const packageJson = {
   version: "1.2.3-test",
   type: "module",
   os: ["darwin", "linux"],
-  engines: { node: ">=22.19.0" },
+  engines: { node: ">=26.5.0" },
   dependencies: {
     "@parcel/watcher": "2.5.6",
+    "better-sqlite3": "12.10.0",
     "node-pty": "1.2.0-beta.15",
     pino: "9.6.0",
     "pino-pretty": "13.0.0",
     "pino-roll": "4.0.0",
   },
   bin: {
-    bb: "dist/bb.js",
+    tdw: "dist/bb.js",
     "bb-app": "dist/bb-app.js",
     "bb-host-daemon": "dist/bb-host-daemon.js",
   },
@@ -44,7 +45,7 @@ function isRepoMode(mode: Mode): boolean {
 
 async function writeHostPackage(root: string, readme: string): Promise<void> {
   await mkdir(join(root, "dist"), { recursive: true });
-  await mkdir(join(root, "host-daemon/dist/bb-chunks"), { recursive: true });
+  await mkdir(join(root, "host-daemon/dist/tdw-chunks"), { recursive: true });
   await writeFile(join(root, "package.json"), JSON.stringify(packageJson));
   await writeFile(join(root, "dist/bb-app.js"), "#!/usr/bin/env node\n");
   await writeFile(
@@ -54,7 +55,8 @@ async function writeHostPackage(root: string, readme: string): Promise<void> {
   await writeFile(join(root, "dist/bb.js"), "#!/usr/bin/env node\n");
   await writeFile(join(root, "README.md"), readme);
   for (const fileName of [
-    "bb",
+    "tdw",
+    "bb-directory-browser-child.mjs",
     "bb-parcel-watcher-child.mjs",
     "bb-plugin-host-worker.mjs",
     "bb-provider-bridge-worker.mjs",
@@ -63,8 +65,12 @@ async function writeHostPackage(root: string, readme: string): Promise<void> {
     await writeFile(join(root, "host-daemon/dist", fileName), fileName);
   }
   await writeFile(
-    join(root, "host-daemon/dist/bb-chunks/chunk-TEST.js"),
-    "export {};\n",
+    join(root, "host-daemon/dist/tdw"),
+    "#!/usr/bin/env node\nimport { marker } from './tdw-chunks/chunk-TEST.js';\nprocess.stdout.write(marker);\n",
+  );
+  await writeFile(
+    join(root, "host-daemon/dist/tdw-chunks/chunk-TEST.js"),
+    "export const marker = 'host-runtime-ready';\n",
   );
 }
 
@@ -105,6 +111,9 @@ describe.each(MODES)("bb-app artifact service (%s)", (mode) => {
     "packs only the enrolled host runtime as an exact-version npm package",
     async () => {
       const test = await fixture(mode);
+      if (!isRepoMode(mode)) {
+        await rm(join(test.packageRoot, "README.md"));
+      }
       const calls: Array<{
         command: string;
         args: readonly string[];
@@ -135,10 +144,24 @@ describe.each(MODES)("bb-app artifact service (%s)", (mode) => {
         await execFileAsync("tar", ["-tzf", artifact.path])
       ).stdout.split("\n");
       expect(listing).toContain("package/package.json");
+      expect(listing.includes("package/README.md")).toBe(isRepoMode(mode));
       expect(listing).toContain("package/dist/bb-app.js");
       expect(listing).toContain("package/dist/bb.js");
       expect(listing).toContain("package/host-daemon/dist/daemon-bundle.mjs");
-      expect(listing).toContain("package/host-daemon/dist/bb");
+      expect(listing).toContain(
+        "package/host-daemon/dist/bb-directory-browser-child.mjs",
+      );
+      expect(listing).toContain("package/host-daemon/dist/tdw");
+      expect(listing).toContain(
+        "package/host-daemon/dist/tdw-chunks/chunk-TEST.js",
+      );
+      const extracted = join(test.root, "extracted");
+      await mkdir(extracted);
+      await execFileAsync("tar", ["-xzf", artifact.path, "-C", extracted]);
+      const hostCli = await execFileAsync(process.execPath, [
+        join(extracted, "package/host-daemon/dist/tdw"),
+      ]);
+      expect(hostCli.stdout).toBe("host-runtime-ready");
       expect(listing).not.toContain("package/private.txt");
       expect(listing.some((entry) => entry.startsWith("package/app/"))).toBe(
         false,
@@ -159,13 +182,14 @@ describe.each(MODES)("bb-app artifact service (%s)", (mode) => {
         name: "bb-app",
         version: "1.2.3-test",
         bin: {
-          bb: "dist/bb.js",
+          tdw: "dist/bb.js",
           "bb-app": "dist/bb-app.js",
           "bb-host-daemon": "dist/bb-host-daemon.js",
         },
       });
       expect(Object.keys(packedPackageJson.dependencies).sort()).toEqual([
         "@parcel/watcher",
+        "better-sqlite3",
         "node-pty",
         "pino",
         "pino-pretty",
@@ -174,9 +198,17 @@ describe.each(MODES)("bb-app artifact service (%s)", (mode) => {
       expect(artifact.digest).toMatch(/^[a-f0-9]{64}$/u);
       expect(artifact.path).toContain(artifact.digest);
       expect(artifact.size).toBeGreaterThan(0);
-      expect(calls.filter((call) => call.command === "pnpm")).toHaveLength(
-        isRepoMode(mode) ? 1 : 0,
-      );
+      const pnpmCalls = calls.filter((call) => call.command === "pnpm");
+      expect(pnpmCalls).toHaveLength(isRepoMode(mode) ? 1 : 0);
+      if (isRepoMode(mode)) {
+        expect(pnpmCalls[0]?.args).toEqual([
+          "exec",
+          "turbo",
+          "run",
+          "build:host",
+          "--filter=bb-app",
+        ]);
+      }
       await expect(service.getArtifact()).resolves.toEqual(artifact);
       expect(calls.filter((call) => call.command === "npm")).toHaveLength(1);
     },

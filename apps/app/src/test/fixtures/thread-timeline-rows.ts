@@ -10,6 +10,7 @@ import type {
   TimelineConversationAttachments,
   TimelineConversationRow,
   TimelineConversationTurnRequest,
+  TimelineComputerUseSystemRow,
   TimelineDelegationWorkRow,
   TimelineDiffStats,
   TimelineFileChange,
@@ -279,12 +280,15 @@ interface SystemRowArgs extends RowBaseOverrideArgs {
   durationMs?: number | null;
   id?: string;
   parentChange?: TimelineParentChange;
-  operationKind?: TimelineSystemOperationKind;
+  operationKind?: Exclude<TimelineSystemOperationKind, "computer-use">;
   seq?: number;
   sourceSeqEnd?: number;
   sourceSeqStart?: number;
   status?: TimelineSystemRow["status"];
-  systemKind?: TimelineSystemRow["systemKind"];
+  systemKind?: Exclude<
+    TimelineSystemRow["systemKind"],
+    "token-usage" | "github-actions-attention"
+  >;
   title?: string;
   turnId?: string | null;
 }
@@ -293,7 +297,10 @@ interface NonOperationSystemRowArgs extends Omit<
   SystemRowArgs,
   "completedAt" | "durationMs" | "parentChange" | "operationKind" | "systemKind"
 > {
-  systemKind: TimelineNonOperationSystemRow["systemKind"];
+  systemKind: Extract<
+    TimelineNonOperationSystemRow,
+    { systemKind: "debug" | "error" | "reconnect" }
+  >["systemKind"];
 }
 
 interface SystemRowBase extends TimelineRowBase {
@@ -1222,6 +1229,81 @@ export function systemRow({
     systemKind,
     operationKind: resolvedOperationKind,
     completedAt: resolvedCompletedAt,
+  };
+}
+
+/**
+ * Computer Use is deliberately separate from `systemRow`: it has a required,
+ * typed payload and must never be represented by the generic detail renderer.
+ */
+export function computerUseSystemRow({
+  actionStatus = "awaiting-confirmation",
+  completedAt = null,
+  computerUse = {
+    actionId: "cua_demo",
+    runId: "cur_demo",
+    kind: "scroll",
+    appId: "com.apple.Safari",
+    appDisplayName: "Safari",
+    elementIndex: "17",
+    expectedElementText: "Research results",
+    direction: "down",
+    pages: 0.25,
+    failureCode: null,
+  },
+  createdAt,
+  id = "system-computer-use-1",
+  seq,
+  sourceSeqEnd,
+  sourceSeqStart,
+  startedAt,
+  status = "pending",
+  threadId,
+  title = "Computer Use",
+  turnId = null,
+}: Partial<
+  Omit<
+    TimelineComputerUseSystemRow,
+    | "kind"
+    | "systemKind"
+    | "operationKind"
+    | "createdAt"
+    | "id"
+    | "seq"
+    | "sourceSeqEnd"
+    | "sourceSeqStart"
+    | "startedAt"
+    | "threadId"
+    | "turnId"
+  > &
+    RowBaseOverrideArgs & {
+      id?: string;
+      seq?: number;
+      sourceSeqEnd?: number;
+      sourceSeqStart?: number;
+      turnId?: string | null;
+    }
+> = {}): TimelineComputerUseSystemRow {
+  return {
+    ...baseRow({
+      createdAt,
+      id,
+      seq,
+      sourceSeqEnd,
+      sourceSeqStart,
+      startedAt,
+      threadId,
+      turnId,
+    }),
+    kind: "system",
+    systemKind: "operation",
+    operationKind: "computer-use",
+    title,
+    detail: null,
+    status,
+    completedAt,
+    actionStatus,
+    computerUse,
   };
 }
 

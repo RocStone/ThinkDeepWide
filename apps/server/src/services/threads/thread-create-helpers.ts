@@ -147,6 +147,27 @@ export function buildEnvironmentProvisionCommand(
   }
 }
 
+export function threadRecordInput(args: {
+  environmentId: string | null;
+  request: ThreadCreateServiceRequest;
+}) {
+  return {
+    projectId: args.request.projectId,
+    environmentId: args.environmentId,
+    providerId: args.request.providerId,
+    title: args.request.title ?? null,
+    titleFallback: args.request.titleFallback,
+    sectionId: args.request.sectionId ?? null,
+    parentThreadId: args.request.parentThreadId ?? null,
+    sourceThreadId: args.request.sourceThreadId ?? null,
+    originKind: args.request.originKind,
+    originPluginId: args.request.originPluginId ?? null,
+    originPluginOperationId: args.request.originPluginOperationId ?? null,
+    visibility: args.request.visibility,
+    status: "pending" as const,
+  };
+}
+
 export function createThreadRecord(
   deps: Pick<AppDeps, "db"> & { hub: DbNotifier },
   args: {
@@ -160,25 +181,7 @@ export function createThreadRecord(
   }
 
   try {
-    const thread = createThread(deps.db, deps.hub, {
-      projectId: args.request.projectId,
-      environmentId: args.environmentId,
-      providerId: args.request.providerId,
-      title: args.request.title ?? null,
-      titleFallback: args.request.titleFallback,
-      sectionId,
-      parentThreadId: args.request.parentThreadId ?? null,
-      sourceThreadId: args.request.sourceThreadId ?? null,
-      originKind: args.request.originKind,
-      originPluginId: args.request.originPluginId ?? null,
-      visibility: args.request.visibility,
-      // Every thread starts `pending`, with no exception to parameterise.
-      // Creation is unhooked and provisions nothing; admission happens at the
-      // first message's dispatch attempt, and clearing it is what moves the
-      // thread to `starting`. A caller that could pass `starting` here would
-      // be claiming a thread had been admitted before anything decided so.
-      status: "pending",
-    });
+    const thread = createThread(deps.db, deps.hub, threadRecordInput(args));
     emitPluginThreadCreated(thread);
     return thread;
   } catch (error) {

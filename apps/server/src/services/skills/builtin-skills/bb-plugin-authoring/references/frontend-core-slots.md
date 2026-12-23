@@ -83,7 +83,7 @@ Slot props contracts (versioned, additive-only):
   positioning, visibility, focus, or responsive behavior; render fixed UI
   directly or use the vendored responsive overlay primitives. A crash hides
   only that overlay. Use a content script instead for DOM enhancement that does
-  not need React context. Experimental: see `docs/api_to_audit.md`.
+  not need React context. Experimental: see `docs/reference/plugin-api-audit.md`.
 - `navPanel` → `{ subPath: string }` — owns the whole route at
   `/plugins/<pluginId>/<path>/*` and gets its own sidebar entry. `subPath`
   is the route remainder after the panel root (`""` at the root), so deep
@@ -128,7 +128,7 @@ Slot props contracts (versioned, additive-only):
   host padding and scrolling; `layout: "flush"` gives it the full panel content
   region so it can own both. Fixed tabs add content to the shared panel; they
   do not replace its native chrome, Browser, Terminal, or keyboard commands.
-  Experimental: see `docs/api_to_audit.md`.
+  Experimental: see `docs/reference/plugin-api-audit.md`.
 
   Every registration's `panelId` must exactly match its containing nav panel's
   `id`; the registration is also the stable reference for selecting that
@@ -154,7 +154,7 @@ target? })`. Inside the fixed-tab component,
   It shares the trailing action column and fades out for the host options
   button on row hover or keyboard focus without unmounting. Do not render
   controls or portalled content there. A throw hides only the accessory.
-  Experimental: see `docs/api_to_audit.md`.
+  Experimental: see `docs/reference/plugin-api-audit.md`.
   The host renders your compact plugin icon + `title` into the SHARED app
   header (the same title bar as Settings pages) with your optional
   `headerContent` component as the header actions on the right — so do NOT
@@ -194,6 +194,20 @@ target? })`. Inside the fixed-tab component,
   document-like content; `"flush"` gives it the full tab area (no padding,
   definite height, no host scrolling) — right for app-like content that
   owns its layout, such as `ThreadChat`.
+  Its `PluginThreadPanelProps` are `{ threadId, params, experimental_closePanel }`.
+  `experimental_closePanel()` closes only that action's own tab; it cannot
+  close another plugin's tab or the host panel.
+- `experimental_threadSecondaryPanel` → a fixed Thread workbench panel. Its
+  `PluginThreadSecondaryPanelProps` are `{ threadId, projectId,
+isCompactViewport, experimental_threadTitle?,
+experimental_selectedConversationNodeId?,
+experimental_activeConversationThreadId?, experimental_focusView? }`.
+  `experimental_threadTitle` is the current display title of the visible root
+  task, owned by the host. It follows inline title edits and remains the root
+  title while a hidden execution branch is selected.
+  `experimental_focusView` is a `PluginThreadSecondaryPanelFocusView` with
+  `available`, `isActive`, and `setActive(next)` for the host-owned focus
+  view. A compact drawer or closed panel reports `available: false`.
 - `experimental_newThreadPanelAction` → the root New thread counterpart to
   `threadPanelAction`. It appears in that screen's right-panel Actions list
   and never appears beside an existing thread. Registration has the same
@@ -203,7 +217,7 @@ target? })`. Inside the fixed-tab component,
   null in projectless compose. Panel opening, JSON params, layout, persistence,
   deduplication, the `boolean` return, and error containment otherwise match
   `threadPanelAction`.
-  Experimental: see `docs/api_to_audit.md`.
+  Experimental: see `docs/reference/plugin-api-audit.md`.
 - Removed pre-1.0: `composerAccessory` was the legacy composer footer. Migrate
   controls to `app.composer.customize({ actions })` or `plusMenu`, larger
   content to `banners`, and legacy `{ projectId, threadId }` prop reads to
@@ -224,7 +238,7 @@ target? })`. Inside the fixed-tab component,
   controller that requests `open`, `close`, or `toggle`; an action registration
   returns nothing. BB keeps only one disclosure open across all plugins.
   The component owns everything inside, including tabs and navigation.
-  Experimental: see `docs/api_to_audit.md`.
+  Experimental: see `docs/reference/plugin-api-audit.md`.
 - `sidebarFooterAction` → compatibility API for a host-rendered footer action.
   Registration remains `{ id, title, icon, run }`, and `run` still receives
   `{ openSettings }`. New plugins should use
@@ -246,7 +260,7 @@ target? })`. Inside the fixed-tab component,
   "Open with …" choice; matching files opened in the right panel then
   render your component in a plugin tab instead of the built-in preview —
   this includes links clicked in rendered markdown, the file picker, and
-  `bb thread open`. `source` is
+  `tdw thread open`. `source` is
   `{ kind: "workspace" | "host" | "thread-storage", threadId, environmentId,
 projectId, experimental_hostId? }` (nullable fields). The optional host ID
   selects a project-backed workspace host and persists in opener-tab parameters.

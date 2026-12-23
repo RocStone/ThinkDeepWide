@@ -6,11 +6,13 @@ export const RESERVED_BB_CLI_COMMANDS: readonly string[] = [
   "machine",
   "manager",
   "marketplace",
+  "mcp",
   "plugin",
   "project",
   "provider",
   "settings",
   "skill",
+  "ssh-connection",
   "status",
   "terminal",
   "theme",
@@ -21,6 +23,6 @@ export const RESERVED_BB_CLI_COMMANDS: readonly string[] = [
 
 export function pluginCliCall(pluginId: string, name: string): string {
   if (RESERVED_BB_CLI_COMMANDS.includes(name))
-    return `bb plugin run ${pluginId}`;
-  return `bb ${name}`;
+    return `tdw plugin run ${pluginId}`;
+  return `tdw ${name}`;
 }

@@ -1,13 +1,16 @@
 import {
+  access,
   mkdir,
   mkdtemp,
   readFile,
+  realpath,
   rm,
   symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   buildPluginServer,
@@ -75,6 +78,66 @@ describe("plugin server build", () => {
     expect(bundle).toContain('from "@bb/plugin-sdk"');
   });
 
+  it("builds a release server without maps while preserving legal comments and exports", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bb-plugin-server-release-"));
+    tempDirs.push(dir);
+    await mkdir(join(dir, "dist"), { recursive: true });
+    await writeFile(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "bb-plugin-server-release-fixture",
+        version: "0.1.0",
+        type: "module",
+        bb: {
+          name: "Server release fixture",
+          description: "Verifies the release server artifact.",
+          branding: { icon: "Zap" },
+          server: "./server.ts",
+        },
+      }),
+    );
+    await writeFile(
+      join(dir, "server.ts"),
+      [
+        "/*! fixture-legal-comment */",
+        "// fixture-readable-comment",
+        "const fixtureLocalResult = (value: string) => `release:${value}`;",
+        "export const contract = { echo: true };",
+        "export default function plugin(bb: { log: { info(message: string): void } }): void {",
+        '  bb.log.info(fixtureLocalResult("hello"));',
+        "}",
+        "",
+      ].join("\n"),
+    );
+    await writeFile(join(dir, "dist", "server.js.map"), "stale map");
+
+    const result = await buildPluginServer(
+      dir,
+      "0.0.0-test",
+      await testToolchain(),
+      { profile: "release" },
+    );
+
+    expect(result.mapPath).toBeNull();
+    await expect(access(join(dir, "dist", "server.js.map"))).rejects.toThrow();
+    const js = await readFile(result.jsPath, "utf8");
+    expect(js).toContain("fixture-legal-comment");
+    expect(js).not.toContain("fixture-readable-comment");
+    expect(js).not.toContain("fixtureLocalResult");
+    expect(js).not.toMatch(/sourceMappingURL=/u);
+
+    const imported = (await import(
+      `${pathToFileURL(result.jsPath).href}?release=${Date.now()}`
+    )) as {
+      contract: { echo: boolean };
+      default: (bb: { log: { info(message: string): void } }) => void;
+    };
+    const messages: string[] = [];
+    imported.default({ log: { info: (message) => messages.push(message) } });
+    expect(imported.contract).toEqual({ echo: true });
+    expect(messages).toEqual(["release:hello"]);
+  });
+
   describe("SDK subpath imports", () => {
     const manifest = {
       name: "bb-plugin-server-subpath-fixture",
@@ -138,8 +201,8 @@ describe("plugin server build", () => {
     });
 
     it("names the unbuilt SDK dist when the package is installed without it", async () => {
-      const dir = await mkdtemp(
-        join(tmpdir(), "bb-plugin-server-unbuilt-sdk-"),
+      const dir = await realpath(
+        await mkdtemp(join(tmpdir(), "bb-plugin-server-unbuilt-sdk-")),
       );
       tempDirs.push(dir);
       await writeFixture(dir);

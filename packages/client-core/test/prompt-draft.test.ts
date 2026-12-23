@@ -131,7 +131,7 @@ describe("prompt draft helpers", () => {
     expect(input).toEqual([
       {
         type: "text",
-        text: "Create a new bb automation to keep checking CI",
+        text: "Create a new ThinkDeepWide automation to keep checking CI",
         mentions: [],
       },
     ]);
@@ -170,11 +170,12 @@ describe("prompt draft helpers", () => {
     expect(input).toEqual([
       {
         type: "text",
-        text: "Create a new bb automation to inspect @thread",
+        text: "Create a new ThinkDeepWide automation to inspect @thread",
         mentions: [
           {
-            start: "Create a new bb automation to inspect ".length,
-            end: "Create a new bb automation to inspect @thread".length,
+            start: "Create a new ThinkDeepWide automation to inspect ".length,
+            end: "Create a new ThinkDeepWide automation to inspect @thread"
+              .length,
             resource: threadResource,
           },
         ],

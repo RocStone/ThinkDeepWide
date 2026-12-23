@@ -38,7 +38,7 @@ Original }`. `experimental_fullFileContents` is either
   });
   ```
 
-  Experimental: see `docs/api_to_audit.md`.
+  Experimental: see `docs/reference/plugin-api-audit.md`.
 
 - `messageDirective` → `{ attributes, source, message,
 openWorkspaceFile }` — register a leaf
@@ -73,8 +73,14 @@ openWorkspaceFile }` — register a leaf
 - `messageAction` → an action on chat messages: an icon button in the
   per-message action bar (user and assistant messages) and an entry in the
   assistant-message text-selection menu. Host-rendered chrome, no plugin
-  component — registration: `{ id, title, icon?, run }`. Activating it calls
-  `run(context)` with `{ threadId, message, selectedText?, openPanel }`:
+  component — registration: `{ id, title, experimental_titleByLocale?, icon?,
+experimental_surfaces?, experimental_roles?, experimental_replacesNativeFork?,
+experimental_availability?, run }`. `experimental_titleByLocale` localizes
+  host chrome; `experimental_surfaces` and `experimental_roles` limit where
+  the action appears; `experimental_replacesNativeFork` replaces the native
+  fork entry; and `experimental_availability` decides availability from the
+  current action context. Activating it calls `run(context)` with
+  `{ threadId, experimental_rootThreadId, message, selectedText?, openPanel }`:
   `message` is a narrow stable reference
   `{ id, threadId, role: "user" | "assistant", text, sourceSeqEnd }` (never
   an internal timeline row); `selectedText` is present only for

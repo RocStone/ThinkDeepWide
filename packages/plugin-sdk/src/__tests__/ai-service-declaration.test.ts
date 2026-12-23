@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { experimental_aiInferenceCompleteOutputSchema } from "../ai-services.js";
 import {
   assertAiServiceRegistrable,
   validatePluginAiServiceDeclaration,
@@ -125,5 +126,61 @@ describe("assertAiServiceRegistrable", () => {
         hostArtifactProblem: null,
       }),
     ).toThrow(/is reserved: the server serves it directly/u);
+  });
+});
+
+describe("experimental_aiInferenceCompleteOutputSchema", () => {
+  it("accepts omitted usage and copies reported usage", () => {
+    expect(
+      experimental_aiInferenceCompleteOutputSchema.parse({
+        ok: true,
+        model: "gpt-5.6-luna",
+        value: { title: "Hello" },
+      }),
+    ).toEqual({
+      ok: true,
+      model: "gpt-5.6-luna",
+      value: { title: "Hello" },
+    });
+    expect(
+      experimental_aiInferenceCompleteOutputSchema.parse({
+        ok: true,
+        model: "gpt-5.6-luna",
+        value: { title: "Hello" },
+        usage: {
+          cachedInputTokens: 2,
+          inputTokens: 11,
+          outputTokens: 5,
+          totalTokens: 16,
+        },
+      }),
+    ).toEqual({
+      ok: true,
+      model: "gpt-5.6-luna",
+      value: { title: "Hello" },
+      usage: {
+        cachedInputTokens: 2,
+        inputTokens: 11,
+        outputTokens: 5,
+        totalTokens: 16,
+      },
+    });
+  });
+
+  it("rejects extra usage fields instead of dropping them", () => {
+    expect(() =>
+      experimental_aiInferenceCompleteOutputSchema.parse({
+        ok: true,
+        model: "gpt-5.6-luna",
+        value: { title: "Hello" },
+        usage: {
+          cachedInputTokens: 2,
+          inputTokens: 11,
+          outputTokens: 5,
+          totalTokens: 16,
+          cost: 0.01,
+        },
+      }),
+    ).toThrow();
   });
 });

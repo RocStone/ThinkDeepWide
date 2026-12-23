@@ -24,6 +24,7 @@ import {
   applyQueuedMessageUpdateResult,
   applySendThreadMessageSuccess,
   applyThreadGoalClearResult,
+  applyThreadGoalResult,
   applyThreadPlanCancellationResult,
   beginCreateQueuedMessageTransaction,
   beginCreateThreadTransaction,
@@ -546,6 +547,71 @@ export function useClearThreadGoal() {
     },
     onSuccess: (_data, threadId) => {
       applyThreadGoalClearResult({ queryClient, threadId });
+      invalidateThreadBannerQueries({ queryClient, threadId });
+    },
+  });
+}
+
+interface SetThreadGoalMutationRequest {
+  objective: string;
+  threadId: string;
+}
+
+interface EditThreadGoalMutationRequest extends SetThreadGoalMutationRequest {
+  expectedSourceSeq: number;
+}
+
+export function useSetThreadGoal() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    meta: { errorMessage: "Failed to set Goal." },
+    mutationFn: ({ objective, threadId }: SetThreadGoalMutationRequest) =>
+      sdk.threads.setGoal({ objective, status: "active", threadId }),
+    onSuccess: ({ goal }, { threadId }) => {
+      applyThreadGoalResult({ goal, queryClient, threadId });
+      invalidateThreadBannerQueries({ queryClient, threadId });
+    },
+  });
+}
+
+interface SetThreadGoalStatusMutationRequest {
+  expectedSourceSeq: number;
+  status: "active" | "paused";
+  threadId: string;
+}
+
+export function useSetThreadGoalStatus() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    meta: { errorMessage: "Failed to update Goal status." },
+    mutationFn: ({
+      expectedSourceSeq,
+      status,
+      threadId,
+    }: SetThreadGoalStatusMutationRequest) =>
+      sdk.threads.setGoalStatus({ expectedSourceSeq, status, threadId }),
+    onSuccess: ({ goal }, { threadId }) => {
+      applyThreadGoalResult({ goal, queryClient, threadId });
+      invalidateThreadBannerQueries({ queryClient, threadId });
+    },
+  });
+}
+
+export function useEditThreadGoal() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    meta: { errorMessage: "Failed to edit Goal." },
+    mutationFn: ({
+      expectedSourceSeq,
+      objective,
+      threadId,
+    }: EditThreadGoalMutationRequest) =>
+      sdk.threads.editGoal({ expectedSourceSeq, objective, threadId }),
+    onSuccess: ({ goal }, { threadId }) => {
+      applyThreadGoalResult({ goal, queryClient, threadId });
       invalidateThreadBannerQueries({ queryClient, threadId });
     },
   });

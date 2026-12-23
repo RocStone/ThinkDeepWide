@@ -12,10 +12,10 @@ describe("ChangelogInline", () => {
   it("renders bold Markdown and inline code", () => {
     expect(
       render(
-        "**Node.js 22.19 is now the minimum.** Use `max`; keep `**literal**` as code.",
+        "**Node.js 26 is now the minimum.** Use `max`; keep `**literal**` as code.",
       ),
     ).toBe(
-      "<strong>Node.js 22.19 is now the minimum.</strong> Use <code>max</code>; keep <code>**literal**</code> as code.",
+      "<strong>Node.js 26 is now the minimum.</strong> Use <code>max</code>; keep <code>**literal**</code> as code.",
     );
   });
 

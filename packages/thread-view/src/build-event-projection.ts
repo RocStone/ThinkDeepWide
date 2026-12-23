@@ -29,6 +29,7 @@ import {
 } from "./normalize-event-projection.js";
 import { applyProjectionTurnMessageDetail } from "./apply-turn-message-detail.js";
 import {
+  filterRecoveredSyntheticDisconnectEvents,
   groupEventProjectionTurns,
   getOrderedThreadEvents,
   type ThreadEventWithMeta,
@@ -1048,7 +1049,9 @@ export function buildEventProjectionEntries(
     };
   }
 
-  const orderedEvents = getOrderedThreadEvents(events);
+  const orderedEvents = filterRecoveredSyntheticDisconnectEvents(
+    getOrderedThreadEvents(events),
+  );
   const flatProjection = buildFlatProjectionData({
     acceptedClientRequestContext:
       options.acceptedClientRequestContext ??
@@ -1083,6 +1086,8 @@ export function buildEventProjection(
     };
   }
 
-  const orderedEvents = getOrderedThreadEvents(events);
+  const orderedEvents = filterRecoveredSyntheticDisconnectEvents(
+    getOrderedThreadEvents(events),
+  );
   return buildFullEventProjection(orderedEvents, options);
 }

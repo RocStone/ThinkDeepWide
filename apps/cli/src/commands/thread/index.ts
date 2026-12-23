@@ -9,7 +9,9 @@ import { registerOrganizationCommands } from "./organization.js";
 import { registerShowCommand } from "./show.js";
 import { registerSpawnCommand } from "./spawn.js";
 import { registerForkCommand } from "./fork.js";
+import { registerGoalCommands } from "./goal.js";
 import { registerWaitCommand } from "./wait.js";
+import { registerWorkspaceDirectoryCommand } from "./workspace-directory.js";
 
 export function registerThreadCommands(
   program: Command,
@@ -19,6 +21,7 @@ export function registerThreadCommands(
   registerWaitCommand(thread, getUrl);
   registerSpawnCommand(thread, getUrl);
   registerForkCommand(thread, getUrl);
+  registerGoalCommands(thread, getUrl);
   registerListCommand(thread, getUrl);
   registerCountCommand(thread, getUrl);
   registerShowCommand(thread, getUrl);
@@ -27,4 +30,5 @@ export function registerThreadCommands(
   registerOrganizationCommands(thread, getUrl);
   registerActionsCommands(thread, getUrl);
   registerInteractionCommands(thread, getUrl);
+  registerWorkspaceDirectoryCommand(thread, getUrl);
 }

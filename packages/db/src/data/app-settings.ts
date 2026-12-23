@@ -3,6 +3,9 @@ import {
   appKeybindingOverridesSchema,
   appSettingsSchema,
   defaultAppSettings,
+  DEFAULT_MANAGED_BRANCH_PREFIX,
+  LEGACY_MANAGED_BRANCH_PREFIX,
+  LEGACY_PRODUCT_MANAGED_BRANCH_PREFIX,
   type AppKeybindingOverrides,
   type AppSettings,
 } from "@bb/domain";
@@ -55,7 +58,23 @@ export function getAppSettings(db: DbConnection): AppSettings {
     if (value.success) values[key.data] = value.data;
   }
 
-  return appSettingsSchema.parse(values);
+  const settings = appSettingsSchema.parse(values);
+  if (
+    settings.managedBranchPrefix !== LEGACY_MANAGED_BRANCH_PREFIX &&
+    settings.managedBranchPrefix !== LEGACY_PRODUCT_MANAGED_BRANCH_PREFIX
+  ) {
+    return settings;
+  }
+  writeValue(
+    db,
+    "managedBranchPrefix",
+    DEFAULT_MANAGED_BRANCH_PREFIX,
+    Date.now(),
+  );
+  return {
+    ...settings,
+    managedBranchPrefix: DEFAULT_MANAGED_BRANCH_PREFIX,
+  };
 }
 
 export function setAppSettings(db: DbConnection, settings: AppSettings): void {

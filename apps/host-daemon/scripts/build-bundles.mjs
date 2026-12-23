@@ -50,9 +50,11 @@ async function main() {
       },
       bundle: true,
       conditions: ["source"],
-      define: target.inlinePluginSdkDeclarations
-        ? pluginSdkDeclarationsDefine()
-        : undefined,
+      define: {
+        ...(target.inlinePluginSdkDeclarations
+          ? pluginSdkDeclarationsDefine()
+          : {}),
+      },
       entryPoints: [target.entryPoint],
       external: [
         ...createNativeExternalPatterns({
@@ -61,7 +63,7 @@ async function main() {
         ...externalPackagePatterns(target.externalPackages ?? []),
       ],
       format: "esm",
-      legalComments: "none",
+      legalComments: "eof",
       minify: true,
       ...(split ? split.esbuild : { outfile: target.outfile }),
       platform: "node",

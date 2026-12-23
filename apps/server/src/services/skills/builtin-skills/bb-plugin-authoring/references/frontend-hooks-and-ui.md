@@ -25,6 +25,7 @@ experimental_openFilePreview(options), experimental_openFileExternally(options) 
   `openUrl` owns HTTP(S) only and returns false for schemes BB
   leaves to normal anchor behavior. The two file methods accept an
   `ExperimentalFileOpenOptions` live-file target.
+- `useBbNavigate().experimental_setTreePlayback(frame)` accepts a `PluginTreePlaybackFrame` for development-only conversation replay. `generatingTurnId`, `revealUntil` and `streamedAssistantText` control the visible replay frontier. Optional `visibleTurnIds`, `displayElapsedMs`, `emptyTimeline`, `hideUnstableWarnings` and `collapseSidebar` shape the presentation; they do not write history or start a provider. Pass `null` to leave replay. Packaged apps that do not implement replay ignore this experimental hook.
 - `useComposer()` → programmatic access to the chat composer draft (the
   same one the built-in "Add to chat" affordances write to):
   `text` is the current plain text; `setText(next)` replaces it;
@@ -102,12 +103,12 @@ diff viewers, and the new-thread composer.
 - Builtin plugins in this repo import shared UI from `@bb/shared-ui` (the
   single source of truth the app also consumes and the registry generates
   from); external and example plugins still vendor source through the registry.
-- `bb plugin new` pre-vendors button, card, input, checkbox, dialog (plus
+- `tdw plugin new` pre-vendors button, card, input, checkbox, dialog (plus
   their support files: `lib/utils`, `lib/portal-scope`, icon,
   responsive-overlay, drawer, hooks) into `components/ui/` etc., and writes a `components.json`
   whose `@bb` registry is pinned to the release tag matching the running
   BB. Import via the `@/*` alias: `import { Button } from
-"@/components/ui/button"` (tsconfig maps it; `bb plugin build` reads it).
+"@/components/ui/button"` (tsconfig maps it; `tdw plugin build` reads it).
 - Add more with stock shadcn tooling: `npx shadcn add @bb/select
 @bb/table` — the BB registry carries the full stock set (~44 items:
   accordion, alert-dialog, calendar, chart, command, form, sheet, table,
@@ -127,7 +128,7 @@ diff viewers, and the new-thread composer.
   overlays behaves correctly. "Import freely" is about the bundle: `tsc`
   still needs each one's declarations in `node_modules`, so every shimmed
   package is a **type-only `devDependencies` entry at the host's version**
-  (the scaffold declares all of them; `bb plugin types` repins them; `bb
+  (the scaffold declares all of them; `tdw plugin types` repins them; `bb
 plugin types --check` reports drift). Never list one in `dependencies` —
   the build would not read it, and a git install would bundle a second
   copy of a singleton.
@@ -146,7 +147,7 @@ plugin types --check` reports drift). Never list one in `dependencies` —
   and it opts you out of any installed renderer replacement.
 - Everything else bundles from YOUR `node_modules` (hugeicons, lucide,
   non-portal radix, zod, form/calendar/chart libs): run `npm install`
-  after adding components (`bb plugin new` runs the first one; `shadcn add`
+  after adding components (`tdw plugin new` runs the first one; `shadcn add`
   installs each item's declared deps). Users of your prebuilt artifact need no
   npm. Managed source installs do.
 - The old bb extras (`EmptyState`, `PageBody`, `Spinner`) are
@@ -174,6 +175,14 @@ server state before deciding what to open — e.g. call a backend rpc, then
 should treat `params` as untrusted input (it round-trips through
 persistence) and re-fetch fresh data by id rather than embedding whole
 payloads in params.
+
+`experimental_useAppLocale()` returns the concrete app locale (`"en"` or
+`"zh-Hans"`) selected for the current client. Use it only for plugin-owned
+copy; host-owned labels should remain declarations with localized fields.
+`experimental_useLocalFolderPicker()` returns an `ExperimentalLocalFolderPicker`
+with `available` and `pick()`. `pick()` returns `{ hostId, path }` for the
+machine rendering the app, or `null` after cancellation; it does not create or
+write a directory.
 
 Styling: Tailwind classes compile against the host theme's live CSS
 variables — use host token classes (`bg-card`, `text-foreground`,

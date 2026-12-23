@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -251,6 +252,71 @@ function mockSelectionMenuMedia({
   }));
 }
 
+function installResponsiveMediaController({
+  isCompactViewport = false,
+  isPointerCoarse = false,
+}: {
+  isCompactViewport?: boolean;
+  isPointerCoarse?: boolean;
+} = {}) {
+  let compactViewport = isCompactViewport;
+  let pointerCoarse = isPointerCoarse;
+  const listenersByQuery = new Map<string, Set<() => void>>();
+  const mediaQueries = new Map<string, MediaQueryList>();
+  const matches = (query: string) =>
+    (query === COMPACT_VIEWPORT_QUERY && compactViewport) ||
+    (query === POINTER_COARSE_QUERY && pointerCoarse);
+  vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+    const existing = mediaQueries.get(query);
+    if (existing) return existing;
+    const listeners = new Set<() => void>();
+    listenersByQuery.set(query, listeners);
+    const mediaQuery = {
+      get matches() {
+        return matches(query);
+      },
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: (
+        type: string,
+        listener: EventListenerOrEventListenerObject | null,
+      ) => {
+        if (type === "change" && typeof listener === "function") {
+          listeners.add(listener as () => void);
+        }
+      },
+      removeEventListener: (
+        type: string,
+        listener: EventListenerOrEventListenerObject | null,
+      ) => {
+        if (type === "change" && typeof listener === "function") {
+          listeners.delete(listener as () => void);
+        }
+      },
+      dispatchEvent: () => false,
+    } as unknown as MediaQueryList;
+    mediaQueries.set(query, mediaQuery);
+    return mediaQuery;
+  });
+  return {
+    set({
+      isCompactViewport: nextCompactViewport,
+      isPointerCoarse: nextPointerCoarse,
+    }: {
+      isCompactViewport: boolean;
+      isPointerCoarse: boolean;
+    }) {
+      compactViewport = nextCompactViewport;
+      pointerCoarse = nextPointerCoarse;
+      for (const listeners of listenersByQuery.values()) {
+        for (const listener of listeners) listener();
+      }
+    },
+  };
+}
+
 afterEach(() => {
   cleanup();
   resetPluginSlotStoreForTest();
@@ -281,7 +347,7 @@ describe("ThreadTimelineRows actions", () => {
       />,
     );
 
-    const earlierMessage = container.querySelector(
+    const earlierMessage = container.querySelector<HTMLElement>(
       '[data-timeline-row-id="earlier_agent_message"]',
     );
     const latestMessage = container.querySelector(
@@ -1223,6 +1289,7 @@ describe("ThreadTimelineRows actions", () => {
     expect(context.message).toEqual({
       id: "assistant_row",
       threadId: "thr_main",
+      turnId: "turn-1",
       role: "assistant",
       text: "An assistant answer.",
       sourceSeqEnd: 9,
@@ -1353,6 +1420,7 @@ describe("ThreadTimelineRows actions", () => {
     expect(run).toHaveBeenCalledWith({
       id: "assistant_row",
       threadId: "thr_main",
+      turnId: "turn-1",
       role: "assistant",
       text: "An assistant answer.",
       sourceSeqEnd: 9,
@@ -1400,6 +1468,69 @@ describe("ThreadTimelineRows actions", () => {
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('messageAction "explodes" failed: kaboom'),
     );
+  });
+
+  it("keeps complete-response plugin actions off the text-selection menu", async () => {
+    const fork = vi.fn();
+    const summarize = vi.fn();
+    setPluginSlotRegistrations(
+      "demo",
+      messageActionRegistrationSet([
+        {
+          id: "fork",
+          title: "Fork",
+          experimental_surfaces: ["message"],
+          run: fork,
+        },
+        {
+          id: "summarize",
+          title: "Summarize selection",
+          experimental_surfaces: ["selection"],
+          run: summarize,
+        },
+      ]),
+    );
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      callback(performance.now());
+      return 1;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+
+    renderWithRouter(
+      <ThreadTimelineRows
+        threadId="thr_main"
+        timelineRows={[
+          conversationRow({
+            id: "selectable_row",
+            role: "assistant",
+            text: "Select part of this answer.",
+            sourceSeqEnd: 11,
+            threadId: "thr_main",
+          }),
+        ]}
+        threadRuntimeDisplayStatus="idle"
+        workspaceRootPath={undefined}
+      />,
+    );
+
+    expect(document.querySelector('[aria-label="Fork"]')).not.toBeNull();
+    expect(
+      document.querySelector('[aria-label="Summarize selection"]'),
+    ).toBeNull();
+
+    const textNode = screen.getByText("Select part of this answer.").firstChild;
+    expect(textNode).not.toBeNull();
+    mockWindowSelection({ node: textNode!, text: "part of this answer" });
+    fireEvent(document, new Event("selectionchange"));
+
+    expect(
+      await screen.findByRole("button", { name: "Summarize selection" }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .queryAllByRole("button", { name: "Fork" })
+        .some((button) => !button.hasAttribute("aria-label")),
+    ).toBe(false);
   });
 
   it("passes the highlighted text to plugin selection actions", async () => {
@@ -1454,6 +1585,7 @@ describe("ThreadTimelineRows actions", () => {
     expect(context.message).toEqual({
       id: "selectable_row",
       threadId: "thr_main",
+      turnId: "turn-1",
       role: "assistant",
       text: "Select part of this answer.",
       sourceSeqEnd: 11,
@@ -1664,5 +1796,102 @@ describe("ThreadTimelineRows shared message column width", () => {
     expect(
       earlierMessage.querySelector('[aria-label="Fork into new thread"]'),
     ).not.toBeNull();
+  });
+
+  it("starts and stops the shared column observer as the viewport enters and leaves mobile overflow", () => {
+    const media = installResponsiveMediaController();
+    const observations: {
+      callback: ResizeObserverCallback;
+      disconnect: ReturnType<typeof vi.fn>;
+      node: Element;
+    }[] = [];
+    class ControlledResizeObserver {
+      readonly #callback: ResizeObserverCallback;
+      readonly disconnect = vi.fn();
+      constructor(callback: ResizeObserverCallback) {
+        this.#callback = callback;
+      }
+      observe(node: Element) {
+        observations.push({
+          callback: this.#callback,
+          disconnect: this.disconnect,
+          node,
+        });
+      }
+      unobserve() {}
+    }
+    vi.stubGlobal("ResizeObserver", ControlledResizeObserver);
+    const onFork = vi.fn();
+    const { container } = renderWithRouter(
+      <ThreadTimelineRows
+        timelineRows={[
+          conversationRow({
+            id: "earlier_agent_message",
+            role: "assistant",
+            text: "An earlier answer.",
+          }),
+          conversationRow({
+            id: "latest_agent_message",
+            role: "assistant",
+            text: "The latest answer.",
+          }),
+        ]}
+        canSpawnChild
+        onForkMessage={onFork}
+        onMessageAddToChat={vi.fn()}
+        threadRuntimeDisplayStatus="idle"
+        workspaceRootPath={undefined}
+      />,
+    );
+
+    expect(
+      observations.some(({ node }) =>
+        node.hasAttribute("data-timeline-row-list"),
+      ),
+    ).toBe(false);
+
+    act(() => {
+      media.set({ isCompactViewport: true, isPointerCoarse: true });
+    });
+    const sharedColumnObservation = observations.find(({ node }) =>
+      node.hasAttribute("data-timeline-row-list"),
+    );
+    if (!sharedColumnObservation) {
+      throw new Error("Expected the shared message-column observer.");
+    }
+    act(() => {
+      sharedColumnObservation.callback(
+        [
+          {
+            target: sharedColumnObservation.node,
+            contentRect: { width: 358, height: 600 },
+          } as unknown as ResizeObserverEntry,
+        ],
+        undefined as unknown as ResizeObserver,
+      );
+    });
+
+    const earlierMessage = container.querySelector<HTMLElement>(
+      '[data-timeline-row-id="earlier_agent_message"]',
+    );
+    if (!earlierMessage) throw new Error("Missing earlier assistant row");
+    fireEvent.click(screen.getByRole("button", { name: "Message actions" }));
+    fireEvent.click(
+      within(earlierMessage).getByRole("button", {
+        name: "Fork into new thread",
+      }),
+    );
+    expect(onFork).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      media.set({ isCompactViewport: false, isPointerCoarse: false });
+    });
+    expect(sharedColumnObservation.disconnect).toHaveBeenCalledTimes(1);
+    fireEvent.click(
+      within(earlierMessage).getByRole("button", {
+        name: "Fork into new thread",
+      }),
+    );
+    expect(onFork).toHaveBeenCalledTimes(2);
   });
 });

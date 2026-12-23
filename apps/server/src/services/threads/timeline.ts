@@ -126,6 +126,7 @@ interface BuildThreadTimelineOptions {
   includeNestedRows?: boolean;
   maxInlineOutputChars: InlineOutputCharLimit;
   maxSeq: number;
+  throughSequence?: number;
   page: ThreadTimelinePageRequest;
   summaryOnly?: boolean;
   providerDisplayName?: string;
@@ -214,6 +215,7 @@ interface TimelineEventRowSelection {
 }
 
 interface TimelineWindowRowsArgs {
+  snapshotBeforeSequence?: number;
   rows: readonly StoredEventRow[];
   threadId: string;
 }
@@ -233,6 +235,7 @@ interface TimelineWindowParentedRowsResult {
 }
 
 interface SelectClientRequestContextRowsArgs {
+  snapshotBeforeSequence?: number;
   rows: readonly StoredEventRow[];
   threadId: string;
 }
@@ -416,6 +419,8 @@ function ensureTimelineWindowParentedRows(
     if (outOfBoundsChildDataBytesRemaining !== undefined) {
       const unboundedChildDataBytes =
         getStoredEventRowsByParentToolCallIdsDataBytes(db, {
+          beforeSequence: args.snapshotBeforeSequence,
+          snapshotBeforeSequence: args.snapshotBeforeSequence,
           excludedTypes: THREAD_TIMELINE_EXCLUDED_EVENT_TYPES,
           maxInlineOutputChars: args.maxInlineOutputChars,
           parentToolCallIds: toolCallIdsToFetch,
@@ -427,7 +432,9 @@ function ensureTimelineWindowParentedRows(
       }
     }
     const childRows = listStoredEventRowsByParentToolCallIds(db, {
-      beforeSequence: childSequenceBounds?.beforeSequence,
+      snapshotBeforeSequence: args.snapshotBeforeSequence,
+      beforeSequence:
+        childSequenceBounds?.beforeSequence ?? args.snapshotBeforeSequence,
       excludedTypes: THREAD_TIMELINE_EXCLUDED_EVENT_TYPES,
       maxInlineOutputChars: args.maxInlineOutputChars,
       parentToolCallIds: toolCallIdsToFetch,
@@ -452,6 +459,7 @@ function ensureTimelineWindowParentedRows(
     (parentToolCallId) => !visibleToolCallIds.has(parentToolCallId),
   );
   const parentRows = listStoredDelegatingItemRowsByItemIds(db, {
+    beforeSequence: args.snapshotBeforeSequence,
     itemIds: missingParentToolCallIds,
     maxInlineOutputChars: args.maxInlineOutputChars,
     threadId: args.threadId,
@@ -505,11 +513,13 @@ function selectClientRequestContextRows(
   );
   return {
     acceptedRows: listStoredTurnInputAcceptedRowsByClientRequestIds(db, {
+      beforeSequence: args.snapshotBeforeSequence,
       afterSequence,
       clientRequestIds,
       threadId: args.threadId,
     }),
     rejectedRows: listStoredTurnRejectedRowsByClientRequestIds(db, {
+      beforeSequence: args.snapshotBeforeSequence,
       afterSequence,
       clientRequestIds,
       threadId: args.threadId,
@@ -625,6 +635,7 @@ function selectFullTimelineEventRows(
   page: ThreadTimelinePageRequest,
   maxInlineOutputChars: InlineOutputCharLimit,
   sequenceStart: number,
+  snapshotBeforeSequence: number | undefined,
 ): TimelineEventRowSelection {
   return {
     byteWindowSequenceEnd: null,
@@ -636,6 +647,7 @@ function selectFullTimelineEventRows(
     responsePageKind: page.kind,
     oversizedEventPlaceholder: null,
     rows: listRecentStoredEventRows(db, {
+      beforeSequence: snapshotBeforeSequence,
       threadId: thread.id,
       excludedTypes: THREAD_TIMELINE_EXCLUDED_EVENT_TYPES,
       maxInlineOutputChars,
@@ -718,6 +730,7 @@ function ensureSequenceWindowTurnCompletedRows(
   }
 
   const completedRows = listStoredTurnCompletedRowsByTurnIds(db, {
+    beforeSequence: args.snapshotBeforeSequence,
     threadId: args.threadId,
     turnIds: missingTurnIds,
   });
@@ -776,6 +789,7 @@ function ensureSequenceWindowWholeItemRows(
   }
 
   const spans = listItemEventSpansByItems(db, {
+    beforeSequence: args.snapshotBeforeSequence,
     items: [...windowItems.values()],
     threadId: args.threadId,
   });
@@ -811,6 +825,7 @@ function ensureSequenceWindowWholeItemRows(
   }
 
   const backfillRows = listStoredItemLifecycleRowsByItems(db, {
+    beforeSequence: args.snapshotBeforeSequence,
     items: [...itemsStartingBeforeWindow.values()],
     maxInlineOutputChars: args.maxInlineOutputChars,
     threadId: args.threadId,
@@ -859,6 +874,7 @@ function ensureTimelineWindowBackgroundTaskStateRows(
   }
 
   const stateRows = listLatestBackgroundTaskStateRowsByItemIds(db, {
+    beforeSequence: args.snapshotBeforeSequence,
     threadId: args.threadId,
     itemIds: [...itemIds],
   });
@@ -874,6 +890,7 @@ function ensureLatestTimelineOpenBackgroundTaskStateRows(
   args: TimelineWindowRowsArgs,
 ): StoredEventRow[] {
   const stateRows = listLatestOpenBackgroundTaskStateRowsForThread(db, {
+    beforeSequence: args.snapshotBeforeSequence,
     threadId: args.threadId,
   });
   if (stateRows.length === 0) {
@@ -889,10 +906,14 @@ function ensureLatestTimelineHeadStateRows(
 ): StoredEventRow[] {
   const headStateRows = [
     ...listLatestThreadStateEventRowsByThreadIds(db, {
+      beforeSequence: args.snapshotBeforeSequence,
       threadIds: [args.threadId],
       kind: LEGACY_CODEX_GOAL_EXTENSION_KIND,
     }),
-    ...listTodoSnapshotEventRowsForThread(db, { threadId: args.threadId }),
+    ...listTodoSnapshotEventRowsForThread(db, {
+      beforeSequence: args.snapshotBeforeSequence,
+      threadId: args.threadId,
+    }),
   ];
   if (headStateRows.length === 0) {
     return [...args.rows];
@@ -902,6 +923,7 @@ function ensureLatestTimelineHeadStateRows(
 }
 
 interface ResolveTimelineSegmentWindowArgs {
+  snapshotBeforeSequence?: number;
   eventBudget: number;
   page: ThreadTimelinePageRequest;
   sequenceStart: number;
@@ -923,6 +945,7 @@ interface ResolvedTimelineSegmentWindow {
 function applyTimelineWindowByteBudget(
   db: DbConnection,
   args: {
+    snapshotBeforeSequence?: number;
     maxInlineOutputChars: InlineOutputCharLimit;
     threadId: string;
     window: ResolvedTimelineSegmentWindow;
@@ -930,6 +953,7 @@ function applyTimelineWindowByteBudget(
 ): ResolvedTimelineSegmentWindow {
   const windowArgs = {
     beforeSequence: args.window.beforeSequence,
+    snapshotBeforeSequence: args.snapshotBeforeSequence,
     excludedTypes: THREAD_TIMELINE_EXCLUDED_EVENT_TYPES,
     maxInlineOutputChars: args.maxInlineOutputChars,
     sequenceStart: args.window.sequenceStart,
@@ -989,6 +1013,7 @@ function applyTimelineWindowByteBudget(
 }
 
 interface ResolveTimelineWindowBoundsArgs {
+  snapshotBeforeSequence?: number;
   anchors: readonly StandardTimelineSegmentAnchorRow[];
   budgetFloorSequence: number | undefined;
   minimumSequenceStart: number;
@@ -1036,6 +1061,7 @@ function resolveTimelineWindowBounds(
   const unfinishedTurnId =
     affordable === 0 && budgetFloorSequence !== undefined
       ? findUnfinishedTurnCoveringSequence(db, {
+          beforeSequence: args.snapshotBeforeSequence,
           sequence: budgetFloorSequence,
           threadId,
         })
@@ -1045,6 +1071,7 @@ function resolveTimelineWindowBounds(
     budgetFloorSequence !== undefined &&
     unfinishedTurnId !== null &&
     !hasParentedEventCrossingSequence(db, {
+      beforeSequence: args.snapshotBeforeSequence,
       sequence: budgetFloorSequence,
       threadId,
     })
@@ -1078,6 +1105,7 @@ function resolveTimelineWindowBounds(
     (budgetFloorSequence < sequenceStart ||
       (budgetFloorSequence === sequenceStart &&
         findTimelineWindowBudgetFloorSequence(db, {
+          snapshotBeforeSequence: args.snapshotBeforeSequence,
           beforeSequence: sequenceStart,
           eventBudget: 0,
           excludedTypes: THREAD_TIMELINE_EXCLUDED_EVENT_TYPES,
@@ -1101,7 +1129,7 @@ function resolveTimelineSegmentWindow(
 ): ResolvedTimelineSegmentWindow {
   const { eventBudget, page, sequenceStart, threadId } = args;
   const noAnchors: ResolvedTimelineSegmentWindow = {
-    beforeSequence: undefined,
+    beforeSequence: args.snapshotBeforeSequence,
     byteWindowSequenceStart: null,
     requiresWholeItemClosure: false,
     effectiveSegmentLimit: page.segmentLimit,
@@ -1114,6 +1142,16 @@ function resolveTimelineSegmentWindow(
 
   if (page.kind === "older") {
     const cursor = page.beforeCursor;
+    if (
+      args.snapshotBeforeSequence !== undefined &&
+      cursor.anchorSeq >= args.snapshotBeforeSequence
+    ) {
+      throw new ApiError(
+        400,
+        "invalid_request",
+        "Timeline pagination cursor is after the historical boundary",
+      );
+    }
     if (cursor.anchorSeq < sequenceStart) {
       throw new ApiError(
         400,
@@ -1129,6 +1167,7 @@ function resolveTimelineSegmentWindow(
       });
       if (!cursorAnchor || cursorAnchor.rowId !== cursor.anchorId) {
         const anyAnchor = listTimelineSegmentAnchorsDescending(db, {
+          beforeSequence: args.snapshotBeforeSequence,
           limit: 1,
           sequenceStart,
           threadId,
@@ -1168,8 +1207,10 @@ function resolveTimelineSegmentWindow(
       threadId,
     });
     const bounds = resolveTimelineWindowBounds(db, {
+      snapshotBeforeSequence: args.snapshotBeforeSequence,
       anchors: precedingAnchors,
       budgetFloorSequence: findTimelineWindowBudgetFloorSequence(db, {
+        snapshotBeforeSequence: args.snapshotBeforeSequence,
         beforeSequence: cursor.anchorSeq,
         eventBudget,
         excludedTypes: THREAD_TIMELINE_EXCLUDED_EVENT_TYPES,
@@ -1196,6 +1237,7 @@ function resolveTimelineSegmentWindow(
   }
 
   const newestAnchors = listTimelineSegmentAnchorsDescending(db, {
+    beforeSequence: args.snapshotBeforeSequence,
     limit: page.segmentLimit + 1,
     sequenceStart,
     threadId,
@@ -1204,8 +1246,11 @@ function resolveTimelineSegmentWindow(
     return noAnchors;
   }
   const bounds = resolveTimelineWindowBounds(db, {
+    snapshotBeforeSequence: args.snapshotBeforeSequence,
     anchors: newestAnchors,
     budgetFloorSequence: findTimelineWindowBudgetFloorSequence(db, {
+      snapshotBeforeSequence: args.snapshotBeforeSequence,
+      beforeSequence: args.snapshotBeforeSequence,
       eventBudget,
       excludedTypes: THREAD_TIMELINE_EXCLUDED_EVENT_TYPES,
       sequenceStart,
@@ -1216,7 +1261,7 @@ function resolveTimelineSegmentWindow(
     threadId,
   });
   return {
-    beforeSequence: undefined,
+    beforeSequence: args.snapshotBeforeSequence,
     byteWindowSequenceStart: null,
     requiresWholeItemClosure: bounds.sequenceWindowStart !== null,
     effectiveSegmentLimit: bounds.effectiveSegmentLimit,
@@ -1235,11 +1280,14 @@ function selectStandardTimelineEventRows(
   eventBudget: number,
   maxInlineOutputChars: InlineOutputCharLimit,
   epochSequenceStart: number,
+  snapshotBeforeSequence: number | undefined,
 ): TimelineEventRowSelection {
   const window = applyTimelineWindowByteBudget(db, {
+    snapshotBeforeSequence,
     maxInlineOutputChars,
     threadId: thread.id,
     window: resolveTimelineSegmentWindow(db, {
+      snapshotBeforeSequence,
       eventBudget,
       page,
       sequenceStart: epochSequenceStart,
@@ -1257,6 +1305,7 @@ function selectStandardTimelineEventRows(
       page,
       maxInlineOutputChars,
       epochSequenceStart,
+      snapshotBeforeSequence,
     );
   }
 
@@ -1264,6 +1313,7 @@ function selectStandardTimelineEventRows(
   const sequenceStart = window.sequenceStart;
 
   const windowArgs = {
+    snapshotBeforeSequence,
     beforeSequence,
     excludedTypes: THREAD_TIMELINE_EXCLUDED_EVENT_TYPES,
     maxInlineOutputChars,
@@ -1273,6 +1323,7 @@ function selectStandardTimelineEventRows(
   const windowRows = listStoredTimelineWindowEventRows(db, windowArgs);
   const wholeItemWindowRows = window.requiresWholeItemClosure
     ? ensureSequenceWindowWholeItemRows(db, {
+        snapshotBeforeSequence,
         beforeSequence,
         maxInlineOutputChars,
         rows: windowRows,
@@ -1288,25 +1339,30 @@ function selectStandardTimelineEventRows(
     window.byteWindowSequenceStart === null
       ? selectedRowsWithTurnStarts
       : ensureSequenceWindowTurnCompletedRows(db, {
+          snapshotBeforeSequence,
           threadId: thread.id,
           rows: selectedRowsWithTurnStarts,
         });
   const selectedRowsWithInWindowTaskState =
     ensureTimelineWindowBackgroundTaskStateRows(db, {
+      snapshotBeforeSequence,
       threadId: thread.id,
       rows: selectedRowsWithTurnLifecycle,
     });
   const selectedRows =
     page.kind === "latest"
       ? ensureLatestTimelineHeadStateRows(db, {
+          snapshotBeforeSequence,
           threadId: thread.id,
           rows: ensureLatestTimelineOpenBackgroundTaskStateRows(db, {
+            snapshotBeforeSequence,
             threadId: thread.id,
             rows: selectedRowsWithInWindowTaskState,
           }),
         })
       : selectedRowsWithInWindowTaskState;
   const selectedRowsWithParentedContext = ensureTimelineWindowParentedRows(db, {
+    snapshotBeforeSequence,
     maxInlineOutputChars,
     sequenceBounds:
       window.byteWindowSequenceStart === null
@@ -1324,6 +1380,7 @@ function selectStandardTimelineEventRows(
     window.byteWindowSequenceStart === null
       ? selectedRowsWithParentedTurnStarts
       : ensureSequenceWindowTurnCompletedRows(db, {
+          snapshotBeforeSequence,
           threadId: thread.id,
           rows: selectedRowsWithParentedTurnStarts,
         });
@@ -1481,6 +1538,10 @@ function buildThreadTimelineInternal(
   thread: Thread,
   options: BuildThreadTimelineInternalOptions,
 ): BuildThreadTimelineInternalResult {
+  const snapshotBeforeSequence =
+    options.throughSequence === undefined
+      ? undefined
+      : options.throughSequence + 1;
   const profile = options.includeProfile
     ? createThreadTimelineBuildProfileAccumulator()
     : null;
@@ -1502,6 +1563,7 @@ function buildThreadTimelineInternal(
         options.eventBudget,
         options.maxInlineOutputChars,
         contextBoundarySeq ?? 0,
+        snapshotBeforeSequence,
       ),
   );
   const rawEventRows = eventSelection.rows;
@@ -1515,6 +1577,7 @@ function buildThreadTimelineInternal(
     "accepted-client-request-context-query",
     () =>
       selectClientRequestContextRows(db, {
+        snapshotBeforeSequence,
         rows: rawEventRows,
         threadId: thread.id,
       }),
@@ -1540,6 +1603,7 @@ function buildThreadTimelineInternal(
     "context-window-query",
     () =>
       listContextWindowUsageRows(db, {
+        beforeSequence: snapshotBeforeSequence,
         sequenceStart: contextBoundarySeq ?? 0,
         threadId: thread.id,
       }),
@@ -1617,6 +1681,7 @@ function buildThreadTimelineInternal(
 
   const response: ThreadTimelineResponse = {
     maxSeq: options.maxSeq,
+    activeTurnId: options.page.kind === "latest" ? timeline.activeTurnId : null,
     rows: options.summaryOnly ? [] : paginatedTimeline.rows,
     contextBoundarySeq,
     activePromptMode:

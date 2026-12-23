@@ -193,6 +193,36 @@ describe("codex turn lifecycle translation", () => {
     expect(events).toEqual([]);
   });
 
+  it("ignores reasoning summary part markers while preserving summary text", () => {
+    const harness = createHarness();
+    expect(
+      harness.translate(
+        codexEvent("item/reasoning/summaryPartAdded", {
+          threadId: "t1",
+          turnId: "turn-1",
+          itemId: "reasoning-1",
+          summaryIndex: 0,
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      harness.translate(
+        codexEvent("item/reasoning/summaryTextDelta", {
+          threadId: "t1",
+          turnId: "turn-1",
+          itemId: "reasoning-1",
+          summaryIndex: 0,
+          delta: "Checking the source",
+        }),
+      ),
+    ).toContainEqual(
+      expect.objectContaining({
+        type: "item/reasoning/summaryTextDelta",
+        delta: "Checking the source",
+      }),
+    );
+  });
+
   it("suppresses automatic review lifecycle notifications", () => {
     const harness = createHarness();
 
@@ -317,6 +347,7 @@ describe("codex thread lifecycle translation", () => {
       expect.objectContaining({
         type: "thread/identity",
         providerThreadId: "codex-uuid-123",
+        providerSessionId: "session-1",
       }),
       expect.objectContaining({
         type: "thread/name/updated",
@@ -349,7 +380,7 @@ describe("codex thread lifecycle translation", () => {
     expect(events).toHaveLength(0);
   });
 
-  it("ignores native archive acknowledgements", () => {
+  it("ignores native archive and delete acknowledgements", () => {
     const harness = createHarness();
 
     expect(
@@ -357,6 +388,9 @@ describe("codex thread lifecycle translation", () => {
     ).toEqual([]);
     expect(
       harness.translate(codexEvent("thread/unarchived", { threadId: "t1" })),
+    ).toEqual([]);
+    expect(
+      harness.translate(codexEvent("thread/deleted", { threadId: "t1" })),
     ).toEqual([]);
   });
 
@@ -407,6 +441,50 @@ describe("codex thread lifecycle translation", () => {
           timeUsedSeconds: 0,
         },
       },
+    ]);
+  });
+
+  it("preserves blocked and usageLimited native goal statuses", () => {
+    const harness = createHarness();
+    const goalBase = {
+      threadId: "t1",
+      objective: "Finish the task",
+      tokenBudget: null,
+      tokensUsed: 0,
+      timeUsedSeconds: 0,
+      createdAt: 0,
+      updatedAt: 0,
+    };
+
+    expect(
+      harness.translate(
+        codexEvent("thread/goal/updated", {
+          threadId: "t1",
+          turnId: null,
+          goal: { ...goalBase, status: "blocked" },
+        }),
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        type: "thread/extensionState/updated",
+        kind: "provider-codex/goal",
+        payload: expect.objectContaining({ status: "blocked" }),
+      }),
+    ]);
+    expect(
+      harness.translate(
+        codexEvent("thread/goal/updated", {
+          threadId: "t1",
+          turnId: null,
+          goal: { ...goalBase, status: "usageLimited" },
+        }),
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        type: "thread/extensionState/updated",
+        kind: "provider-codex/goal",
+        payload: expect.objectContaining({ status: "usageLimited" }),
+      }),
     ]);
   });
 
@@ -862,7 +940,7 @@ describe("codex item translation", () => {
     );
   });
 
-  it("stamps bb-injected tool calls with server bb and the definition's presentation", () => {
+  it("stamps bb-injected tool calls with server tdw and the definition's presentation", () => {
     const harness = createHarness();
     harness.translator.configureInjectedTools([
       {
@@ -1850,6 +1928,41 @@ describe("codex error and warning translation", () => {
       ]);
     },
   );
+
+  it("maps App Server warning notifications to a thread-scoped general warning", () => {
+    const harness = createHarness();
+    const events = harness.translate(
+      codexEvent("warning", {
+        threadId: "t1",
+        message: "Skill budget warning",
+      }),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "provider/warning",
+        threadId: "",
+        providerThreadId: "",
+        scope: threadScope(),
+        category: "general",
+        summary: "Skill budget warning",
+      }),
+    );
+
+    expect(
+      harness.translate(
+        codexEvent("warning", {
+          threadId: null,
+          message: "Threadless warning",
+        }),
+      ),
+    ).toContainEqual(
+      expect.objectContaining({
+        type: "provider/warning",
+        category: "general",
+        summary: "Threadless warning",
+      }),
+    );
+  });
 
   it("maps deprecationNotice to a thread-scoped warning", () => {
     const harness = createHarness();

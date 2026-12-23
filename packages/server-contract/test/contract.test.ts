@@ -33,6 +33,7 @@ import {
   terminalWebSocketQuerySchema,
   threadListResponseSchema,
   threadPendingInteractionsResponseSchema,
+  threadPushResponseSchema,
   timelineTurnSummaryDetailsResponseSchema,
   updateQueuedMessageRequestSchema,
   updateEnvironmentRequestSchema,
@@ -76,7 +77,10 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
   {
     reason:
       'originPluginId is present exactly when origin is "plugin" (enforced by refinement); omission means a non-plugin origin.',
-    fields: ["createThreadRequestSchema.originPluginId"],
+    fields: [
+      "createThreadRequestSchema.originPluginId",
+      "createThreadRequestSchema.originPluginOperationId",
+    ],
   },
   {
     reason:
@@ -91,6 +95,7 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
       "forkThreadRequestSchema.environment",
       "forkThreadRequestSchema.input",
       "forkThreadRequestSchema.originPluginId",
+      "forkThreadRequestSchema.originPluginOperationId",
       "forkThreadRequestSchema.permissionMode",
       "forkThreadRequestSchema.sourceSeqEnd",
       "forkThreadRequestSchema.title",
@@ -243,6 +248,7 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
       "threadListQuerySchema.offset",
       "threadListQuerySchema.originKind",
       "threadListQuerySchema.originPluginId",
+      "threadListQuerySchema.originPluginOperationId",
       "threadListQuerySchema.parentThreadId",
       "threadListQuerySchema.projectId",
       "threadListQuerySchema.sourceThreadId",
@@ -258,13 +264,24 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
       "threadTimelineQuerySchema.beforeAnchorSeq",
       "threadTimelineQuerySchema.beforeAnchorId",
       "threadTimelineQuerySchema.summaryOnly",
+      "threadTimelineQuerySchema.throughSequence",
       "threadTimelineQuerySchema.afterSequence",
     ],
   },
   {
     reason:
+      "Workspace directory listing omits path to read the Thread workspace root.",
+    fields: ["threadWorkspaceDirectoryQuerySchema.path"],
+  },
+  {
+    reason:
       "Timeline responses omit context-window usage when the provider did not report it.",
     fields: ["threadTimelineResponseSchema.contextWindowUsage"],
+  },
+  {
+    reason:
+      "Saved timeline snapshots created before lifecycle turn identity was exposed lack activeTurnId; current Server responses always include an ID or null, and clients do not infer it from historical rows.",
+    fields: ["threadTimelineResponseSchema.activeTurnId"],
   },
   {
     reason:
@@ -875,6 +892,7 @@ describe("server-contract canonical schemas", () => {
           sourceThreadId: null,
           originKind: null,
           originPluginId: null,
+          originPluginOperationId: null,
           visibility: "visible",
           archivedAt: null,
           pinnedAt: null,
@@ -1485,6 +1503,42 @@ describe("server-contract canonical schemas", () => {
     ).toThrow();
   });
 
+  it("binds plugin operation ids to plugin-originated creates and forks", () => {
+    const baseCreate = {
+      projectId: "proj_123",
+      providerId: "codex",
+      input: [{ type: "text", text: "Create node" }],
+      environment: {
+        type: "host" as const,
+        hostId: "host_abc",
+        workspace: { type: "unmanaged" as const, path: null },
+      },
+    };
+    expect(() =>
+      createThreadRequestSchema.parse({
+        ...baseCreate,
+        origin: "app",
+        originPluginOperationId: "op_1",
+      }),
+    ).toThrow(/originPluginOperationId/);
+    expect(
+      createThreadRequestSchema.parse({
+        ...baseCreate,
+        origin: "plugin",
+        originPluginId: "chat-tree",
+        originPluginOperationId: "op_1",
+      }).originPluginOperationId,
+    ).toBe("op_1");
+    expect(() =>
+      contract.forkThreadRequestSchema.parse({
+        sourceThreadId: "thr_source",
+        input: [{ type: "text", text: "Fork node" }],
+        origin: "sdk",
+        originPluginOperationId: "op_2",
+      }),
+    ).toThrow(/originPluginOperationId/);
+  });
+
   it("accepts input parts marked agent-only", () => {
     const parsed = createThreadRequestSchema.parse({
       projectId: "proj_123",
@@ -1688,6 +1742,61 @@ describe("server-contract clients", () => {
         param: { id: "thr_123", interactionId: "pi_123" },
       }).pathname,
     ).toBe("/api/v1/threads/thr_123/interactions/pi_123/resolve");
+    expect(
+      publicClient.threads[":id"].workspace.directory.$url({
+        param: { id: "thr_123" },
+      }).pathname,
+    ).toBe("/api/v1/threads/thr_123/workspace/directory");
+    expect(
+      publicClient.threads[":id"]["computer-use"].$url({
+        param: { id: "thr_123" },
+      }).pathname,
+    ).toBe("/api/v1/threads/thr_123/computer-use");
+    expect(
+      publicClient.threads[":id"]["computer-use"].actions.$url({
+        param: { id: "thr_123" },
+        query: { limit: "20", offset: "0" },
+      }).pathname,
+    ).toBe("/api/v1/threads/thr_123/computer-use/actions");
+    expect(
+      publicClient.threads[":id"]["computer-use"].pause.$url({
+        param: { id: "thr_123" },
+      }).pathname,
+    ).toBe("/api/v1/threads/thr_123/computer-use/pause");
+    expect(
+      publicClient.threads[":id"]["computer-use"].cancel.$url({
+        param: { id: "thr_123" },
+      }).pathname,
+    ).toBe("/api/v1/threads/thr_123/computer-use/cancel");
+  });
+
+  it("keeps Computer Use audit pagination and user-action-required typed", () => {
+    expect(
+      contract.threadComputerUseAuditQuerySchema.parse({
+        limit: "20",
+        offset: "0",
+      }),
+    ).toEqual({ limit: "20", offset: "0" });
+    expect(
+      contract.threadComputerUseAuditQuerySchema.safeParse({
+        limit: "20",
+        offset: "0",
+        runId: "run-hidden",
+      }).success,
+    ).toBe(false);
+    expect(
+      contract.threadComputerUseUserActionRequiredSchema.parse({
+        kind: "user_action_required",
+        reason: "action-approval",
+        interactionId: "interaction-1",
+        actionId: "action-1",
+      }),
+    ).toEqual({
+      kind: "user_action_required",
+      reason: "action-approval",
+      interactionId: "interaction-1",
+      actionId: "action-1",
+    });
   });
 
   it("bounds public file list search queries", () => {
@@ -1805,6 +1914,27 @@ describe("server-contract clients", () => {
     });
   });
 
+  it("accepts only canonical stable identity for a Thread-initiated push", () => {
+    expect(
+      threadPushResponseSchema.parse({
+        repository: "acme/bb",
+        branch: "feature/thread-push",
+        commitSha: "a".repeat(40),
+      }),
+    ).toEqual({
+      repository: "acme/bb",
+      branch: "feature/thread-push",
+      commitSha: "a".repeat(40),
+    });
+    expect(() =>
+      threadPushResponseSchema.parse({
+        repository: "https://github.com/acme/bb",
+        branch: "feature/thread-push",
+        commitSha: "a".repeat(40),
+      }),
+    ).toThrow();
+  });
+
   it("keeps contract optional fields on an explicit allowlist", () => {
     const optionalFieldPaths = collectOptionalFieldPaths({
       apiErrorSchema: contract.apiErrorSchema,
@@ -1836,6 +1966,8 @@ describe("server-contract clients", () => {
       threadPendingInteractionsResponseSchema:
         contract.threadPendingInteractionsResponseSchema,
       threadTimelineQuerySchema: contract.threadTimelineQuerySchema,
+      threadWorkspaceDirectoryQuerySchema:
+        contract.threadWorkspaceDirectoryQuerySchema,
       threadTimelineResponseSchema: contract.threadTimelineResponseSchema,
       timelineTurnSummaryDetailsQuerySchema:
         contract.timelineTurnSummaryDetailsQuerySchema,

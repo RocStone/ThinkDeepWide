@@ -127,7 +127,7 @@ describe("scaffold frontend", () => {
       "todos_list",
     ]);
 
-    // A server-side write (bb <id> remove …) reaches the page as a signal.
+    // A server-side write (tdw <id> remove …) reaches the page as a signal.
     todos = [];
     await slot.behavior.emitRealtime("todos-changed", { count: 0 });
     await slot.findByText(/Nothing to do/);
@@ -457,7 +457,7 @@ describe("external plugin scaffold types", () => {
       exports: Record<string, { import: string; types: string }>;
     };
     expect(installedManifest.version).toBe(PLUGIN_SDK_VERSION);
-    expect(installedManifest.private).not.toBe(true);
+    expect(installedManifest.private).toBe(true);
     expect(JSON.stringify(installedManifest.dependencies ?? {})).not.toContain(
       "workspace:",
     );

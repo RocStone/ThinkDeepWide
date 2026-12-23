@@ -18,7 +18,7 @@ carry a row-class file (`<ws>-row-classes.json`, schema in
 `../row-diff-classes.ts`) and compare with
 `BB_PROVIDER_CORPUS_ROW_CLASSES=apps/server/test/provider-corpus/allowlists/<ws>-row-classes.json`
 instead. The gate matches rows by identity and requires every change to
-fall into a named class; see docs/debugging-and-qa.md, "Provider Corpus".
+fall into a named class; see docs/development/debugging-and-qa.md, "Provider Corpus".
 
 Never write a snapshot into the shared `snapshots/rows` from a feature
 branch; point `BB_PROVIDER_CORPUS_SNAPSHOT_DIR` at a shadow directory

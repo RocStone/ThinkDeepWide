@@ -4,7 +4,11 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
-import type { PendingInteraction, PluginPendingInteraction } from "@bb/domain";
+import type {
+  ComputerUsePendingInteraction,
+  PendingInteraction,
+  PluginPendingInteraction,
+} from "@bb/domain";
 import type { PluginPendingInteractionProps } from "@get-bb/plugin-sdk";
 import {
   resetPluginSlotStoreForTest,
@@ -145,6 +149,43 @@ const commandApproval: PendingInteraction = {
         },
       ],
       sessionGrant: null,
+    },
+  },
+};
+
+const computerUseApproval: ComputerUsePendingInteraction = {
+  id: "pint_computer_use",
+  threadId: "thr_1",
+  turnId: "turn_1",
+  origin: {
+    kind: "computer_use",
+    actionId: "cua_scroll_1",
+    runId: "cur_1",
+  },
+  status: "pending",
+  statusReason: null,
+  createdAt: 1,
+  resolvedAt: null,
+  resolution: null,
+  payload: {
+    kind: "approval",
+    reason: "Provider text must not become the approval title.",
+    availableDecisions: ["allow_once", "deny"],
+    subject: {
+      kind: "computer_use",
+      actionId: "cua_scroll_1",
+      runId: "cur_1",
+      proposal: {
+        kind: "scroll",
+        target: {
+          appId: "com.apple.Safari",
+          appDisplayName: "Safari",
+        },
+        elementIndex: "17",
+        expectedElementText: "Research results",
+        direction: "down",
+        pages: 0.25,
+      },
     },
   },
 };
@@ -518,5 +559,35 @@ describe("ThreadPendingInteractionBanner collapsed strip", () => {
         .getByRole("button", { name: "AOption A" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
+  });
+});
+
+describe("ThreadPendingInteractionBanner Computer Use", () => {
+  it("renders the typed scroll approval and resolves only the current interaction", () => {
+    renderBanner(computerUseApproval);
+
+    const banner = screen.getByTestId("computer-use-approval-banner");
+    expect(banner.textContent).toContain(
+      "Allow ThinkDeepWide to perform this Computer Use action?",
+    );
+    expect(banner.textContent).toContain("Scroll down by 0.25 page");
+    expect(
+      banner.textContent?.includes(
+        "Provider text must not become the approval title.",
+      ),
+    ).toBe(false);
+    expect(
+      screen.queryByRole("button", { name: "Allow for session" }),
+    ).toBeNull();
+
+    expandBanner();
+    expect(screen.getByText("App: Safari (com.apple.Safari)")).toBeTruthy();
+    expect(screen.getByText("Target: [17] Research results")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Allow once" }));
+    expect(mocks.resolveMutateAsync).toHaveBeenCalledWith({
+      threadId: "thr_1",
+      interactionId: "pint_computer_use",
+      resolution: { decision: "allow_once", grantedPermissions: null },
+    });
   });
 });

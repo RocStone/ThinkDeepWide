@@ -22,6 +22,7 @@ import {
 const testState = vi.hoisted(() => ({
   calls: [] as string[],
   showKeyboardHints: true,
+  useServerKeybindings: true,
   keybindings: [
     {
       command: "thread.new" as const,
@@ -205,7 +206,9 @@ vi.mock("@/hooks/queries/system-queries", () => ({
         ...defaultAppSettings,
         showKeyboardHints: testState.showKeyboardHints,
       },
-      keybindings: testState.keybindings,
+      keybindings: testState.useServerKeybindings
+        ? testState.keybindings
+        : undefined,
     },
   }),
 }));
@@ -298,9 +301,22 @@ afterEach(() => {
   vi.restoreAllMocks();
   testState.calls.length = 0;
   testState.showKeyboardHints = true;
+  testState.useServerKeybindings = true;
 });
 
 describe("AppCommandProvider", () => {
+  it("uses default shortcuts before system config loads", () => {
+    testState.useServerKeybindings = false;
+    renderProvider(<Handler command="settings.open" name="settings" result={true} />);
+    const isMac = /Mac|iPhone|iPad|iPod/u.test(navigator.platform);
+    fireEvent.keyDown(window, {
+      key: ",",
+      metaKey: isMac,
+      ctrlKey: !isMac,
+    });
+    expect(testState.calls).toEqual(["settings"]);
+  });
+
   it("shares shortcut-hint modifier state after 700ms and clears it on release or blur", () => {
     vi.useFakeTimers();
     renderProvider(<ModifierState />);

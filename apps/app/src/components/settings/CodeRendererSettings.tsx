@@ -20,6 +20,8 @@ import {
   replacementProviderKey,
 } from "@/lib/plugin-replacement-preference";
 import { usePluginSlots } from "@/lib/plugin-slots";
+import { appSettingsMessage, type AppSettingsMessageKey } from "@/lib/app-i18n";
+import { useAppLocale } from "@/lib/app-locale";
 
 interface CodeRendererProviderSlot {
   pluginId: string;
@@ -29,9 +31,10 @@ interface CodeRendererProviderSlot {
 }
 
 interface CodeRendererSettingProps {
-  label: string;
-  description: string;
-  builtInDescription: string;
+  label: AppSettingsMessageKey;
+  description: AppSettingsMessageKey;
+  builtInDescription: AppSettingsMessageKey;
+  itemId: string;
   preferenceAtom: PrimitiveAtom<string>;
   slots: readonly CodeRendererProviderSlot[];
 }
@@ -40,43 +43,61 @@ function CodeRendererSetting({
   label,
   description,
   builtInDescription,
+  itemId,
   preferenceAtom,
   slots,
 }: CodeRendererSettingProps) {
+  const locale = useAppLocale();
   const [preference, setPreference] = useAtom(preferenceAtom);
+  const settingLabel = appSettingsMessage(locale, label);
 
   const automaticProvider = slots[0];
   if (automaticProvider === undefined) return null;
   const builtInOption = {
     key: BUILT_IN_REPLACEMENT_PROVIDER,
-    title: "bb (built-in)",
-    description: builtInDescription,
+    title: appSettingsMessage(locale, "ThinkDeepWide (built-in)"),
+    description: appSettingsMessage(locale, builtInDescription),
   };
   const options = [
     {
       key: AUTOMATIC_REPLACEMENT_PROVIDER,
-      title: "Automatic",
-      description: `Currently using ${automaticProvider.title} from ${automaticProvider.pluginId}.`,
+      title: appSettingsMessage(locale, "Automatic"),
+      description: appSettingsMessage(
+        locale,
+        "Currently using {title} from {pluginId}.",
+        {
+          title: automaticProvider.title,
+          pluginId: automaticProvider.pluginId,
+        },
+      ),
     },
     builtInOption,
     ...slots.map((slot) => ({
       key: replacementProviderKey(slot),
       title: slot.title,
-      description: slot.description ?? `From the ${slot.pluginId} plugin.`,
+      description:
+        slot.description ??
+        appSettingsMessage(locale, "From the {pluginId} plugin.", {
+          pluginId: slot.pluginId,
+        }),
     })),
   ];
   const selected =
     options.find((option) => option.key === preference) ?? builtInOption;
 
   return (
-    <SettingsWithControl label={label} description={description}>
+    <SettingsWithControl
+      itemId={itemId}
+      label={settingLabel}
+      description={appSettingsMessage(locale, description)}
+    >
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
             variant="outline"
             size="sm"
             className="min-w-40 justify-between"
-            aria-label={label}
+            aria-label={settingLabel}
           >
             <span className="min-w-0 truncate">{selected.title}</span>
             <Icon
@@ -119,16 +140,18 @@ export function CodeRendererSettings() {
   return (
     <>
       <CodeRendererSetting
+        itemId="appearance.source-code"
         label="Source code"
-        description="Choose automatic activation, BB's viewer, or a specific plugin on this device."
-        builtInDescription="Syntax highlighting and gutters from the bb code theme."
+        description="Choose automatic activation, ThinkDeepWide's viewer, or a specific plugin on this device."
+        builtInDescription="Syntax highlighting and gutters from the ThinkDeepWide code theme."
         preferenceAtom={sourceCodeRendererProviderAtom}
         slots={sourceCodeRenderers}
       />
       <CodeRendererSetting
+        itemId="appearance.diffs"
         label="Diffs"
         description="Applies to file diffs in threads, the diff panel, and plugin views."
-        builtInDescription="Unified and split diffs from the bb code theme."
+        builtInDescription="Unified and split diffs from the ThinkDeepWide code theme."
         preferenceAtom={diffRendererProviderAtom}
         slots={diffRenderers}
       />

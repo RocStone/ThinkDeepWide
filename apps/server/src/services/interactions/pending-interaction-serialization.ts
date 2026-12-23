@@ -78,11 +78,17 @@ export function toPendingInteraction(
               providerThreadId: row.providerThreadId,
               providerRequestId: row.providerRequestId,
             }
-          : {
-              kind: "plugin",
-              pluginId: row.pluginId,
-              rendererId: row.rendererId,
-            },
+          : row.originKind === "plugin"
+            ? {
+                kind: "plugin",
+                pluginId: row.pluginId,
+                rendererId: row.rendererId,
+              }
+            : {
+                kind: "computer_use",
+                runId: row.computerUseRunId,
+                actionId: row.computerUseActionId,
+              },
       status: row.status,
       payload,
       resolution,

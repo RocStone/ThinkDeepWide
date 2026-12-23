@@ -21,6 +21,7 @@ import {
 } from "../services/threads/thread-lifecycle.js";
 import { buildThreadStatusChangeMetadataByThreadId } from "../services/threads/thread-runtime-display.js";
 import { settleDanglingBackgroundTasks } from "../services/threads/background-task-reconciliation.js";
+import { reconcileInterruptedComputerUseExecutions } from "../services/computer-use/computer-use-reconciliation.js";
 
 const DAEMON_RESTARTED_PENDING_INTERACTION_REASON =
   "Host daemon restarted while awaiting user interaction; retry the thread to continue";
@@ -115,6 +116,12 @@ export async function handleHostSessionOpened(
       });
       settleDanglingBackgroundTasks(deps, { hostId: args.hostId });
     }
+    reconcileInterruptedComputerUseExecutions(deps, {
+      hostId: args.hostId,
+      failureCode: "host-disconnected",
+      failureMessage:
+        "Host connection changed during Computer Use execution; the effect is unknown and the action will not be replayed",
+    });
   }
 
   await reconcileDaemonReportedThreads(deps, {
@@ -190,6 +197,12 @@ export function handleHostRemoved(
     hostId: args.hostId,
     reason: DAEMON_DISCONNECTED_PENDING_INTERACTION_REASON,
   });
+  reconcileInterruptedComputerUseExecutions(deps, {
+    hostId: args.hostId,
+    failureCode: "host-disconnected",
+    failureMessage:
+      "Host was removed during Computer Use execution; the effect is unknown and the action will not be replayed",
+  });
   interruptActiveThreadsForHost(deps, {
     hostId: args.hostId,
     reason: "host-daemon-restarted",
@@ -209,6 +222,12 @@ function completeDaemonDisconnectGrace(
   interruptPendingInteractionsForHostThreads(deps, {
     hostId: args.hostId,
     reason: DAEMON_DISCONNECTED_PENDING_INTERACTION_REASON,
+  });
+  reconcileInterruptedComputerUseExecutions(deps, {
+    hostId: args.hostId,
+    failureCode: "host-disconnected",
+    failureMessage:
+      "Host disconnected during Computer Use execution; the effect is unknown and the action will not be replayed",
   });
   settleDanglingBackgroundTasks(deps, { hostId: args.hostId });
   notifyHostThreadRuntimeStatusChanged(deps, args.hostId);

@@ -434,7 +434,7 @@ export async function buildPluginApp(
       platform: "browser",
       target: "es2022",
       minify: options.minify,
-      legalComments: "none",
+      legalComments: "eof",
       jsx: "automatic",
       jsxDev: false,
       define: {

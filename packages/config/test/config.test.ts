@@ -1,6 +1,7 @@
+import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadCliConfig } from "../src/cli.js";
 import { loadCommonConfig } from "../src/common.js";
 import { loadDatabaseConfig } from "../src/database.js";
@@ -80,7 +81,7 @@ describe("common config", () => {
         },
         homeDir: "/Users/tester",
       }).BB_DATA_DIR,
-    ).toBe("/Users/tester/.bb");
+    ).toBe("/Users/tester/.thinkdeepwide");
   });
 
   it("requires repoRoot or BB_DATA_DIR for development data dir resolution", () => {
@@ -94,7 +95,7 @@ describe("common config", () => {
     ).toThrow("repoRoot is required to resolve development BB_DATA_DIR");
   });
 
-  it("resolves development defaults from the checkout instance", () => {
+  it("shares product session data by default during development", () => {
     const homeDir = "/Users/tester";
     const repoRoot = "/Users/tester/src/bb";
 
@@ -106,7 +107,7 @@ describe("common config", () => {
         homeDir,
         repoRoot,
       }).BB_DATA_DIR,
-    ).toBe("/Users/tester/.bb-dev/src-bb-9039de53a76a");
+    ).toBe("/Users/tester/.thinkdeepwide");
   });
 
   it("expands home-directory overrides for BB_DATA_DIR", () => {
@@ -144,6 +145,29 @@ describe("common config", () => {
 });
 
 describe("data-dir helpers", () => {
+  const temporaryHomes: string[] = [];
+
+  afterEach(() => {
+    for (const homeDir of temporaryHomes.splice(0)) {
+      rmSync(homeDir, { force: true, recursive: true });
+    }
+  });
+
+  it("defaults production data directory to ~/.thinkdeepwide", () => {
+    const homeDir = mkdtempSync(
+      path.join(os.tmpdir(), "thinkdeepwide-config-"),
+    );
+    temporaryHomes.push(homeDir);
+
+    expect(
+      resolveRuntimeDataDir({
+        env: {},
+        homeDir,
+        mode: "prod",
+      }),
+    ).toBe(path.join(homeDir, ".thinkdeepwide"));
+  });
+
   it("expands a bare home-directory override", () => {
     expect(
       resolveConfiguredDataDir({
@@ -168,29 +192,29 @@ describe("data-dir helpers", () => {
     ).toThrow("BB_DATA_DIR must not be empty");
   });
 
-  it("resolves development defaults from the current checkout instance", () => {
+  it("uses the checkout instance when development isolation is explicit", () => {
     const homeDir = "/Users/tester";
     const repoRoot = "/Users/tester/src/bb";
 
     expect(
       resolveRuntimeDataDir({
-        env: {},
+        env: { BB_DEV_USE_ISOLATED_DATA: "1" },
         homeDir,
         mode: "dev",
         repoRoot,
       }),
-    ).toBe("/Users/tester/.bb-dev/src-bb-9039de53a76a");
+    ).toBe("/Users/tester/.thinkdeepwide-dev/src-bb-9039de53a76a");
   });
 
   it("keeps the legacy fallback label for degenerate checkout labels", () => {
     expect(
       resolveRuntimeDataDir({
-        env: {},
+        env: { BB_DEV_USE_ISOLATED_DATA: "1" },
         homeDir: "/Users/tester",
         mode: "dev",
         repoRoot: "/Users/tester/---",
       }),
-    ).toBe("/Users/tester/.bb-dev/worktree-41987f975862");
+    ).toBe("/Users/tester/.thinkdeepwide-dev/worktree-41987f975862");
   });
 });
 
@@ -305,7 +329,7 @@ describe("consumer-specific config", () => {
     expect(serverConfig.BB_APP_VERSION).toBe("0.0.0-dev");
     expect(serverConfig.BB_EXTERNAL_URL).toBe("");
     expect(serverConfig.BB_INFERENCE).toBe("codex/gpt-5.6-luna");
-    expect(serverConfig.BB_INFERENCE_FALLBACK).toBe("codex/gpt-5.4-mini");
+    expect(serverConfig.BB_INFERENCE_FALLBACK).toBe("codex/gpt-5.5");
     expect(serverConfig.BB_TRANSCRIPTION).toBe("codex/gpt-transcribe");
     expect(serverConfig.OPENAI_API_KEY).toBe("test-openai-key");
     expect(serverConfig.featureFlags).toEqual({
@@ -487,7 +511,7 @@ describe("consumer-specific config", () => {
     expect(() =>
       loadServerConfig({
         env: createServerRuntimeEnv({
-          BB_INFERENCE_FALLBACK: "gpt-5.4-mini",
+          BB_INFERENCE_FALLBACK: "gpt-5.5",
         }),
       }),
     ).toThrow(/BB_INFERENCE_FALLBACK/u);
@@ -798,11 +822,11 @@ describe("provider model config", () => {
     expect(
       parseProviderModelConfig({
         name: "BB_INFERENCE",
-        value: "codex/gpt-5.4-mini",
+        value: "codex/gpt-5.5",
       }),
     ).toEqual({
       provider: "codex",
-      modelId: "gpt-5.4-mini",
+      modelId: "gpt-5.5",
     });
   });
 

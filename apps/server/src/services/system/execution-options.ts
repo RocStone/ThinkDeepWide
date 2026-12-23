@@ -88,6 +88,7 @@ type ListSystemProviderInfosRequest = Omit<
   "capability"
 > & {
   capability?: ProviderCapabilityFilter;
+  onlyProviderId?: string;
 };
 
 interface ResolveSystemProviderInfosPlanResult {
@@ -166,12 +167,14 @@ async function listInstalledPluginProviderInfos(
   deps: LoggedWorkSessionDeps,
   hostId: string,
   capability?: ProviderCapabilityFilter,
+  providerId?: string,
 ): Promise<ProviderInfo[]> {
   const registrations = deps.providerRegistry
     .list()
     .filter(
       (registration) =>
         registration.visibility === "installed" &&
+        (providerId === undefined || registration.info.id === providerId) &&
         providerMatchesCapability(registration.info, capability),
     );
   const budget = createProviderListingBudget();
@@ -201,9 +204,7 @@ async function listInstalledPluginProviderInfos(
                 bridgeLaunch,
               },
             });
-            return (
-              result.supported && result.health.status !== "not_installed"
-            );
+            return result.supported && result.health.status !== "not_installed";
           })();
         if (cached === undefined) {
           deps.providerRegistry.rememberInstalled(cacheKey, installed);
@@ -235,10 +236,20 @@ async function listSystemProviderInfosForHost(
   deps: LoggedWorkSessionDeps,
   hostId: string,
   capability?: ProviderCapabilityFilter,
+  providerId?: string,
 ): Promise<ProviderInfo[]> {
-  return listConfiguredSystemProviderInfos(deps, capability).concat(
-    await listInstalledPluginProviderInfos(deps, hostId, capability),
-  );
+  return listConfiguredSystemProviderInfos(deps, capability)
+    .filter(
+      (provider) => providerId === undefined || provider.id === providerId,
+    )
+    .concat(
+      await listInstalledPluginProviderInfos(
+        deps,
+        hostId,
+        capability,
+        providerId,
+      ),
+    );
 }
 
 function resolveSystemProviderInfosPlan(
@@ -254,6 +265,7 @@ function resolveSystemProviderInfosPlan(
         deps,
         hostId,
         query.capability,
+        query.onlyProviderId,
       ),
     };
   } catch (error) {
@@ -268,7 +280,11 @@ function resolveSystemProviderInfosPlan(
       hostId: null,
       hostLookupError: error,
       providersPromise: Promise.resolve(
-        listConfiguredSystemProviderInfos(deps, query.capability),
+        listConfiguredSystemProviderInfos(deps, query.capability).filter(
+          (provider) =>
+            query.onlyProviderId === undefined ||
+            provider.id === query.onlyProviderId,
+        ),
       ),
     };
   }

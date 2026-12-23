@@ -27,7 +27,7 @@
  * Framework-agnostic: nothing here imports a test runner. Curated by hand —
  * named exports only, never `export *`. Value exports carry the
  * `experimental_` prefix every new plugin API member ships with (see
- * docs/api_to_audit.md); types are unprefixed.
+ * docs/reference/plugin-api-audit.md); types are unprefixed.
  */
 export {
   CONFORMANCE_ASSEMBLED_EVENT_METHOD,

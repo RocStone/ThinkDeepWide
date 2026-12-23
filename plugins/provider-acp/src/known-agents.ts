@@ -145,24 +145,26 @@ export const KNOWN_ACP_AGENTS: readonly AcpAgentDefinition[] = [
     nativeRootsResolver: resolveOmpNativeRoots,
   },
   {
-    id: "acp-grok",
-    displayName: "Grok Build",
+    id: "grok",
+    displayName: "Modified Grok",
     icon: declaredIcon("grok"),
-    signInCommand: "grok login",
-    installUrl: "https://docs.x.ai/docs/grok-build",
+    inAppSignIn: true,
     visibility: "installed",
     dialect: "grok",
-    fork: "none",
+    fork: "checkpoint",
+    providerUsage: true,
+    providerInstallation: true,
     reasoningLevels: ["low", "medium", "high"],
     launch: {
-      displayName: "Grok Build",
-      command: "grok",
+      displayName: "Modified Grok",
+      command: "xai-grok-pager",
       args: ["agent", "stdio"],
-      env: {},
+      env: {
+        GROK_CHAT_TREE_INHERIT_FORK_SESSION_ID: "1",
+      },
       modelCli: {
         listArgs: ["models"],
-        selectFlag: "--model",
-        primaryModels: ["grok-4.5", "grok-composer-2.5-fast"],
+        primaryModels: ["grok-4.5", "grok-4.6"],
       },
       permissionCli: {
         full: ["--always-approve"],
@@ -177,7 +179,7 @@ export const KNOWN_ACP_AGENTS: readonly AcpAgentDefinition[] = [
           ultracode: "high",
           max: "high",
         },
-        defaultLevel: "high",
+        defaultLevel: "low",
       },
       nativeSkillRoots: {
         user: recursiveRoots([".agents/skills"]),
@@ -213,8 +215,9 @@ export const KNOWN_ACP_AGENTS: readonly AcpAgentDefinition[] = [
   },
 ];
 
-export const RESERVED_ACP_PROVIDER_IDS: ReadonlySet<string> = new Set(
-  KNOWN_ACP_AGENTS.filter(
+export const RESERVED_ACP_PROVIDER_IDS: ReadonlySet<string> = new Set([
+  ...KNOWN_ACP_AGENTS.filter(
     (agent) => (agent.visibility ?? "always") === "always",
   ).map((agent) => agent.id),
-);
+  "acp-grok",
+]);

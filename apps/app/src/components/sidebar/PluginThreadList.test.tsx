@@ -34,7 +34,7 @@ function renderList(
       <SidebarProvider>
         <PluginThreadList
           replacement={replacement}
-          original={<div data-testid="bb-thread-list">bb thread list</div>}
+          original={<div data-testid="bb-thread-list">tdw thread list</div>}
           searchQuery={query}
           onNavigate={() => {}}
         />

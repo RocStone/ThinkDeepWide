@@ -15,7 +15,11 @@ import {
   type LaunchBoundAgentRuntime,
 } from "./test/runtime-test-harness.js";
 import { promptTextInput } from "./test/prompt-input.js";
-import type { AgentRuntime, AgentRuntimeBridgeLaunch } from "./types.js";
+import type {
+  AgentRuntime,
+  AgentRuntimeBridgeLaunch,
+  AgentRuntimeOptions,
+} from "./types.js";
 
 const codexBridgeModulePath = fileURLToPath(
   new URL(
@@ -57,6 +61,10 @@ describe("codex process topology", () => {
   function createCodexTopologyRuntime(
     args: {
       fakeScript?: Record<string, unknown>;
+      runtimeLaunchOptions?: Pick<
+        AgentRuntimeOptions,
+        "codexAppServerPath" | "codexCliPath" | "codexSqliteHome"
+      >;
       threadCreationTimeoutMs?: number;
     } = {},
   ): CodexTopologyRuntime {
@@ -82,6 +90,7 @@ describe("codex process topology", () => {
     const runtime = withBridgeLaunch(
       createAgentRuntime({
         workspacePath: workspaceDir,
+        ...args.runtimeLaunchOptions,
         env: {
           ...record.env,
           BB_CODEX_BRIDGE_APP_SERVER_COMMAND: process.execPath,
@@ -247,6 +256,21 @@ describe("codex process topology", () => {
     expect(topology.bridges()).toBe(2);
     expect(topology.bridgeExits).toHaveLength(1);
   }, 60_000);
+
+  it("keeps an explicit bridge launch environment ahead of Codex path options", async () => {
+    const topology = createCodexTopologyRuntime({
+      fakeScript: { requireInheritedForkSessionId: true },
+      runtimeLaunchOptions: {
+        codexAppServerPath: "/missing/standalone-codex-app-server",
+        codexCliPath: "/missing/codex-cli",
+        codexSqliteHome: "/tmp/sqlite home/测试",
+      },
+    });
+
+    await startCodexThread(topology.runtime, "t1");
+
+    expect(topology.spawned()).toBe(1);
+  });
 
   it("interrupt-stop settles the turn on the wire and then releases the thread's child", async () => {
     const topology = createCodexTopologyRuntime();

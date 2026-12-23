@@ -26,14 +26,19 @@ import type {
   PluginThreadHeaderActionRegistration,
   PluginThreadListRegistration,
   PluginThreadPanelActionRegistration,
+  PluginThreadSecondaryPanelRegistration,
   PluginTimelineRendererRegistration,
 } from "@get-bb/plugin-sdk";
 import {
   collectComposerCustomization,
   PLUGIN_SLOT_ID_PATTERN,
   requireComponent,
+  requireMessageActionReplacesNativeFork,
+  requireMessageActionRoles,
+  requireMessageActionSurfaces,
   requireMessageDirectiveId,
   requireNonEmptyString,
+  requireOptionalLocalizedTitles,
   requireOptionalString,
   requireProviderId,
   requireSlotId,
@@ -294,6 +299,7 @@ export interface CollectedPluginAppRegistrations {
   experimentalSidebarNavigations: ExperimentalSidebarNavigationRegistration[];
   threadLists: PluginThreadListRegistration[];
   threadHeaderActions: PluginThreadHeaderActionRegistration[];
+  threadSecondaryPanels: PluginThreadSecondaryPanelRegistration[];
   fileOpeners: PluginFileOpenerRegistration[];
   sourceCodeRenderers: PluginSourceCodeRendererRegistration[];
   diffRenderers: PluginDiffRendererRegistration[];
@@ -342,6 +348,7 @@ export function collectPluginAppRegistrations(
     experimentalSidebarNavigations: [],
     threadLists: [],
     threadHeaderActions: [],
+    threadSecondaryPanels: [],
     fileOpeners: [],
     sourceCodeRenderers: [],
     diffRenderers: [],
@@ -366,6 +373,7 @@ export function collectPluginAppRegistrations(
     sidebarNavigation: new Set<string>(),
     threadList: new Set<string>(),
     threadHeaderAction: new Set<string>(),
+    threadSecondaryPanel: new Set<string>(),
     fileOpener: new Set<string>(),
     sourceCodeRenderer: new Set<string>(),
     diffRenderer: new Set<string>(),
@@ -657,6 +665,39 @@ export function collectPluginAppRegistrations(
           component: requireComponent(kind, registration.component),
         });
       },
+      experimental_threadSecondaryPanel(registration) {
+        const kind = "slots.experimental_threadSecondaryPanel";
+        const id = requireSlotId(kind, registration?.id);
+        requireUniqueId(kind, seenIds.threadSecondaryPanel, id);
+        if (typeof registration.defaultOpen !== "boolean") {
+          throw new Error(`${kind}: "defaultOpen" must be a boolean`);
+        }
+        const experimentalTitleByLocale = requireOptionalLocalizedTitles(
+          kind,
+          registration.experimental_titleByLocale,
+        );
+        collected.threadSecondaryPanels.push({
+          id,
+          title: requireNonEmptyString(kind, "title", registration.title),
+          ...(experimentalTitleByLocale !== undefined
+            ? { experimental_titleByLocale: experimentalTitleByLocale }
+            : {}),
+          ...(registration.icon !== undefined
+            ? { icon: requireNonEmptyString(kind, "icon", registration.icon) }
+            : {}),
+          defaultOpen: registration.defaultOpen,
+          ...(registration.experimental_autoOpenSignal !== undefined
+            ? {
+                experimental_autoOpenSignal: requireNonEmptyString(
+                  kind,
+                  "experimental_autoOpenSignal",
+                  registration.experimental_autoOpenSignal,
+                ),
+              }
+            : {}),
+          component: requireComponent(kind, registration.component),
+        });
+      },
       fileOpener(registration) {
         const kind = "slots.fileOpener";
         const id = requireSlotId(kind, registration?.id);
@@ -730,12 +771,81 @@ export function collectPluginAppRegistrations(
         if (typeof registration.run !== "function") {
           throw new Error(`${kind}: "run" must be a function`);
         }
+        const experimentalTitleByLocale = requireOptionalLocalizedTitles(
+          kind,
+          registration.experimental_titleByLocale,
+        );
         collected.messageActions.push({
           id,
           title: requireNonEmptyString(kind, "title", registration.title),
+          ...(experimentalTitleByLocale !== undefined
+            ? { experimental_titleByLocale: experimentalTitleByLocale }
+            : {}),
           ...(registration.icon !== undefined
             ? {
                 icon: requireNonEmptyString(kind, "icon", registration.icon),
+              }
+            : {}),
+          ...(registration.experimental_roles !== undefined
+            ? {
+                experimental_roles: requireMessageActionRoles(
+                  kind,
+                  registration.experimental_roles,
+                ),
+              }
+            : {}),
+          ...(registration.experimental_surfaces !== undefined
+            ? {
+                experimental_surfaces: requireMessageActionSurfaces(
+                  kind,
+                  registration.experimental_surfaces,
+                ),
+              }
+            : {}),
+          ...(registration.experimental_replacesNativeFork !== undefined
+            ? {
+                experimental_replacesNativeFork:
+                  requireMessageActionReplacesNativeFork(
+                    kind,
+                    registration.experimental_replacesNativeFork,
+                  ),
+              }
+            : {}),
+          ...(registration.experimental_availability !== undefined
+            ? {
+                experimental_availability: (() => {
+                  const availability = registration.experimental_availability;
+                  if (
+                    typeof availability.method !== "string" ||
+                    availability.method.trim() === "" ||
+                    typeof availability.input !== "function"
+                  ) {
+                    throw new Error(
+                      `${kind}: "experimental_availability" requires a non-empty method and input function`,
+                    );
+                  }
+                  const experimentalUnavailableLabelByLocale =
+                    requireOptionalLocalizedTitles(
+                      kind,
+                      availability.experimental_unavailableLabelByLocale,
+                      "experimental_availability.experimental_unavailableLabelByLocale",
+                    );
+                  return {
+                    method: availability.method,
+                    input: availability.input,
+                    unavailableLabel: requireNonEmptyString(
+                      kind,
+                      "experimental_availability.unavailableLabel",
+                      availability.unavailableLabel,
+                    ),
+                    ...(experimentalUnavailableLabelByLocale !== undefined
+                      ? {
+                          experimental_unavailableLabelByLocale:
+                            experimentalUnavailableLabelByLocale,
+                        }
+                      : {}),
+                  };
+                })(),
               }
             : {}),
           run: registration.run,

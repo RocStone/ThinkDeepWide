@@ -160,8 +160,8 @@ export function isHostUnavailableApiError(error: unknown): boolean {
   );
 }
 
-function requestHostOnlineRpcResponse(
-  deps: Pick<WorkSessionDeps, "hub">,
+async function requestHostOnlineRpcResponse(
+  deps: Pick<WorkSessionDeps, "config" | "hub" | "db">,
   args: CallHostOnlineRpcArgs<HostDaemonRpcCommand>,
 ): Promise<HostDaemonOnlineRpcResponseMessage> {
   return deps.hub.requestHostOnlineRpc({

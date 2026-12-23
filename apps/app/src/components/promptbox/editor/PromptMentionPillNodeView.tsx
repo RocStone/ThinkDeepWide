@@ -1,6 +1,7 @@
 import { useContext, type KeyboardEvent, type MouseEvent } from "react";
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import {
+  isTreeNodePromptMention,
   PROMPT_MENTION_PILL_CLASS,
   promptMentionTooltipLabel,
 } from "@/components/promptbox/mentions/prompt-mention-display";
@@ -44,6 +45,7 @@ export function PromptMentionPillNodeView({
   }
 
   const resource = attrs.resource;
+  const isTreeNode = isTreeNodePromptMention(resource);
   const activate = resolveLink?.(resource) ?? null;
   const title = promptMentionTooltipLabel(resource);
   const activationLabel = activate ? `Open ${title}` : undefined;
@@ -87,6 +89,7 @@ export function PromptMentionPillNodeView({
         activate && "cursor-pointer",
       )}
       {...promptMentionClipboardDataAttributes(attrs)}
+      data-tree-node-mention={isTreeNode ? "" : undefined}
       role={activate ? "button" : undefined}
       tabIndex={activate ? 0 : undefined}
       aria-label={activationLabel}

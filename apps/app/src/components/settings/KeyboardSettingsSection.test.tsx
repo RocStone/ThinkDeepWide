@@ -295,7 +295,7 @@ describe("KeyboardSettingsSection", () => {
   it("lets users assign a command that has no default shortcut", () => {
     render(<KeyboardSettingsSection />);
     const recorder = screen.getByRole("button", {
-      name: "Record shortcut for Rename thread, current shortcut unassigned",
+      name: "Record shortcut for Rename thread, current shortcut Unassigned",
     });
     expect(recorder.hasAttribute("disabled")).toBe(false);
     expect(within(recorder).getByText("Unassigned")).toBeDefined();

@@ -18,10 +18,10 @@ chrome and keep custom action buttons keyboard accessible.
 Run:
 
 ```sh
-bb plugin install ./examples/plugins/composer-customization
+tdw plugin install ./examples/plugins/composer-customization
 ```
 
 Open any expanded composer, type `TODO`, use the `+` menu command, and activate
 the `Polish` action. The action toggles the input lock and whole-draft effect;
 activate `Unlock` before submitting. After source edits, run
-`bb plugin reload composer-customization`.
+`tdw plugin reload composer-customization`.

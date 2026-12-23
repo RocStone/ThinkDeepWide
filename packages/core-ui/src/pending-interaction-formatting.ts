@@ -10,6 +10,7 @@ import type {
 } from "@bb/domain";
 import {
   isApprovalPendingInteractionPayload,
+  isComputerUsePendingInteractionPayload,
   isUserQuestionPendingInteractionPayload,
 } from "@bb/domain";
 import { assertNever } from "./assert-never.js";
@@ -140,6 +141,14 @@ export function formatPendingInteractionSubjectDetailLines(
 ): string[] {
   if (isUserQuestionPendingInteractionPayload(interaction.payload)) {
     return interaction.payload.questions.map((question) => question.prompt);
+  }
+  if (isComputerUsePendingInteractionPayload(interaction.payload)) {
+    const { proposal } = interaction.payload.subject;
+    return [
+      `App: ${proposal.target.appDisplayName} (${proposal.target.appId})`,
+      `Action: Scroll ${proposal.direction} by ${proposal.pages} page`,
+      `Target: [${proposal.elementIndex}] ${proposal.expectedElementText}`,
+    ];
   }
   if (!isApprovalPendingInteractionPayload(interaction.payload)) {
     return [];

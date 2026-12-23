@@ -34,6 +34,8 @@ import type {
   ThreadEventType,
   WorkspaceProvisionType,
   ProjectKind,
+  ComputerUseActionStatus,
+  ComputerUseRunStatus,
 } from "@bb/domain";
 
 export const authUsers = sqliteTable(
@@ -526,6 +528,7 @@ export const threads = sqliteTable(
       enum: threadOriginKindValues,
     }),
     originPluginId: text("origin_plugin_id"),
+    originPluginOperationId: text("origin_plugin_operation_id"),
     visibility: text("visibility", { enum: threadVisibilityValues })
       .notNull()
       .default("visible"),
@@ -559,6 +562,9 @@ export const threads = sqliteTable(
       table.originPluginId,
       table.archivedAt,
     ),
+    uniqueIndex("threads_origin_plugin_operation_unique")
+      .on(table.originPluginId, table.originPluginOperationId)
+      .where(sql`${table.originPluginOperationId} IS NOT NULL`),
     index("threads_section_archived_deleted_idx").on(
       table.sectionId,
       table.archivedAt,
@@ -574,6 +580,175 @@ export const threads = sqliteTable(
     index("threads_active_maintenance_idx")
       .on(table.status)
       .where(sql`${table.deletedAt} IS NULL`),
+  ],
+);
+
+export const threadDeletionCleanups = sqliteTable(
+  "thread_deletion_cleanups",
+  {
+    threadId: text("thread_id").primaryKey(),
+    projectId: text("project_id").notNull(),
+    hostId: text("host_id").notNull(),
+    environmentId: text("environment_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    providerThreadId: text("provider_thread_id"),
+    providerSessionId: text("provider_session_id"),
+    archiveRequired: integer("archive_required", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    claimedAt: integer("claimed_at"),
+    claimToken: text("claim_token"),
+    leaseExpiresAt: integer("lease_expires_at"),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    nextAttemptAt: integer("next_attempt_at").notNull(),
+    lastError: text("last_error"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    index("thread_deletion_cleanups_host_due_idx").on(
+      table.hostId,
+      table.nextAttemptAt,
+      table.leaseExpiresAt,
+      table.createdAt,
+    ),
+    index("thread_deletion_cleanups_project_idx").on(table.projectId),
+  ],
+);
+
+export const githubActionsMonitors = sqliteTable(
+  "github_actions_monitors",
+  {
+    threadId: text("thread_id")
+      .notNull()
+      .references(() => threads.id, { onDelete: "cascade" }),
+    repository: text("repository").notNull(),
+    branch: text("branch").notNull(),
+    commitSha: text("commit_sha").notNull(),
+    hostId: text("host_id").notNull(),
+    state: text("state").notNull(),
+    claimedAt: integer("claimed_at"),
+    claimToken: text("claim_token"),
+    leaseExpiresAt: integer("lease_expires_at"),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    nextAttemptAt: integer("next_attempt_at").notNull(),
+    lastError: text("last_error"),
+    completedAt: integer("completed_at"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [
+        table.threadId,
+        table.repository,
+        table.branch,
+        table.commitSha,
+      ],
+    }),
+    index("github_actions_monitors_host_due_idx").on(
+      table.hostId,
+      table.state,
+      table.nextAttemptAt,
+      table.leaseExpiresAt,
+      table.createdAt,
+    ),
+  ],
+);
+
+export const githubActionsRunAttempts = sqliteTable(
+  "github_actions_run_attempts",
+  {
+    repository: text("repository").notNull(),
+    commitSha: text("commit_sha").notNull(),
+    runId: text("run_id").notNull(),
+    attempt: integer("attempt").notNull(),
+    branch: text("branch").notNull(),
+    status: text("status").notNull(),
+    conclusion: text("conclusion"),
+    runUrl: text("run_url").notNull(),
+    observedAt: integer("observed_at").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.repository, table.commitSha, table.runId, table.attempt],
+    }),
+    index("github_actions_run_attempts_lookup_idx").on(
+      table.repository,
+      table.branch,
+      table.commitSha,
+      table.status,
+    ),
+  ],
+);
+
+export const githubActionsAttentionDeliveries = sqliteTable(
+  "github_actions_attention_deliveries",
+  {
+    threadId: text("thread_id")
+      .notNull()
+      .references(() => threads.id, { onDelete: "cascade" }),
+    repository: text("repository").notNull(),
+    commitSha: text("commit_sha").notNull(),
+    runId: text("run_id").notNull(),
+    attempt: integer("attempt").notNull(),
+    branch: text("branch").notNull(),
+    conclusion: text("conclusion").notNull(),
+    runUrl: text("run_url").notNull(),
+    eventSequence: integer("event_sequence").notNull(),
+    deliveredAt: integer("delivered_at").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [
+        table.threadId,
+        table.repository,
+        table.commitSha,
+        table.runId,
+        table.attempt,
+      ],
+    }),
+    index("github_actions_attention_deliveries_thread_idx").on(
+      table.threadId,
+      table.deliveredAt,
+    ),
+  ],
+);
+
+// Server-owned helper requests are separate from provider Turns. The plugin
+// supplies product identity, while the Server owns dispatch state, exact
+// accepted-prompt resolution, result accounting, and restart safety.
+export const pluginHelperJobs = sqliteTable(
+  "plugin_helper_jobs",
+  {
+    id: text("id").primaryKey(),
+    pluginId: text("plugin_id").notNull(),
+    nodeId: text("node_id").notNull(),
+    acceptedSendId: text("accepted_send_id").notNull(),
+    helperKind: text("helper_kind").notNull(),
+    threadId: text("thread_id").notNull(),
+    providerTurnId: text("provider_turn_id").notNull(),
+    promptHash: text("prompt_hash").notNull(),
+    state: text("state").notNull(),
+    model: text("model"),
+    resultJson: text("result_json"),
+    usageJson: text("usage_json"),
+    failureCode: text("failure_code"),
+    startedAt: integer("started_at"),
+    finishedAt: integer("finished_at"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("plugin_helper_jobs_operation_unique").on(
+      table.pluginId,
+      table.nodeId,
+      table.acceptedSendId,
+      table.helperKind,
+    ),
+    index("plugin_helper_jobs_thread_idx").on(table.threadId, table.state),
   ],
 );
 
@@ -984,7 +1159,7 @@ export const pendingInteractions = sqliteTable(
       .notNull()
       .references(() => threads.id, { onDelete: "cascade" }),
     originKind: text("origin_kind")
-      .$type<"provider" | "plugin">()
+      .$type<"provider" | "plugin" | "computer_use">()
       .notNull()
       .default("provider"),
     turnId: text("turn_id"),
@@ -993,6 +1168,8 @@ export const pendingInteractions = sqliteTable(
     providerRequestId: text("provider_request_id"),
     pluginId: text("plugin_id"),
     rendererId: text("renderer_id"),
+    computerUseRunId: text("computer_use_run_id"),
+    computerUseActionId: text("computer_use_action_id"),
     status: text("status").$type<PendingInteractionStatus>().notNull(),
     payload: text("payload").notNull(),
     resolution: text("resolution"),
@@ -1026,5 +1203,92 @@ export const pendingInteractions = sqliteTable(
       table.status,
       table.createdAt,
     ),
+    uniqueIndex("pending_interactions_computer_use_action_idx").on(
+      table.computerUseActionId,
+    ),
+  ],
+);
+
+export const computerUseRuns = sqliteTable(
+  "computer_use_runs",
+  {
+    id: text("id").primaryKey(),
+    threadId: text("thread_id")
+      .notNull()
+      .references(() => threads.id, { onDelete: "cascade" }),
+    hostId: text("host_id")
+      .notNull()
+      .references(() => hosts.id, { onDelete: "cascade" }),
+    appId: text("app_id").notNull(),
+    appDisplayName: text("app_display_name").notNull(),
+    status: text("status").$type<ComputerUseRunStatus>().notNull(),
+    currentActionId: text("current_action_id"),
+    failureCode: text("failure_code"),
+    failureMessage: text("failure_message"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+    completedAt: integer("completed_at"),
+  },
+  (table) => [
+    index("computer_use_runs_thread_updated_idx").on(
+      table.threadId,
+      table.updatedAt,
+    ),
+    index("computer_use_runs_host_status_idx").on(
+      table.hostId,
+      table.status,
+      table.updatedAt,
+    ),
+    uniqueIndex("computer_use_runs_one_open_thread_idx")
+      .on(table.threadId)
+      .where(
+        sql`${table.status} in ('planning', 'awaiting-action-confirmation', 'executing', 'verifying', 'paused')`,
+      ),
+  ],
+);
+
+export const computerUseActions = sqliteTable(
+  "computer_use_actions",
+  {
+    id: text("id").primaryKey(),
+    runId: text("run_id")
+      .notNull()
+      .references(() => computerUseRuns.id, { onDelete: "cascade" }),
+    threadId: text("thread_id")
+      .notNull()
+      .references(() => threads.id, { onDelete: "cascade" }),
+    hostId: text("host_id")
+      .notNull()
+      .references(() => hosts.id, { onDelete: "cascade" }),
+    providerTurnId: text("provider_turn_id").notNull(),
+    providerToolCallId: text("provider_tool_call_id").notNull(),
+    kind: text("kind", { enum: ["scroll"] }).notNull(),
+    risk: text("risk", { enum: ["reversible"] }).notNull(),
+    status: text("status").$type<ComputerUseActionStatus>().notNull(),
+    proposalJson: text("proposal_json").notNull(),
+    approvalInteractionId: text("approval_interaction_id"),
+    verificationSummary: text("verification_summary"),
+    failureCode: text("failure_code"),
+    failureMessage: text("failure_message"),
+    createdAt: integer("created_at").notNull(),
+    startedAt: integer("started_at"),
+    completedAt: integer("completed_at"),
+  },
+  (table) => [
+    index("computer_use_actions_run_created_idx").on(
+      table.runId,
+      table.createdAt,
+    ),
+    index("computer_use_actions_thread_created_idx").on(
+      table.threadId,
+      table.createdAt,
+    ),
+    uniqueIndex("computer_use_actions_tool_call_unique_idx").on(
+      table.threadId,
+      table.providerToolCallId,
+    ),
+    uniqueIndex("computer_use_actions_one_active_host_idx")
+      .on(table.hostId)
+      .where(sql`${table.status} in ('executing', 'verifying')`),
   ],
 );

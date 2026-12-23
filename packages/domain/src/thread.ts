@@ -401,6 +401,8 @@ export const threadSchema = z.object({
   sourceThreadId: z.string().nullable(),
   originKind: threadOriginKindSchema.nullable(),
   originPluginId: z.string().nullable(),
+  /** Opaque plugin-owned idempotency/correlation key for thread creation. */
+  originPluginOperationId: z.string().nullable(),
   visibility: threadVisibilitySchema,
   archivedAt: z.number().nullable(),
   pinnedAt: z.number().nullable(),

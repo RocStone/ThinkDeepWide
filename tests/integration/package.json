@@ -12,8 +12,10 @@
     "e2e:mobile-connect-stub": "node --import tsx mobile-e2e/connect-stub.ts"
   },
   "dependencies": {
+    "@bb/agent-runtime": "workspace:*",
     "@bb/config": "workspace:*",
     "@bb/db": "workspace:*",
+    "@bb/desktop-contract": "workspace:*",
     "@bb/domain": "workspace:*",
     "@bb/host-daemon": "workspace:*",
     "@bb/host-daemon-contract": "workspace:*",
@@ -27,10 +29,11 @@
   },
   "devDependencies": {
     "@bb/tsconfig": "workspace:*",
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.0.0",
     "@types/ws": "^8.18.1",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-7": "npm:typescript@^7.0.2",
-    "vitest": "^4.1.1"
+    "vitest": "^4.1.1",
+    "electron": "41.7.0"
   }
 }

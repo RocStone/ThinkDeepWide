@@ -143,3 +143,34 @@ describe("production static cache headers", () => {
     }
   });
 });
+
+describe("static application recovery", () => {
+  it("returns an actionable HTML 503 if a running server loses its application files", async () => {
+    const staticDir = await mkdtemp(join(tmpdir(), "roc-static-removed-"));
+    await writeFile(
+      join(staticDir, "index.html"),
+      '<!doctype html><div id="root"></div>',
+    );
+    const harness = await createTestAppHarness();
+    const serverApp = createApp(harness.deps, { staticDir });
+    try {
+      expect((await serverApp.app.request("/")).status).toBe(200);
+      await rm(staticDir, { recursive: true });
+      for (const path of ["/", "/threads/example"]) {
+        const response = await serverApp.app.request(path);
+        expect(response.status).toBe(503);
+        expect(response.headers.get("content-type")).toContain("text/html");
+        expect(await response.text()).toContain(
+          "Your conversation data is retained",
+        );
+      }
+      expect((await serverApp.app.request("/assets/missing.js")).status).toBe(
+        404,
+      );
+    } finally {
+      await rm(staticDir, { recursive: true, force: true });
+      await serverApp.closeWebSockets();
+      await harness.cleanup();
+    }
+  });
+});

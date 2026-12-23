@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useAtomValue } from "jotai";
 import { isRunningThreadRuntimeDisplayStatus } from "@bb/client-core";
 import { EmptyStatePanel } from "@bb/shared-ui/empty-state";
 import { Skeleton } from "@bb/shared-ui/skeleton";
@@ -6,6 +7,7 @@ import type { PromptMentionLinkResolver } from "@/components/promptbox/editor/pr
 import { ConversationTimeline } from "@/components/ui/conversation.js";
 import { useThread } from "@/hooks/queries/thread-queries";
 import { BbHttpError } from "@/lib/sdk";
+import { treePlaybackFrameAtom } from "@/lib/tree-playback-frame";
 import {
   ThreadTimelineSurface,
   type ThreadTimelineSurfaceProps,
@@ -57,6 +59,7 @@ export function ThreadTimelinePanelContent({
     threadId,
   });
   const resolvedTimeline = timeline ?? ownedTimeline;
+  const treePlaybackFrame = useAtomValue(treePlaybackFrameAtom);
   const displayStatus = threadQuery.data?.runtime.displayStatus ?? "idle";
   const isProvisioningDisplayStatus =
     displayStatus === "provisioning" || displayStatus === "starting";
@@ -75,6 +78,7 @@ export function ThreadTimelinePanelContent({
         ? "Provisioning thread..."
         : backgroundOnlyIndicatorLabel;
   const showOngoingIndicator =
+    treePlaybackFrame === null &&
     threadQuery.data?.status !== "stopping" &&
     (isProvisioningDisplayStatus ||
       (!resolvedTimeline.timelineLoading &&
@@ -100,6 +104,7 @@ export function ThreadTimelinePanelContent({
   return (
     <ThreadTimelineSurface
       activeThinking={resolvedTimeline.activeThinking}
+      activeThinkingTurnId={resolvedTimeline.activeTurnId}
       hasOlderTimelineRows={resolvedTimeline.hasOlderTimelineRows}
       isLoadingOlderTimelineRows={resolvedTimeline.isLoadingOlderTimelineRows}
       isThreadTimelinePending={

@@ -706,7 +706,7 @@ describe("resolveCodexInstructionOverrides", () => {
 });
 
 describe("toCodexReasoningEffort", () => {
-  it("maps the top of the bb reasoning ladder", () => {
+  it("maps the top of the ThinkDeepWide reasoning ladder", () => {
     expect(toCodexReasoningEffort("max")).toBe("max");
     expect(toCodexReasoningEffort("ultra")).toBe("ultra");
   });

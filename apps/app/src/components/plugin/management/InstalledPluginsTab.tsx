@@ -39,7 +39,7 @@ export function InstalledPluginsTab({
 
   if (plugins.length === 0) {
     return (
-      <EmptyState message="No plugins installed. Browse the catalog, create a plugin, or run bb plugin install <source>." />
+      <EmptyState message="No plugins installed. Browse the catalog, create a plugin, or run the `tdw plugin install <source>` command." />
     );
   }
 

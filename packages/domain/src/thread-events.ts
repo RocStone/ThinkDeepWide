@@ -27,6 +27,7 @@ export const systemEventTypeValues = [
   "system/manager/user_message",
   "system/thread/interrupted",
   "system/operation",
+  "system/github-actions/attention",
   "system/interaction/lifecycle",
   "system/permissionGrant/lifecycle",
   "system/userQuestion/lifecycle",
@@ -197,6 +198,46 @@ export const systemOperationEventDataSchema = z.object({
   operationId: z.string(),
   metadata: z.record(z.string(), jsonValueSchema).optional(),
 });
+
+const githubActionsRunConclusionSchema = z.enum([
+  "action_required",
+  "cancelled",
+  "failure",
+  "neutral",
+  "skipped",
+  "stale",
+  "startup_failure",
+  "success",
+  "timed_out",
+]);
+
+export const systemGitHubActionsAttentionEventDataSchema = z
+  .object({
+    repository: z.string().regex(/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/u),
+    branch: z.string().min(1),
+    commitSha: z.string().regex(/^[a-f0-9]{40}$/u),
+    runId: z.string().regex(/^[1-9][0-9]*$/u),
+    attempt: z.number().int().positive(),
+    conclusion: githubActionsRunConclusionSchema,
+    runUrl: z.url(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (
+      value.runUrl !==
+      `https://github.com/${value.repository}/actions/runs/${value.runId}`
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message:
+          "GitHub Actions attention runUrl must match repository and runId",
+        path: ["runUrl"],
+      });
+    }
+  });
+export type SystemGitHubActionsAttentionEventData = z.infer<
+  typeof systemGitHubActionsAttentionEventDataSchema
+>;
 
 export const systemInteractionLifecycleEventDataSchema = z.object({
   interaction: interactionLifecycleSchema,

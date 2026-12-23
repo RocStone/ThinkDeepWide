@@ -56,13 +56,16 @@ export const experimental_ProviderModelPicker =
   runtime.experimental_ProviderModelPicker;
 export const experimental_PermissionModePicker =
   runtime.experimental_PermissionModePicker;
-// Host-owned code rendering (experimental — see docs/api_to_audit.md).
+// Host-owned code rendering (experimental — see docs/reference/plugin-api-audit.md).
 export const experimental_SourceCode = runtime.experimental_SourceCode;
 export const experimental_Diff = runtime.experimental_Diff;
 export const useRpc = runtime.useRpc;
 export const useRealtime = runtime.useRealtime;
 export const useRealtimeConnectionState = runtime.useRealtimeConnectionState;
 export const useSettings = runtime.useSettings;
+export const experimental_useAppLocale = runtime.experimental_useAppLocale;
+export const experimental_useLocalFolderPicker =
+  runtime.experimental_useLocalFolderPicker;
 export const useBbContext = runtime.useBbContext;
 export const useBbNavigate = runtime.useBbNavigate;
 export const experimental_useAppPanel = runtime.experimental_useAppPanel;
@@ -71,7 +74,7 @@ export const experimental_useFixedTabTarget =
 export const useComposer = runtime.useComposer;
 export const useComposerView = runtime.useComposerView;
 // Sidebar surfaces for plugins that replace the thread list (experimental —
-// see docs/api_to_audit.md).
+// see docs/reference/plugin-api-audit.md).
 export const experimental_useSidebarThreads =
   runtime.experimental_useSidebarThreads;
 export const experimental_useSidebarThreadActions =
@@ -80,8 +83,8 @@ export const experimental_useSidebarThreadPullRequest =
   runtime.experimental_useSidebarThreadPullRequest;
 export const experimental_useSidebarThreadSplit =
   runtime.experimental_useSidebarThreadSplit;
-// The provider directory (experimental — see docs/api_to_audit.md).
+// The provider directory (experimental — see docs/reference/plugin-api-audit.md).
 export const experimental_useProviders = runtime.experimental_useProviders;
 // The live code theme, for plugins that render code with their own engine
-// (experimental — see docs/api_to_audit.md).
+// (experimental — see docs/reference/plugin-api-audit.md).
 export const experimental_useCodeTheme = runtime.experimental_useCodeTheme;

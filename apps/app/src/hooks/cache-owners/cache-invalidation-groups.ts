@@ -8,6 +8,7 @@ import {
   allThreadQueuedMessagesQueryKeyPrefix,
   allThreadQueryKeyPrefix,
   allThreadTimelineQueryKeyPrefix,
+  allThreadTimelineSnapshotQueryKeyPrefix,
   allThreadTimelineTurnSummaryDetailsQueryKeyPrefix,
   hostPathExistenceQueryKeyPrefix,
   projectPathsQueryKeyPrefix,
@@ -20,11 +21,13 @@ import {
   threadPendingInteractionsQueryKey,
   threadPromptHistoryQueryKey,
   threadPromptHistoryQueryKeyPrefix,
+  threadComputerUseQueryKey,
   threadQueryKey,
   threadConversationOutlineQueryKeyPrefix,
   threadSearchQueryKeyPrefix,
   threadsQueryKey,
   threadTimelineQueryKeyPrefix,
+  threadTimelineSnapshotQueryKeyPrefix,
   threadTimelineTurnSummaryDetailsQueryKeyPrefix,
 } from "../queries/query-keys";
 
@@ -101,17 +104,25 @@ export function getThreadDetailInvalidationQueryKeys({
   return threadId ? [threadQueryKey(threadId)] : [allThreadQueryKeyPrefix()];
 }
 
+export function getThreadComputerUseInvalidationQueryKeys({
+  threadId,
+}: ThreadScopedInvalidationArgs): QueryKey[] {
+  return threadId ? [threadComputerUseQueryKey(threadId)] : [];
+}
+
 export function getThreadTimelineInvalidationQueryKeys({
   threadId,
 }: ThreadScopedInvalidationArgs): QueryKey[] {
   return threadId
     ? [
         threadTimelineQueryKeyPrefix(threadId),
+        threadTimelineSnapshotQueryKeyPrefix(threadId),
         threadConversationOutlineQueryKeyPrefix(threadId),
         threadTimelineTurnSummaryDetailsQueryKeyPrefix(threadId),
       ]
     : [
         allThreadTimelineQueryKeyPrefix(),
+        allThreadTimelineSnapshotQueryKeyPrefix(),
         allThreadConversationOutlineQueryKeyPrefix(),
         allThreadTimelineTurnSummaryDetailsQueryKeyPrefix(),
       ];
@@ -129,8 +140,14 @@ export function getThreadTimelineWindowInvalidationQueryKeys({
   threadId,
 }: ThreadScopedInvalidationArgs): QueryKey[] {
   return threadId
-    ? [threadTimelineQueryKeyPrefix(threadId)]
-    : [allThreadTimelineQueryKeyPrefix()];
+    ? [
+        threadTimelineQueryKeyPrefix(threadId),
+        threadTimelineSnapshotQueryKeyPrefix(threadId),
+      ]
+    : [
+        allThreadTimelineQueryKeyPrefix(),
+        allThreadTimelineSnapshotQueryKeyPrefix(),
+      ];
 }
 
 export function getThreadQueueContentInvalidationQueryKeys({

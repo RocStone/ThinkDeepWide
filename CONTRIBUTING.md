@@ -1,25 +1,47 @@
-# Contributing
+# Contributing to ThinkDeepWide
 
-Thanks for helping improve bb.
+Thank you for contributing to ThinkDeepWide. This project is an open-source fork of [get-bb/bb](https://github.com/get-bb/bb) released under the MIT License.
 
-## Contributor Approval
+## Development Setup
 
-bb needs approval before you open a pull request. Anyone can open an issue. You need no approval for an issue. The gate closes a pull request from an author without trust.
+1. Install Git, Node.js matching [`.nvmrc`](.nvmrc), and pnpm matching [`package.json`](package.json).
+2. Install dependencies and run workspace generators:
 
-Join the #contributors channel in Discord ([invite link](https://discord.gg/kvBU6tJhcJ)) and explain what you want to open a pull request for and why.
+   ```bash
+   COREPACK_ENABLE_DOWNLOAD_PROMPT=0 pnpm install
+   COREPACK_ENABLE_DOWNLOAD_PROMPT=0 scripts/dev-node pnpm run prepare
+   ```
 
-A maintainer then adds your name to `.github/APPROVED_CONTRIBUTORS`. Open the pull request after approval. Authors with a merged change in main already have approval.
+3. Start the development server:
 
-A maintainer can also approve you with `/approve @your-name` on the pull request.
+   ```bash
+   COREPACK_ENABLE_DOWNLOAD_PROMPT=0 scripts/dev-node pnpm dev
+   ```
 
-## Bugs
+See [README.md](README.md) and [engines/README.md](engines/README.md) for optional companion engine setup and macOS packaging.
 
-If you run into a bug, please open an issue with the bug report form. Follow [docs/filing-issues.md](docs/filing-issues.md): versions, minimal copy-pasteable steps, expected vs actual output, evidence, and what you ruled out. A stranger should be able to reproduce it from the issue alone.
+## Making Changes
 
-If you fix the bug, feel free to open a pull request for it after approval.
+- Keep changes focused and scoped to the issue or PR.
+- Update relevant documentation in the same PR when user-visible behavior, configuration, or architecture changes (see [docs/README.md](docs/README.md)).
+- Never commit secrets, API tokens, `auth.json` files, personal paths, or private session databases.
+- Keep telemetry disabled by default.
+- Preserve upstream MIT copyright notices in `LICENSE`.
 
-## Feature Requests And UI Changes
+## Verification Before Opening a Pull Request
 
-For feature requests and UI changes, please open an issue before opening a pull request.
+Run the checks relevant to your change (full suite before larger refactors):
 
-Feel free to link changes from your fork as prototypes, but do not open a pull request against this repo until you get sign-off and we are aligned on the feature.
+```bash
+COREPACK_ENABLE_DOWNLOAD_PROMPT=0 scripts/dev-node pnpm run build
+COREPACK_ENABLE_DOWNLOAD_PROMPT=0 scripts/dev-node pnpm run typecheck
+COREPACK_ENABLE_DOWNLOAD_PROMPT=0 scripts/dev-node pnpm run lint
+COREPACK_ENABLE_DOWNLOAD_PROMPT=0 scripts/dev-node pnpm run test
+node scripts/check-docs.mjs
+```
+
+## Issues and Pull Requests
+
+- For bug reports and feature requests, please use the GitHub issue templates in `.github/ISSUE_TEMPLATE/`.
+- Please include exact reproduction steps, OS/architecture, Node/pnpm versions, and which checks you ran (and did not run).
+- Read [docs/development/filing-issues.md](docs/development/filing-issues.md) for tips on concise reports.

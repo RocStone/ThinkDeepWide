@@ -17,6 +17,10 @@ export function applyAcpAgentProbe(
   if (declaredFork === "none" || probe.fork) {
     return null;
   }
+  // Modified Grok forks through vendor `x.ai/session/fork`, not ACP session/fork.
+  if (agent.id === "grok") {
+    return null;
+  }
   return {
     agent: { ...agent, fork: "none" },
     reason: `the agent does not advertise session/fork, but bb declared fork "${declaredFork}"`,

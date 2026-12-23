@@ -9,6 +9,13 @@ import {
 } from "../src/commands/reset-bb-data.js";
 import { expectedDevDataDir } from "./dev-instance-expectations.js";
 
+vi.mock("node:os", async (importOriginal) => {
+  const original = await importOriginal<typeof import("node:os")>();
+  const fixtureHome = `${original.tmpdir()}/thinkdeepwide-script-test-${globalThis.crypto.randomUUID()}`;
+  const homedir = () => fixtureHome;
+  return { ...original, homedir, default: { ...original, homedir } };
+});
+
 const testDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(testDir, "..", "..", "..");
 
@@ -54,13 +61,13 @@ describe("reset-bb-data", () => {
     const targets = resolveResetTargets(new Set(["--all"]));
 
     expect(targets).toEqual([
-      join(os.homedir(), ".bb"),
+      join(os.homedir(), ".thinkdeepwide"),
       expectedDevDataDir({
         homeDir: os.homedir(),
         repoRoot,
       }),
     ]);
-    expect(targets).not.toContain(join(os.homedir(), ".bb-dev"));
+    expect(targets).not.toContain(join(os.homedir(), ".thinkdeepwide-dev"));
   });
 
   it("lets BB_DATA_DIR override the production target for --all", () => {

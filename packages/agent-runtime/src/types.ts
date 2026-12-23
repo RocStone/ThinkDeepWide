@@ -1,4 +1,14 @@
 import type {
+  ProviderMcpListParams,
+  ProviderMcpLoginParams,
+  ProviderMcpOperationParams,
+  ProviderMcpTarget,
+  ProviderMcpListResult,
+  ProviderMcpLoginResult,
+  ProviderMcpOperationResult,
+  ProviderMcpReloadResult,
+} from "@bb/provider-bridge-protocol";
+import type {
   PermissionMode,
   AvailableModel,
   ClientTurnRequestId,
@@ -12,6 +22,7 @@ import type {
   ProviderRecoveryKind,
   RuntimeThreadExecutionOptions,
   ThreadEvent,
+  ThreadTimelineGoalStatus,
   ToolCallRequest,
   ToolCallResponse,
 } from "@bb/domain";
@@ -21,6 +32,7 @@ import type {
   ProviderInstallationStatus,
   ProviderUsageResult,
   SkillsConfigureRoot,
+  ThreadGoal,
 } from "@bb/provider-bridge-protocol";
 
 export type AgentRuntimeShellEnvironment = Record<string, string>;
@@ -55,6 +67,15 @@ export interface AgentRuntimeProcessExitInfo {
 
 export interface AgentRuntimeOptions {
   workspacePath: string;
+
+  /** Complete Codex CLI used for the fallback `app-server` launch form. */
+  codexCliPath?: string;
+
+  /** Optional standalone Codex App Server used directly for live sessions. */
+  codexAppServerPath?: string;
+
+  /** Host-local directory used for Codex SQLite runtime databases. */
+  codexSqliteHome?: string;
 
   additionalWorkspaceWriteRoots?: readonly string[];
 
@@ -262,8 +283,22 @@ interface ClearThreadGoalArgs {
   threadId: string;
 }
 
+export interface SetThreadGoalArgs {
+  threadId: string;
+  /** Omitted only for a status-only mutation of an existing Goal. */
+  objective?: string;
+  status: ThreadTimelineGoalStatus;
+}
+
 interface ArchiveThreadArgs {
-  bridgeLaunch: AgentRuntimeBridgeLaunch;
+  bridgeLaunch?: AgentRuntimeBridgeLaunch;
+  providerId: string;
+  providerThreadId: string;
+  threadId: string;
+}
+
+export interface DeleteThreadArgs {
+  bridgeLaunch?: AgentRuntimeBridgeLaunch;
   providerId: string;
   providerThreadId: string;
   threadId: string;
@@ -313,9 +348,16 @@ export interface AgentRuntime {
 
   clearThreadGoal(args: ClearThreadGoalArgs): Promise<{ cleared: boolean }>;
 
+  setThreadGoal(args: SetThreadGoalArgs): Promise<{
+    goal: ThreadGoal;
+    confirmed: boolean;
+  }>;
+
   renameThread(args: RenameThreadArgs): Promise<void>;
 
   archiveThread(args: ArchiveThreadArgs): Promise<void>;
+
+  deleteThread(args: DeleteThreadArgs): Promise<void>;
 
   unarchiveThread(args: UnarchiveThreadArgs): Promise<void>;
 
@@ -327,6 +369,22 @@ export interface AgentRuntime {
   providerHealth(args: ProviderMaintenanceArgs): Promise<ProviderHealthResult>;
 
   providerUsage(args: ProviderMaintenanceArgs): Promise<ProviderUsageResult>;
+
+  providerMcpList(
+    args: ProviderMaintenanceArgs & ProviderMcpListParams,
+  ): Promise<ProviderMcpListResult>;
+  providerMcpLogin(
+    args: ProviderMaintenanceArgs & ProviderMcpLoginParams,
+  ): Promise<ProviderMcpLoginResult>;
+  providerMcpCancel(
+    args: ProviderMaintenanceArgs & ProviderMcpOperationParams,
+  ): Promise<ProviderMcpOperationResult>;
+  providerMcpWait(
+    args: ProviderMaintenanceArgs & ProviderMcpOperationParams,
+  ): Promise<ProviderMcpOperationResult>;
+  providerMcpReload(
+    args: ProviderMaintenanceArgs & ProviderMcpTarget,
+  ): Promise<ProviderMcpReloadResult>;
 
   providerInstallationStatus(
     args: ProviderInstallationStatusArgs,

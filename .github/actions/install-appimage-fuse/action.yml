@@ -12,7 +12,7 @@ runs:
         FUSE_PACKAGE: ${{ inputs.package }}
       run: |
         set -euo pipefail
-        for source in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources /etc/apt/blacksmith-ubuntu-mirrors.txt; do
+        for source in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
           if [ -f "$source" ]; then
             sudo sed -E -i 's#http://((([a-z0-9-]+\.)?archive|security)\.ubuntu\.com/ubuntu|mirrors\.sonic\.net/ubuntu)#https://\1#g' "$source"
           fi

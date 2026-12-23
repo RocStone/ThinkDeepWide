@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createProviderForId } from "./provider-registry.js";
 import type { AgentRuntimeBridgeLaunch } from "./types.js";
 
@@ -63,6 +63,29 @@ const PI_BRIDGE_LAUNCH: AgentRuntimeBridgeLaunch = {
   },
 };
 
+const CODEX_BRIDGE_LAUNCH: AgentRuntimeBridgeLaunch = {
+  pluginId: "provider-fixture",
+  dataDir: "/data/plugins/provider-fixture/bridge-data",
+  source: {
+    kind: "artifact",
+    digest: "c".repeat(64),
+    artifactPath: "/data/provider-bridges/codex.mjs",
+  },
+  providerOptions: {},
+  envPassthrough: [
+    "BB_CODEX_BRIDGE_APP_SERVER_COMMAND",
+    "BB_CODEX_BRIDGE_APP_SERVER_ARGS",
+  ],
+  capabilities: {
+    providerInstallation: false,
+    supportsServiceTier: true,
+    permissionModes: ["accept-edits", "auto", "full"],
+    supportsThreadArchive: true,
+    supportsThreadRename: true,
+    fork: "checkpoint",
+  },
+};
+
 function expectBridgeSpawn(
   provider: { process: { args: string[] } },
   expected: { module: string | RegExp; bundleDir?: string },
@@ -94,6 +117,86 @@ function expectBridgeSpawn(
 }
 
 describe("provider registry", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("passes a standalone Codex App Server and JSON-safe SQLite path to its bridge", () => {
+    const sqliteHome = "/tmp/Codex State/测试";
+    const provider = createProviderForId("codex", {
+      additionalWorkspaceWriteRoots: [],
+      bridgeLaunch: CODEX_BRIDGE_LAUNCH,
+      codexAppServerPath: "/opt/roc/codex-app-server",
+      codexCliPath: "/opt/roc/codex",
+      codexSqliteHome: sqliteHome,
+    });
+
+    expect(provider.process.env).toMatchObject({
+      BB_CODEX_BRIDGE_APP_SERVER_COMMAND: "/opt/roc/codex-app-server",
+      CODEX_CHAT_TREE_INHERIT_FORK_SESSION_ID: "1",
+      BB_CODEX_BRIDGE_APP_SERVER_ARGS: JSON.stringify([
+        "-c",
+        `sqlite_home=${JSON.stringify(sqliteHome)}`,
+      ]),
+    });
+  });
+
+  it("uses the configured CLI fallback and app-server subcommand", () => {
+    const provider = createProviderForId("codex", {
+      additionalWorkspaceWriteRoots: [],
+      bridgeLaunch: CODEX_BRIDGE_LAUNCH,
+      codexCliPath: "/opt/roc/codex",
+      codexSqliteHome: "/tmp/sqlite home",
+    });
+
+    expect(provider.process.env).toMatchObject({
+      BB_CODEX_BRIDGE_APP_SERVER_COMMAND: "/opt/roc/codex",
+      BB_CODEX_BRIDGE_APP_SERVER_ARGS: JSON.stringify([
+        "-c",
+        'sqlite_home="/tmp/sqlite home"',
+        "app-server",
+      ]),
+    });
+    expect(provider.process.env).not.toHaveProperty(
+      "CODEX_CHAT_TREE_INHERIT_FORK_SESSION_ID",
+    );
+  });
+
+  it("replaces inherited Codex bridge launch variables when explicit paths are configured", () => {
+    vi.stubEnv("BB_CODEX_BRIDGE_APP_SERVER_COMMAND", "/old/codex");
+    vi.stubEnv(
+      "BB_CODEX_BRIDGE_APP_SERVER_ARGS",
+      JSON.stringify(["old-app-server"]),
+    );
+    const provider = createProviderForId("codex", {
+      additionalWorkspaceWriteRoots: [],
+      bridgeLaunch: CODEX_BRIDGE_LAUNCH,
+      codexAppServerPath: "/new/codex-app-server",
+    });
+
+    expect(provider.process.env).toMatchObject({
+      BB_CODEX_BRIDGE_APP_SERVER_COMMAND: "/new/codex-app-server",
+      BB_CODEX_BRIDGE_APP_SERVER_ARGS: "[]",
+    });
+  });
+
+  it("keeps the inherited Codex bridge launch when no Codex paths are configured", () => {
+    vi.stubEnv("BB_CODEX_BRIDGE_APP_SERVER_COMMAND", "/old/codex");
+    vi.stubEnv(
+      "BB_CODEX_BRIDGE_APP_SERVER_ARGS",
+      JSON.stringify(["old-app-server"]),
+    );
+    const provider = createProviderForId("codex", {
+      additionalWorkspaceWriteRoots: [],
+      bridgeLaunch: CODEX_BRIDGE_LAUNCH,
+    });
+
+    expect(provider.process.env).toMatchObject({
+      BB_CODEX_BRIDGE_APP_SERVER_COMMAND: "/old/codex",
+      BB_CODEX_BRIDGE_APP_SERVER_ARGS: JSON.stringify(["old-app-server"]),
+    });
+  });
+
   it("carries environment write roots to the acp bridge via provider options", () => {
     const provider = createProviderForId("acp-cursor", {
       additionalWorkspaceWriteRoots: ["/extra-root"],

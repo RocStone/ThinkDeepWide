@@ -10,11 +10,13 @@ import {
   createThreadInfoFixedPanelTab,
   createThreadStorageFilePreviewFixedPanelTab,
   createWorkspaceFilePreviewFixedPanelTab,
+  createWorkspaceFilesFixedPanelTab,
 } from "@/lib/fixed-panel-tabs-state";
 import {
   activateSecondaryPanelTabInState,
   buildOrderedSecondaryPanelFileTabs,
   closeSecondaryPanelTabInState,
+  isSecondaryFileTab,
   openSecondaryPanelTabInState,
   reconcileFixedPanelViewTabsInState,
   replaceNewTabWithSecondaryPanelTabInState,
@@ -140,6 +142,32 @@ describe("secondaryPanelTabState", () => {
       createThreadInfoFixedPanelTab().id,
     ]);
     expect(nextState.secondary.isOpen).toBe(true);
+  });
+
+  it("keeps workspace files as chrome, not a closable file tab", () => {
+    const infoTab = createThreadInfoFixedPanelTab();
+    const filesTab = createWorkspaceFilesFixedPanelTab();
+    const contentTab = makeWorkspaceTab("env-1");
+
+    expect(isSecondaryFileTab(filesTab)).toBe(false);
+
+    const nextState = reconcileFixedPanelViewTabsInState({
+      fixedTabs: [infoTab, filesTab],
+      state: createEmptyFixedPanelTabsState({
+        secondary: {
+          activeTabId: contentTab.id,
+          isOpen: true,
+          tabs: [contentTab],
+        },
+      }),
+    });
+
+    expect(nextState.secondary.tabs.map((tab) => tab.kind)).toEqual([
+      "thread-info",
+      "workspace-files",
+      "workspace-file-preview",
+    ]);
+    expect(nextState.secondary.activeTabId).toBe(contentTab.id);
   });
 
   it("reconciles every surface's fixed tabs ahead of closable content", () => {

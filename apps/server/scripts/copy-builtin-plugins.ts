@@ -9,6 +9,7 @@ import {
 } from "@bb/plugin-build";
 import { isPluginOwnedIconPath, pluginPackageJsonSchema } from "@bb/domain";
 import { z } from "zod";
+import { resolveJavaScriptBuildProfile } from "../../../scripts/javascript-build-profile.mjs";
 import {
   BUNDLED_MARKETPLACE_FILENAME,
   BUNDLED_MARKETPLACE_GENERATED_DIRECTORY,
@@ -124,7 +125,13 @@ async function copyBuiltinPlugin(args: {
     const toolchain = await resolvePluginBuildToolchain(
       path.join(serverRoot, "node_modules", ".bb-toolchain"),
     );
-    await buildPluginServer(args.sourceRoot, args.bbVersion, toolchain);
+    const buildOptions = { profile: resolveJavaScriptBuildProfile() };
+    await buildPluginServer(
+      args.sourceRoot,
+      args.bbVersion,
+      toolchain,
+      buildOptions,
+    );
     const raw = await readFile(
       path.join(args.sourceRoot, "package.json"),
       "utf8",
@@ -134,7 +141,12 @@ async function copyBuiltinPlugin(args: {
       await buildPluginApp(args.sourceRoot, args.bbVersion, toolchain);
     }
     if (packageJson.bb.host !== undefined) {
-      await buildPluginHost(args.sourceRoot, args.bbVersion, toolchain);
+      await buildPluginHost(
+        args.sourceRoot,
+        args.bbVersion,
+        toolchain,
+        buildOptions,
+      );
     }
     await runStageAssets(args.sourceRoot);
   }

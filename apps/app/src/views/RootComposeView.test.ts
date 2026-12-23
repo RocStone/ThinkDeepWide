@@ -34,6 +34,7 @@ import {
   shouldReplaceInitialPromptFromLocationState,
   shouldStartComposingFromLocationState,
   shouldNavigateAfterThreadCreate,
+  threadIdToOpenWhileCreateIsInFlight,
 } from "./RootComposeView";
 import { resolveRootComposeProjectFileRouting } from "./RootComposePanelTabContent";
 import { makeThreadListEntry } from "@bb/test-helpers/domain-fixtures";
@@ -170,6 +171,8 @@ describe("resolveNewThreadSubmitDisabledReason", () => {
     projectDefaultsUnavailable: false,
     promptInputEmpty: false,
     providerDisplayName: "Codex",
+    selectedHostName: null,
+    selectedHostOffline: false,
     selectedProviderId: "codex",
     selectedThreadModel: "gpt-5.6-sol",
     submissionEnvironmentUnavailable: false,
@@ -209,6 +212,14 @@ describe("resolveNewThreadSubmitDisabledReason", () => {
       "an incomplete environment selection",
       { submissionEnvironmentUnavailable: true },
       "Select an environment.",
+    ],
+    [
+      "an offline selected host",
+      {
+        selectedHostName: "janus0-p180",
+        selectedHostOffline: true,
+      },
+      "janus0-p180 is offline.",
     ],
     [
       "an unavailable worktree",
@@ -786,6 +797,61 @@ describe("shouldNavigateAfterThreadCreate", () => {
   });
 });
 
+describe("threadIdToOpenWhileCreateIsInFlight", () => {
+  it("opens the thread as soon as the server publishes the row", () => {
+    expect(
+      threadIdToOpenWhileCreateIsInFlight(
+        {
+          type: "changed",
+          entity: "thread",
+          id: "thr_new",
+          metadata: { projectId: "proj_1" },
+          changes: ["thread-created"],
+        },
+        "proj_1",
+      ),
+    ).toBe("thr_new");
+  });
+
+  it("ignores other projects and non-create events", () => {
+    expect(
+      threadIdToOpenWhileCreateIsInFlight(
+        {
+          type: "changed",
+          entity: "thread",
+          id: "thr_other",
+          metadata: { projectId: "proj_other" },
+          changes: ["thread-created"],
+        },
+        "proj_1",
+      ),
+    ).toBeNull();
+    expect(
+      threadIdToOpenWhileCreateIsInFlight(
+        {
+          type: "changed",
+          entity: "thread",
+          id: "thr_new",
+          metadata: { projectId: "proj_1" },
+          changes: ["title-changed"],
+        },
+        "proj_1",
+      ),
+    ).toBeNull();
+    expect(
+      threadIdToOpenWhileCreateIsInFlight(
+        {
+          type: "changed",
+          entity: "project",
+          id: "proj_1",
+          changes: ["project-updated"],
+        },
+        "proj_1",
+      ),
+    ).toBeNull();
+  });
+});
+
 describe("resolveProjectSourceWorktreeDisabledReason", () => {
   it("explains why non-git and commitless sources cannot create worktrees", () => {
     expect(resolveProjectSourceWorktreeDisabledReason(undefined)).toBeNull();
@@ -1017,6 +1083,34 @@ describe("resolveRootComposeEffectiveEnvironmentValue", () => {
       }),
     ).toBe("host:host_1:local");
   });
+
+  it("uses the project source host when the primary host does not have the folder", () => {
+    expect(
+      resolveRootComposeEffectiveEnvironmentValue({
+        knownHostIds: new Set(["host_1", "host_2"]),
+        environmentSelectionValue: "",
+        isProjectless: false,
+        primaryHostId: "host_1",
+        projectSources: [makeProjectSource("host_2")],
+        reuseThreadOptions: [],
+        reuseThreadOptionsLoading: false,
+      }),
+    ).toBe("host:host_2:local");
+  });
+
+  it("keeps an explicit remote source host when the primary host has no folder", () => {
+    expect(
+      resolveRootComposeEffectiveEnvironmentValue({
+        knownHostIds: new Set(["host_1", "host_2"]),
+        environmentSelectionValue: "host:host_2:worktree",
+        isProjectless: false,
+        primaryHostId: "host_1",
+        projectSources: [makeProjectSource("host_2")],
+        reuseThreadOptions: [],
+        reuseThreadOptionsLoading: false,
+      }),
+    ).toBe("host:host_2:worktree");
+  });
 });
 
 describe("resolveRootComposeProviderRouting", () => {
@@ -1031,6 +1125,20 @@ describe("resolveRootComposeProviderRouting", () => {
           makeProjectSource("host_1"),
           makeProjectSource("host_2"),
         ],
+        reuseThreadOptions: [],
+        reuseThreadOptionsLoading: false,
+      }),
+    ).toEqual({ hostId: "host_2" });
+  });
+
+  it("routes a remote-only project through its source host", () => {
+    expect(
+      resolveRootComposeProviderRouting({
+        knownHostIds: new Set(["host_1", "host_2"]),
+        environmentSelectionValue: "",
+        isProjectless: false,
+        primaryHostId: "host_1",
+        projectSources: [makeProjectSource("host_2")],
         reuseThreadOptions: [],
         reuseThreadOptionsLoading: false,
       }),

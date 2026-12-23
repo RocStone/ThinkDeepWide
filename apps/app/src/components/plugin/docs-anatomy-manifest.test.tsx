@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { Provider as JotaiProvider } from "jotai";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -23,6 +23,11 @@ import {
 } from "@/lib/plugin-slots";
 import { sidebarNavigationQueryKey } from "@/hooks/queries/query-keys";
 import { makePluginRegistrationSet } from "@/test/fixtures/plugins";
+import { openUrlInExternalBrowser } from "@/lib/url-open-routing";
+
+vi.mock("@/lib/url-open-routing", () => ({
+  openUrlInExternalBrowser: vi.fn(),
+}));
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../../../..");
 
@@ -219,6 +224,10 @@ describe("docs anatomy manifest", () => {
       return [key, element as Element];
     });
     expectDocumentOrder(items);
+    fireEvent.click(screen.getByRole("button", { name: "Report a bug" }));
+    expect(openUrlInExternalBrowser).toHaveBeenCalledWith(
+      "https://github.com/RocStone/ThinkDeepWide/issues/new",
+    );
   });
 
   it("matches the message action bar's order", () => {

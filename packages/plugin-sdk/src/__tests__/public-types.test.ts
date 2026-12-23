@@ -1,6 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type { BbPluginApi } from "../index.js";
+import type { BbPluginApi, PluginHelperJobs } from "../index.js";
+
+type ExpectedPluginHelperJobsKey =
+  | "cancelForThread"
+  | "experimental_cancelForNodes"
+  | "getFinalEnrichment"
+  | "getQuickSummary"
+  | "startFinalEnrichment"
+  | "startQuickSummary";
 
 type ExpectedBbPluginApiKey =
   | "agents"
@@ -8,6 +16,7 @@ type ExpectedBbPluginApiKey =
   | "cli"
   | "events"
   | "experimental_aiServices"
+  | "experimental_helperJobs"
   | "experimental_hooks"
   | "hosts"
   | "http"
@@ -58,6 +67,7 @@ const EXPECTED_BACKEND_ROOT_TYPE_EXPORTS = [
   "ExperimentalPluginWebSocketContext",
   "ExperimentalPluginWebSocketHandler",
   "ExperimentalPluginWebSocketHandlers",
+  "PluginHelperJobs",
   "PluginHookHandler",
   "PluginHookName",
   "PluginHookSignatures",
@@ -73,6 +83,7 @@ const EXPECTED_BACKEND_ROOT_TYPE_EXPORTS = [
   "PluginLogger",
   "PluginMentionItem",
   "PluginMentionProviderRegistration",
+  "PluginMentionResolveContext",
   "PluginMentionSearchContext",
   "PluginMentionTrigger",
   "PluginProviderCapabilities",
@@ -180,6 +191,12 @@ function rootExportNames(
 describe("backend plugin SDK public surface", () => {
   it("snapshots every BbPluginApi root member", () => {
     expectTypeOf<keyof BbPluginApi>().toEqualTypeOf<ExpectedBbPluginApiKey>();
+  });
+
+  it("snapshots every helper-job member", () => {
+    expectTypeOf<
+      keyof PluginHelperJobs
+    >().toEqualTypeOf<ExpectedPluginHelperJobsKey>();
   });
 
   it("keeps every backend contract export in the root declaration bundle", async () => {

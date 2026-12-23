@@ -3,11 +3,18 @@ import { createServer } from "node:net";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  claimSharedRuntime,
+  releaseSharedRuntimeOnShutdown,
+} from "@bb/config/shared-runtime";
+import {
   resolveCurrentDevInstanceConfig,
   toDevProcessEnv,
   type DevInstanceConfig,
 } from "@bb/config/runtime";
-import { migrateLegacyDevData } from "../lib/legacy-dev-data-migration.js";
+import {
+  migrateDevDataRoot,
+  migrateLegacyDevData,
+} from "../lib/legacy-dev-data-migration.js";
 import { runScriptProcess } from "../lib/process-helpers.js";
 
 interface PortAvailabilityCheck {
@@ -28,7 +35,7 @@ const commandDir = dirname(fileURLToPath(import.meta.url));
 const packageRoot = resolve(commandDir, "..", "..");
 const repoRoot = resolve(packageRoot, "..", "..");
 
-export function createDevTurboCommand(): DevCommand {
+export function createDevTurboCommand(sharedBackend = false): DevCommand {
   return {
     args: [
       "exec",
@@ -36,8 +43,9 @@ export function createDevTurboCommand(): DevCommand {
       "run",
       "dev",
       "--filter=@bb/app",
-      "--filter=@bb/server",
-      "--filter=@bb/host-daemon",
+      ...(sharedBackend
+        ? []
+        : ["--filter=@bb/server", "--filter=@bb/host-daemon"]),
       "--ui",
       "tui",
       "--concurrency",
@@ -134,11 +142,14 @@ function checkPortAvailable(check: PortAvailabilityCheck): Promise<void> {
 async function assertPortsAvailable(
   config: DevInstanceConfig,
   mode: DevLaunchMode,
+  sharedBackend = false,
 ): Promise<void> {
-  const checks: PortAvailabilityCheck[] = [
-    { label: "server", port: config.ports.serverPort },
-    { label: "host-daemon", port: config.ports.hostDaemonPort },
-  ];
+  const checks: PortAvailabilityCheck[] = sharedBackend
+    ? []
+    : [
+        { label: "server", port: config.ports.serverPort },
+        { label: "host-daemon", port: config.ports.hostDaemonPort },
+      ];
   if (mode === "vite") {
     checks.unshift({ label: "app", port: config.ports.appPort });
   }
@@ -153,34 +164,72 @@ async function resolveExistingRepoRoot(): Promise<string> {
 async function main(): Promise<void> {
   const mode = resolveDevLaunchMode(process.argv.slice(2));
   const resolvedRepoRoot = await resolveExistingRepoRoot();
-  const config = resolveCurrentDevInstanceConfig(resolvedRepoRoot);
+  let config = resolveCurrentDevInstanceConfig(resolvedRepoRoot);
+  const rootMigration = await migrateDevDataRoot({
+    homeDir: config.homeDir,
+    instanceId: config.instanceId,
+    output: process.stdout,
+  });
+  if (rootMigration.skippedReason === "legacy-dev-process-running") {
+    throw new Error(
+      "[dev] Legacy development data was found, but an old dev server or host-daemon is still running. Stop the old dev process and rerun pnpm dev to migrate it.",
+    );
+  }
   const migration = await migrateLegacyDevData({
     config,
     output: process.stdout,
   });
   if (migration.skippedReason === "legacy-dev-process-running") {
     throw new Error(
-      "[dev] Legacy ~/.bb-dev data was found, but an old dev server or host-daemon is still running. Stop the old dev process and rerun pnpm dev to migrate it.",
+      "[dev] Leftover files in the checkout data root were found, but an old dev server or host-daemon is still running. Stop the old dev process and rerun pnpm dev to migrate them.",
     );
   }
-  await assertPortsAvailable(config, mode);
-  process.stdout.write(`${formatConfig(config, mode)}\n`);
+  const shared =
+    mode === "vite"
+      ? await claimSharedRuntime({
+          dataDir: config.dataDir,
+          serverPort: config.ports.serverPort,
+          hostDaemonPort: config.ports.hostDaemonPort,
+          appPort: config.ports.appPort,
+        })
+      : null;
+  if (shared?.kind === "client") {
+    config = {
+      ...config,
+      serverUrl: `http://127.0.0.1:${shared.info.serverPort}`,
+      ports: {
+        ...config.ports,
+        serverPort: shared.info.serverPort,
+        hostDaemonPort: shared.info.hostDaemonPort,
+      },
+    };
+    process.stdout.write(
+      "[dev] Host daemon started by the shared runtime; starting only the Dev frontend.\n",
+    );
+  }
+  if (shared?.kind === "owner") releaseSharedRuntimeOnShutdown(shared);
+  try {
+    await assertPortsAvailable(config, mode, shared?.kind === "client");
+    process.stdout.write(`${formatConfig(config, mode)}\n`);
 
-  const command =
-    mode === "worktree"
-      ? createStartWorktreeCommand()
-      : createDevTurboCommand();
-  process.exitCode = await runScriptProcess({
-    args: command.args,
-    command: command.command,
-    cwd: config.repoRoot,
-    env: toDevLaunchProcessEnv({
-      baseEnv: process.env,
-      config,
-      mode,
-    }),
-    stdio: "inherit",
-  });
+    const command =
+      mode === "worktree"
+        ? createStartWorktreeCommand()
+        : createDevTurboCommand(shared?.kind === "client");
+    process.exitCode = await runScriptProcess({
+      args: command.args,
+      command: command.command,
+      cwd: config.repoRoot,
+      env: toDevLaunchProcessEnv({
+        baseEnv: process.env,
+        config,
+        mode,
+      }),
+      stdio: "inherit",
+    });
+  } finally {
+    await shared?.close();
+  }
 }
 
 if (

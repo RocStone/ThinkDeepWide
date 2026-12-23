@@ -1,13 +1,16 @@
 {
-  "appId": "dev.bb.desktop",
-  "productName": "bb",
-  "artifactName": "${productName}-${version}-${arch}.${ext}",
+  "appId": "com.thinkdeepwide.app",
+  "productName": "ThinkDeepWide",
+  "artifactName": "thinkdeepwide-${version}-${arch}.${ext}",
   "toolsets": {
     "appimage": "1.0.3"
   },
   "afterPack": "scripts/prepare-native-modules.cjs",
   "asar": true,
-  "asarUnpack": ["dist/bb-app-bridge.mjs", "node_modules/**"],
+  "asarUnpack": [
+    "dist/bb-app-bridge.mjs",
+    "node_modules/**"
+  ],
   "directories": {
     "buildResources": "assets",
     "output": "release"
@@ -16,19 +19,27 @@
     "assets/**",
     "dist/**",
     "node_modules/**",
+    "package.json",
+    "!**/*.map",
+    "!**/.turbo{,/**/*}",
+    "!node_modules/@bb{,/**/*}",
+    "!node_modules/bb-app/{src,scripts,test,tests}{,/**/*}",
+    "!node_modules/bb-app/*.ts",
+    "!node_modules/bb-app/tsconfig*.json",
     {
       "from": "node_modules/bb-app/server/dist/app-scaffold-template",
       "to": "node_modules/bb-app/server/dist/app-scaffold-template",
       "filter": ["**/*"]
-    },
-    "package.json",
-    "!**/*.map"
+    }
   ],
   "publish": [
     {
+      "provider": "github",
+      "owner": "RocStone",
+      "repo": "ThinkDeepWide",
       "channel": "latest",
-      "provider": "generic",
-      "url": "https://github.com/get-bb/bb/releases/download/desktop-latest/"
+      "private": false,
+      "releaseType": "release"
     }
   ],
   "mac": {
@@ -37,9 +48,13 @@
     "entitlementsInherit": "build/entitlements.mac.inherit.plist",
     "gatekeeperAssess": false,
     "hardenedRuntime": true,
-    "icon": "assets/icon.icns",
+    "icon": "assets/thinkdeepwide/ThinkDeepWide.icns",
     "identity": null,
     "notarize": false,
+    "signIgnore": [
+      "/bb-app/app/dist/.*\\.(?:br|gz)$",
+      "/Electron Framework\\.framework/(?:Versions/(?:A|Current)/)?Resources/.*\\.pak$"
+    ],
     "target": [
       {
         "target": "dmg",
@@ -53,12 +68,26 @@
   },
   "linux": {
     "category": "Development",
-    "executableName": "bb",
-    "icon": "assets/icon.png",
-    "target": [{ "target": "AppImage", "arch": ["x64"] }]
+    "executableName": "thinkdeepwide",
+    "icon": "assets/thinkdeepwide/icon-1024.png",
+    "target": [
+      {
+        "target": "AppImage",
+        "arch": ["x64"]
+      }
+    ]
   },
   "dmg": {
     "sign": false
   },
-  "npmRebuild": false
+  "npmRebuild": false,
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      }
+    ],
+    "icon": "assets/thinkdeepwide/icon-1024.png"
+  }
 }

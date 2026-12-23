@@ -61,6 +61,18 @@ describe("useSettingsNavState", () => {
     expect(result.current.hasUnknownSection).toBe(false);
   });
 
+  it("resolves the MCP section from its section route", () => {
+    const { result } = renderHook(() => useSettingsNavState(), {
+      wrapper: wrapperFor("/settings/mcp"),
+    });
+
+    expect(result.current.activeSection).toBe("mcp");
+    expect(result.current.hasUnknownSection).toBe(false);
+    expect(result.current.sections.map((section) => section.id)).toContain(
+      "mcp",
+    );
+  });
+
   it("shows the Machines section", () => {
     const { result } = renderHook(() => useSettingsNavState(), {
       wrapper: wrapperFor("/settings/machines"),

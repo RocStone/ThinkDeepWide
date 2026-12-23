@@ -28,6 +28,7 @@ import {
   environmentQueryKey,
   environmentWorkStatusQueryKey,
   environmentWorkStatusQueryKeyPrefix,
+  SIDEBAR_ACTIVE_THREADS_QUERY_KEY,
   SIDEBAR_NAVIGATION_QUERY_KEY,
   sidebarNavigationQueryKey,
   THREADS_QUERY_KEY,
@@ -206,6 +207,14 @@ export function isArchivedThreadListQueryKey(queryKey: QueryKey): boolean {
   return getArchivedThreadListFiltersFromQueryKey(queryKey) !== undefined;
 }
 
+function isSidebarActiveThreadsQueryKey(queryKey: QueryKey): boolean {
+  return (
+    queryKey.length === SIDEBAR_ACTIVE_THREADS_QUERY_KEY.length &&
+    queryKey[0] === SIDEBAR_ACTIVE_THREADS_QUERY_KEY[0] &&
+    queryKey[1] === SIDEBAR_ACTIVE_THREADS_QUERY_KEY[1]
+  );
+}
+
 export function getCachedThreadListQueryKeys(
   queryClient: QueryClient,
 ): QueryKey[] {
@@ -214,6 +223,7 @@ export function getCachedThreadListQueryKeys(
     queryKey: threadsQueryKey(),
   })) {
     if (
+      isSidebarActiveThreadsQueryKey(queryKey) ||
       getThreadListFiltersFromQueryKey(queryKey) !== undefined ||
       getArchivedThreadListFiltersFromQueryKey(queryKey) !== undefined
     ) {
@@ -260,6 +270,11 @@ export function getCachedGlobalThreadListInvalidationQueryKeys({
   for (const [queryKey] of queryClient.getQueriesData({
     queryKey: threadsQueryKey(),
   })) {
+    if (isSidebarActiveThreadsQueryKey(queryKey)) {
+      queryKeys.push(queryKey);
+      continue;
+    }
+
     const archivedFilters = getArchivedThreadListFiltersFromQueryKey(queryKey);
     if (
       archivedFilters !== undefined &&

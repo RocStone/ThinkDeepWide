@@ -326,6 +326,17 @@ describe("the AI service host binding", () => {
       outputSchema: { type: "object" },
       timeoutMs: 5_000,
     };
+    callPluginHost.mockResolvedValueOnce({
+      ok: true,
+      model: "acme-1",
+      value: { title: "Hello" },
+      usage: {
+        cachedInputTokens: 2,
+        inputTokens: 11,
+        outputTokens: 5,
+        totalTokens: 16,
+      },
+    });
     await expect(
       registration.completeInference(input, {
         hostId: "host-1",
@@ -335,6 +346,12 @@ describe("the AI service host binding", () => {
       ok: true,
       model: "acme-1",
       value: { title: "Hello" },
+      usage: {
+        cachedInputTokens: 2,
+        inputTokens: 11,
+        outputTokens: 5,
+        totalTokens: 16,
+      },
     });
     expect(callPluginHost).toHaveBeenCalledWith(
       expect.objectContaining({

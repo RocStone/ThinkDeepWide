@@ -65,6 +65,7 @@ import {
   threadStorageLocationQueryKey,
   threadStoragePathsForThreadQueryKeyPrefix,
   threadTimelineQueryKeyPrefix,
+  threadTimelineSnapshotQueryKeyPrefix,
 } from "../queries/query-keys";
 import { schedulePluginFrontendReconcile } from "../../lib/plugin-frontend-lazy";
 import {
@@ -845,7 +846,11 @@ function dirtyThreadTimelineQueries({
     eventTypes === undefined || eventTypes.includes("turn/completed");
   if (
     threadId !== undefined &&
-    !hasActiveQueries(queryClient, threadTimelineQueryKeyPrefix(threadId))
+    !hasActiveQueries(queryClient, threadTimelineQueryKeyPrefix(threadId)) &&
+    !hasActiveQueries(
+      queryClient,
+      threadTimelineSnapshotQueryKeyPrefix(threadId),
+    )
   ) {
     for (const queryKey of [...timelineQueryKeys, ...outlineQueryKeys]) {
       queryClient.invalidateQueries({ queryKey, refetchType: "none" });

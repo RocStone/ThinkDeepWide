@@ -96,6 +96,21 @@ describe("resolveConfiguredAcpAgents", () => {
     expect(resolved.warnings[1]).toContain('built-in provider "acp-cursor"');
   });
 
+  it("does not let stale custom config restore the retired official Grok provider", () => {
+    const resolved = resolveConfiguredAcpAgents({
+      settingValue: JSON.stringify([
+        { id: "grok", displayName: "Grok Build", command: "grok" },
+      ]),
+      legacyEntries: [],
+      reservedProviderIds: reserved,
+      shippedAgents: KNOWN_ACP_AGENTS,
+    });
+
+    expect(resolved.agents).toEqual([]);
+    expect(resolved.warnings).toHaveLength(1);
+    expect(resolved.warnings[0]).toContain('built-in provider "acp-grok"');
+  });
+
   it("accepts an entry that overrides an installed-only known agent", () => {
     const resolved = resolveConfiguredAcpAgents({
       settingValue: JSON.stringify([
@@ -173,24 +188,37 @@ describe("a configured entry that replaces a shipped agent", () => {
 
   it("inherits the shipped agent's roots, with their options, and its resolver", async () => {
     const resolved = replacing({
-      id: "grok",
-      displayName: "Grok (private)",
-      command: "/opt/grok-private",
+      id: "opencode",
+      displayName: "opencode (private)",
+      command: "/opt/opencode-private",
     });
     const agent = onlyAgent(resolved);
-    const grok = shipped("acp-grok");
+    const opencode = shipped("acp-opencode");
 
     expect(resolved.warnings).toEqual([]);
-    expect(agent.launch.command).toBe("/opt/grok-private");
-    expect(agent.launch.nativeSkillRoots).toEqual(grok.launch.nativeSkillRoots);
-    expect(agent.nativeRootsResolver).toBe(grok.nativeRootsResolver);
+    expect(agent.launch.command).toBe("/opt/opencode-private");
+    expect(agent.launch.nativeSkillRoots).toEqual(
+      opencode.launch.nativeSkillRoots,
+    );
+    expect(agent.nativeRootsResolver).toBe(opencode.nativeRootsResolver);
 
     const declaration = acpProviderDeclaration(agent);
     expect(declaration.experimental_nativeSkillRoots).toEqual({
-      user: [{ path: ".agents/skills", recursive: true }],
+      user: [
+        {
+          path: ".claude/skills",
+          skipIfManifest: ".claude-plugin/plugin.json",
+        },
+        ".agents/skills",
+      ],
       project: [
-        { path: ".grok/skills", recursive: true, ancestors: true },
-        { path: ".agents/skills", recursive: true, ancestors: true },
+        { path: ".opencode/skills", ancestors: true },
+        {
+          path: ".claude/skills",
+          skipIfManifest: ".claude-plugin/plugin.json",
+          ancestors: true,
+        },
+        { path: ".agents/skills", ancestors: true },
       ],
     });
     expect(declaration.experimental_resolvesNativeRoots).toBe(true);
@@ -203,16 +231,16 @@ describe("a configured entry that replaces a shipped agent", () => {
       env: {},
     });
     expect(answer.skills?.map((root) => root.path)).toContain(
-      path.join(homeDir, ".grok", "skills"),
+      path.join(homeDir, ".config", "opencode", "skills"),
     );
   });
 
   it("keeps the entry's own roots over the shipped ones and still resolves", () => {
     const agent = onlyAgent(
       replacing({
-        id: "grok",
-        displayName: "Grok (private)",
-        command: "/opt/grok-private",
+        id: "opencode",
+        displayName: "opencode (private)",
+        command: "/opt/opencode-private",
         nativeSkillRoots: { user: [".private/skills"], project: [] },
       }),
     );
@@ -222,7 +250,7 @@ describe("a configured entry that replaces a shipped agent", () => {
       project: [],
     });
     expect(agent.nativeRootsResolver).toBe(
-      shipped("acp-grok").nativeRootsResolver,
+      shipped("acp-opencode").nativeRootsResolver,
     );
     const declaration = acpProviderDeclaration(agent);
     expect(declaration.experimental_nativeSkillRoots).toEqual({

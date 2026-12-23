@@ -15,6 +15,7 @@ import {
   type ThreadListEntry,
 } from "@bb/domain";
 import type {
+  ChangedMessage,
   SidebarBootstrapResponse,
   TerminalSession,
 } from "@bb/server-contract";
@@ -92,6 +93,7 @@ import {
   readThreadHandoffCreateSeedFromLocationState,
 } from "@bb/client-core";
 import { useNavigateToThreadAfterCreatePreference } from "@/lib/root-compose-create-preference";
+import { wsManager } from "@/lib/ws";
 import {
   readInitialPromptFromSearch,
   stripInitialPromptFromSearch,
@@ -327,6 +329,22 @@ export function shouldNavigateAfterThreadCreate({
   return isForkDraft || navigateToThreadAfterCreate;
 }
 
+/**
+ * The create request stays open until the first provider dispatch finishes.
+ * The server publishes `thread-created` as soon as the row exists, which is
+ * what the sidebar already shows. Open that thread immediately.
+ */
+export function threadIdToOpenWhileCreateIsInFlight(
+  message: ChangedMessage,
+  projectId: string,
+): string | null {
+  if (message.entity !== "thread" || message.id === undefined) return null;
+  if (!message.changes.includes("thread-created")) return null;
+  const eventProjectId = message.metadata?.projectId;
+  if (eventProjectId !== undefined && eventProjectId !== projectId) return null;
+  return message.id;
+}
+
 function readForkThreadCreateSeedFromLocationState(
   state: unknown,
 ): ForkThreadCreateSeed | null {
@@ -555,19 +573,44 @@ export function RootComposeView() {
               serviceTier: request.serviceTier,
             });
       if (createRequest === null) return;
-      const thread = await createThread.mutateAsync(
-        sendAt === undefined ? createRequest : { ...createRequest, sendAt },
-      );
-      setLastCreatedThreadId(thread.id);
-      setForkSeed(null);
-      setRootComposeSectionId(null);
-      if (shouldNavigateToCreatedThread) {
-        navigate(
-          getThreadRoutePath({
-            projectId: thread.projectId,
-            threadId: thread.id,
-          }),
+      let openedThreadId: string | null = null;
+      const stopWatchingForCreatedThread = shouldNavigateToCreatedThread
+        ? wsManager.onChanged((message) => {
+            if (openedThreadId !== null) return;
+            const threadId = threadIdToOpenWhileCreateIsInFlight(
+              message,
+              createRequest.projectId,
+            );
+            if (threadId === null) return;
+            openedThreadId = threadId;
+            navigate(
+              getThreadRoutePath({
+                projectId: createRequest.projectId,
+                threadId,
+              }),
+            );
+          })
+        : null;
+      try {
+        const thread = await createThread.mutateAsync(
+          sendAt === undefined ? createRequest : { ...createRequest, sendAt },
         );
+        setLastCreatedThreadId(thread.id);
+        setForkSeed(null);
+        setRootComposeSectionId(null);
+        if (
+          shouldNavigateToCreatedThread &&
+          openedThreadId !== thread.id
+        ) {
+          navigate(
+            getThreadRoutePath({
+              projectId: thread.projectId,
+              threadId: thread.id,
+            }),
+          );
+        }
+      } finally {
+        stopWatchingForCreatedThread?.();
       }
     },
     [
@@ -1943,6 +1986,11 @@ function RootComposeSurface({
       onCreate: quickCreateProject.openCreateDialog,
       disabled:
         !quickCreateProject.isAvailable || quickCreateProject.isCreating,
+      isCreating: quickCreateProject.isCreating,
+    },
+    createRemoteProject: {
+      onCreate: quickCreateProject.openCreateRemoteDialog,
+      disabled: quickCreateProject.isCreating || undefined,
       isCreating: quickCreateProject.isCreating,
     },
     onRequestMachineSetup: handleRequestMachineSetup,

@@ -182,10 +182,10 @@ const retriesInFlight = new Set<string>();
  * a rate-limit window respects a limiter that is at capacity instead of jumping
  * the queue. What the attempt carries is `retryInput` and `retryExecution` decide.
  */
-export async function retryFailedTurn(
+export function prepareFailedTurnRetry(
   deps: TurnRetryDeps,
   args: RetryFailedTurnArgs,
-): Promise<RetryTurnResponse> {
+) {
   const { request, thread } = args;
   const failed = requireFailedTurn(deps, {
     thread,
@@ -204,19 +204,33 @@ export async function retryFailedTurn(
       `Turn ${originalRequestId} already has a retry waiting on thread ${thread.id}.`,
     );
   }
+  return {
+    failed,
+    chain,
+    originalRequestId,
+    inFlightKey,
+    payload: {
+      mode: "queue-if-active" as const,
+      ...retryInput(deps, { threadId: thread.id, failed }),
+      ...retryExecution(failed),
+      ...(request.sendAt === null ? {} : { sendAt: request.sendAt }),
+    },
+  };
+}
+
+export async function retryFailedTurn(
+  deps: TurnRetryDeps,
+  args: RetryFailedTurnArgs,
+): Promise<RetryTurnResponse> {
+  const { request, thread } = args;
+  const { chain, originalRequestId, inFlightKey, payload } =
+    prepareFailedTurnRetry(deps, args);
   retriesInFlight.add(inFlightKey);
   try {
     const attempt = chain.attemptNumber + 1;
     const outcome = await attemptDispatch(deps, {
       thread,
-      payload: {
-        // A retry never steers: it re-runs a turn, so a thread that is busy
-        // again is something to wait behind rather than to interrupt.
-        mode: "queue-if-active",
-        ...retryInput(deps, { threadId: thread.id, failed }),
-        ...retryExecution(failed),
-        ...(request.sendAt === null ? {} : { sendAt: request.sendAt }),
-      },
+      payload,
       source: { kind: "inline" },
       queuePayload: {
         kind: "retry",

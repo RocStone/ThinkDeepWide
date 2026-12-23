@@ -21,6 +21,7 @@ import {
   systemExecutionOptionsQueryKey,
   systemProvidersQueryKey,
   threadTimelineQueryKey,
+  threadTimelineSnapshotQueryKey,
   threadTimelineTurnSummaryDetailsQueryKey,
 } from "../queries/query-keys";
 import {
@@ -73,6 +74,8 @@ describe("general settings mutation", () => {
     const { queryClient, wrapper } = createQueryClientTestHarness();
     const configKey = systemConfigQueryKey();
     const timelineKey = threadTimelineQueryKey("thread-1");
+    const snapshotKey = threadTimelineSnapshotQueryKey("thread-1", 12);
+    const liveSnapshotKey = threadTimelineSnapshotQueryKey("thread-1", null);
     const summaryKey = threadTimelineTurnSummaryDetailsQueryKey({
       threadId: "thread-1",
       turnId: "turn-1",
@@ -87,6 +90,8 @@ describe("general settings mutation", () => {
     const providersKey = systemProvidersQueryKey();
     queryClient.setQueryData(configKey, systemConfig());
     queryClient.setQueryData(timelineKey, {});
+    queryClient.setQueryData(snapshotKey, {});
+    queryClient.setQueryData(liveSnapshotKey, {});
     queryClient.setQueryData(summaryKey, {});
     queryClient.setQueryData(executionOptionsKey, { models: ["cached"] });
     queryClient.setQueryData(providersKey, [{ id: "claude-code" }]);
@@ -105,6 +110,10 @@ describe("general settings mutation", () => {
     expect(queryClient.getQueryState(configKey)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(timelineKey)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(summaryKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(snapshotKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(liveSnapshotKey)?.isInvalidated).toBe(
+      true,
+    );
     expect(queryClient.getQueryState(executionOptionsKey)?.isInvalidated).toBe(
       false,
     );

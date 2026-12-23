@@ -1,302 +1,107 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/e40bda56-54a4-47f8-a417-6bbadf2e5b40">
-    <source media="(prefers-color-scheme: light)" srcset="https://github.com/user-attachments/assets/4d9d02fb-c179-449b-a38a-041955143232">
-    <img alt="bb" src="https://github.com/user-attachments/assets/4d9d02fb-c179-449b-a38a-041955143232" width="128">
-  </picture>
-</p>
+# ThinkDeepWide
 
-# bb
+ThinkDeepWide is an open-source, MIT-licensed desktop and web workbench for branching AI coding conversations into navigable trees. It is built on top of [get-bb/bb](https://github.com/get-bb/bb) (MIT License) and keeps a clean upstream base at commit `7d5de7301544de3073996b4f8a8c33b311ecb2db`.
 
-[![npm version](https://img.shields.io/npm/v/bb-app.svg)](https://www.npmjs.com/package/bb-app)
-[![Join Discord](https://img.shields.io/badge/Discord-Join%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/kvBU6tJhcJ)
+Currently verified platforms are macOS Desktop and Linux x86_64 SSH hosts. Native Windows foundations exist in the repository but have not been verified end-to-end on Windows hardware.
 
-bb is an agentic IDE that builds itself. It can control, customize, and automate
-itself, laying the groundwork for your own software factory.
+Telemetry is disabled by default (`DEFAULT_BB_TELEMETRY = false`, `DEFAULT_BB_POSTHOG_API_KEY = ""`).
 
-Every surface — the desktop app, web app, CLI, and HTTP API — is a first-class
-way to drive bb. Work runs in threads you can follow live, steer at any point,
-or hand off to another agent.
+## Key Features
 
-> [!NOTE]
-> bb is in active development. Core architecture is stable, but workflows
-> and surfaces are still evolving.
+- **Branching conversation trees:** Continue from any historical node to run concurrent branches while separating logical tree nodes from underlying provider execution threads.
+- **Reference-backed lineage:** Child executions store only their own suffix and reference the exact ancestor truncation point.
+- **Node knowledge & memory:** Automatic summaries, editable labels and notes, explicit cross-node `@` references, and bounded Node Memory tools for agents.
+- **Export workflows:** Copy the selected root-to-node Markdown path, export a whole tree without duplicating shared ancestors, or export native Codex/Grok sessions.
+- **Unified host routing:** Drive local and SSH remote hosts through a single Server and Host Daemon architecture.
+- **Local-first & open source:** No account login, licensing gate, or commercial runtime required to build or run from source.
 
-<p align="center">
-  <img alt="bb desktop app showing a code review thread, dispatch panel, and task board" src="assets/app-screenshot.png" width="800">
-</p>
+## Repository Layout
 
-## Use bb
+This repository contains the desktop app, web UI, server, host daemon, CLI, built-in plugins, and developer tooling:
 
-### Download the desktop app
+| Path | Description |
+| --- | --- |
+| `apps/app`, `apps/server`, `apps/host-daemon`, `apps/desktop`, `apps/cli` | Core workbench application, server, host daemon, Electron shell, and `tdw` CLI |
+| `packages/` | Shared contracts, database schema (`packages/db`), config (`packages/config`), runtime, and SDK |
+| `plugins/` | Built-in plugins including `chat-tree` and provider adapters |
+| `engines/` | Instructions for building companion Codex and Grok engines |
+| `docs/` | Architecture, product specifications, reference docs, and contributor guides |
+| `website/` | Bilingual static website (EN `/` + ZH `/zh/`), Privacy Policy, GitHub Releases download card, and optional release-update subscription UI |
+| `cloud/` | Optional, self-hostable Cloudflare Workers + D1 + AWS SES/SNS release-update email subscription service (opt-in only; not required by the desktop app) |
 
-The recommended way to start using bb is the desktop app:
+## Companion Engines
 
-**[Download the latest desktop app](https://github.com/get-bb/bb/releases/tag/desktop-latest)**
+Modified, capability-gate-free engines live in sibling repositories:
 
-The desktop app supports macOS on Apple Silicon (arm64). The Linux x64 AppImage
-is alpha: expect problems, and please report them. Intel Mac users should run bb
-with `npx` instead. On Windows, run bb inside
-[WSL2 (Windows Subsystem for Linux)](https://learn.microsoft.com/windows/wsl/install):
-install WSL2 first, then run the same `npx` command below from your WSL2 (Linux)
-shell. Native Windows PowerShell and CMD are not supported.
+| Engine | Repository | Runtime Entry |
+| --- | --- | --- |
+| Codex | [RocStone/thinkdeepwide-engine-codex](https://github.com/RocStone/thinkdeepwide-engine-codex) | `codex-app-server` |
+| Grok | [RocStone/thinkdeepwide-engine-grok](https://github.com/RocStone/thinkdeepwide-engine-grok) | `xai-grok-pager agent stdio` |
 
-Early adopters can install
-**[bb Nightly](https://github.com/get-bb/bb/releases/tag/desktop-nightly)**
-alongside the stable desktop app. It has a separate application identity,
-yellow icon, and auto-update feed.
+The launcher automatically discovers sibling checkouts at `../thinkdeepwide-engine-codex` and `../thinkdeepwide-engine-grok`. You can override binary paths at runtime with `BB_CODEX_APP_SERVER_PATH` and `BB_GROK_CLI_PATH`. See [engines/README.md](engines/README.md) for build instructions.
 
-### Or run it anywhere with npx
+Users authenticate providers directly with their own credentials. Never commit or copy `auth.json`, API keys, or session databases.
 
-```bash
-npx bb-app@latest
-```
+## Getting Started from Source
 
-Then open `http://localhost:38886`.
+Prerequisites:
 
-To run the newest automated build instead:
+- Git
+- Node.js matching [`.nvmrc`](.nvmrc)
+- pnpm matching `packageManager` in [`package.json`](package.json)
 
 ```bash
-npx bb-app@nightly
+git clone https://github.com/RocStone/ThinkDeepWide.git
+cd ThinkDeepWide
+COREPACK_ENABLE_DOWNLOAD_PROMPT=0 pnpm install
+COREPACK_ENABLE_DOWNLOAD_PROMPT=0 scripts/dev-node pnpm run prepare
+COREPACK_ENABLE_DOWNLOAD_PROMPT=0 scripts/dev-node pnpm dev
 ```
 
-npm 12 and later block dependency install scripts by default. bb needs those
-scripts to build its native add-ons. If your npm version is 12 or later, allow
-the scripts for the install:
+On macOS, launch the development desktop shell against the shared checkout runtime:
 
 ```bash
-npx --allow-scripts=better-sqlite3,node-pty,@parcel/watcher bb-app@latest
+scripts/bb-dev-app ensure --desktop
 ```
 
-Or set the policy once for all global installs:
+On Windows (experimental source foundation), run:
+
+```powershell
+node scripts/dev-node.mjs pnpm dev
+node scripts/dev-node.mjs pnpm --filter @bb/desktop dev
+```
+
+## Local macOS Packaging (Unsigned / Ad-hoc)
+
+You can build a local macOS app bundle without an Apple Developer ID certificate or notarization secrets. Bundled engines are optional; when omitted, the app falls back to `BB_CODEX_APP_SERVER_PATH`, `BB_GROK_CLI_PATH`, or `PATH`.
 
 ```bash
-npm config set allow-scripts=better-sqlite3,node-pty,@parcel/watcher --location=user
+COREPACK_ENABLE_DOWNLOAD_PROMPT=0 scripts/dev-node pnpm exec turbo run build --filter=bb-app --filter=@bb/desktop
+CSC_IDENTITY_AUTO_DISCOVERY=false COREPACK_ENABLE_DOWNLOAD_PROMPT=0 scripts/dev-node node apps/desktop/scripts/run-electron-builder.mjs --mac --dir --arm64 --publish never
 ```
 
-bb uses the provider CLI you already have authenticated.
+Packaged desktop identity uses `com.thinkdeepwide.app` (with `.dev` and `.nightly` suffixes for dev and nightly channels). User data lives under `~/.thinkdeepwide` (`~/.thinkdeepwide-dev` and `~/.thinkdeepwide-nightly` for dev/nightly).
 
-For install requirements, provider setup, configuration, and package-focused
-docs, start with
-[`packages/bb-app`](./packages/bb-app/README.md).
-
-### Telemetry
-
-Production runs (the desktop app and `npx bb-app`) send anonymous usage
-telemetry (app starts, thread creation counts, user message counts, and plugin
-installs) to help us understand adoption. Identification is a random per-install
-id stored in your data dir — no user, host, project, workspace, or message
-content is ever attached. Plugin install events name only public plugins
-(bundled plugins and `bb-community` marketplace entries); installs from a local
-path, a private git or npm source, or a third-party marketplace report no name. Development/source runs never send. Opt out any run with
-`BB_TELEMETRY=false`. See
-[`apps/server/src/services/system/telemetry.ts`](./apps/server/src/services/system/telemetry.ts).
-
-## Development
-
-Use the development loop when working on bb itself:
+## Verification Commands
 
 ```bash
-pnpm dev
+COREPACK_ENABLE_DOWNLOAD_PROMPT=0 scripts/dev-node pnpm run build
+COREPACK_ENABLE_DOWNLOAD_PROMPT=0 scripts/dev-node pnpm run typecheck
+COREPACK_ENABLE_DOWNLOAD_PROMPT=0 scripts/dev-node pnpm run lint
+COREPACK_ENABLE_DOWNLOAD_PROMPT=0 scripts/dev-node pnpm run test
+COREPACK_ENABLE_DOWNLOAD_PROMPT=0 scripts/dev-node pnpm run test:integration
+node scripts/check-docs.mjs
 ```
 
-That starts the Vite app and proxies API and WebSocket traffic to a separate
-dev server. The launcher prints the actual ports at startup. Each checkout gets
-a data directory under
-`~/.bb-dev/<checkout-instance>/` and deterministic high ports derived from the
-checkout path. The checkout instance id is the sanitized path to the checkout,
-relative to your home directory, plus a short hash suffix. Separate worktrees
-can run alongside each other and the packaged `npx bb-app@latest` instance.
+## Documentation & Contributing
 
-To test the production bundle and serving path without switching to production
-data or ports, use:
+- Documentation index: [docs/README.md](docs/README.md)
+- Contributing guide: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Security policy: [SECURITY.md](SECURITY.md)
+- Architecture overview: [docs/thinkdeepwide-architecture.md](docs/thinkdeepwide-architecture.md)
+- Release changelog: [CHANGELOG.md](CHANGELOG.md)
+- Upstream changelog: [UPSTREAM_CHANGELOG.md](UPSTREAM_CHANGELOG.md)
 
-```bash
-pnpm start:worktree
-```
+## License & Attribution
 
-This builds the same optimized frontend and runtime artifacts as `pnpm start`,
-then serves the app from the BB server on the checkout-specific dev server port.
-It keeps the normal checkout-specific dev data directory and host-daemon port.
-There is no Vite dev server or hot reload in this mode; rerun the command after
-source changes. As with `pnpm dev`, worktree starts do not send telemetry.
-
-To run that same source dev server with the Electron desktop shell:
-
-```bash
-pnpm dev:desktop
-```
-
-This uses `scripts/bb-dev-app current --desktop`, which stops stale launcher
-sessions, checks dependencies and native modules, starts the source dev server,
-then opens the desktop shell against that dev app. The launcher prints the web
-URL but does not open a browser unless you pass `--open`.
-
-To use the dev app from another machine over Tailscale, run `pnpm dev`, note the
-printed app port, and publish the loopback Vite listener:
-
-```bash
-tailscale serve --bg --https=443 http://127.0.0.1:<app-port>
-```
-
-Then open `https://<machine>.<tailnet>.ts.net`. Source dev binds both the Vite
-app and main server to loopback by default; Vite continues to proxy API and
-WebSocket traffic.
-
-For direct access at `http://<tailscale-ip>:<app-port>` instead, run:
-
-```bash
-pnpm dev:remote
-```
-
-This binds the Vite app and main server to all IPv4 interfaces. The remote
-browser must be able to reach both the printed app and server ports for realtime
-updates. The server API is unauthenticated and permits command execution and
-file reads, so use this only behind a trusted network boundary and restrict the
-ports to Tailscale traffic with the host firewall when the LAN is not trusted.
-
-To access the production-style worktree server directly from another machine,
-run:
-
-```bash
-pnpm start:worktree-remote
-```
-
-This uses the same checkout-specific data directory and ports as
-`pnpm start:worktree`, but binds its single server listener to all IPv4
-interfaces. The server API is unauthenticated and permits command execution and
-file reads, so use it only behind a trusted network boundary and restrict the
-port to Tailscale traffic with the host firewall when the LAN is not trusted.
-
-To use the component storybook from another machine, run:
-
-```bash
-pnpm storybook
-```
-
-Ladle binds to all interfaces and configures its HMR WebSocket to use the
-browser's current host instead of `localhost`. Do not run `pnpm storybook` on an
-untrusted network.
-
-Development behavior is intentionally split:
-
-- the app hot reloads itself
-- the server does not hot reload
-- the host daemon does not hot reload
-
-When you want the server and host daemon to pick up the latest build output, use:
-
-```bash
-pnpm dev:restart
-pnpm dev:restart-server
-pnpm dev:restart-host-daemon
-```
-
-These rebuild first, then restart only the targeted stateful services.
-
-To run a production-mode build from a source checkout:
-
-```bash
-pnpm start
-```
-
-That builds only the app, server, and host-daemon runtime artifacts, then runs
-the launcher directly against those workspace outputs. Use the `bb-app`
-tarball smoke task when validating the published `npx bb-app@latest` package
-layout.
-
-```bash
-pnpm bb --help            # built CLI, targets the default/prod instance
-pnpm reset                # clear production state
-
-pnpm bb:dev --help        # source CLI, targets this checkout's dev instance
-pnpm reset:dev            # clear this checkout's dev state
-
-pnpm reset:all            # clear both production and dev states
-```
-
-These reset commands prompt for confirmation before deleting anything.
-
-## Repository Overview
-
-See [Repository overview](docs/repository-overview.md) for the monorepo package and app map.
-
-## System Overview
-
-See [System overview](docs/system-overview.md) for runtime architecture, data model, and component boundaries.
-
-## Further Reading
-
-- [Vision](docs/VISION.md)
-- [Platform support](docs/platform-support.md)
-- [Configuration](docs/configuration.md)
-- [Using bb on multiple devices](docs/multiple-devices.md)
-- [Worktrees and setup scripts](docs/worktrees.md)
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines.
-
-## Troubleshooting
-
-### `Could not locate the bindings file`
-
-bb uses native add-ons, for example `better-sqlite3` and `@parcel/watcher`. npm
-downloads or builds those binaries in a package install script. If npm does not
-run install scripts, the binaries are absent. bb then stops at startup with this
-error:
-
-```
-Error: Could not locate the bindings file. Tried:
- → .../node_modules/better-sqlite3/build/better_sqlite3.node
-```
-
-There are two usual causes.
-
-The first cause is npm 12 or later. Since npm 12, npm blocks dependency install
-scripts by default and prints
-`npm warn install-scripts N packages had install scripts blocked`. Name bb's
-native add-ons in `--allow-scripts` to let this one command run their install
-scripts:
-
-```bash
-npx --allow-scripts=better-sqlite3,node-pty,@parcel/watcher bb-app@latest
-```
-
-For a permanent install with the same setting, use:
-
-```bash
-npm install -g --allow-scripts=better-sqlite3,node-pty,@parcel/watcher bb-app
-bb-app
-```
-
-To allow them for all global installs on this machine, run
-`npm config set allow-scripts=better-sqlite3,node-pty,@parcel/watcher --location=user`.
-npm 10 and 11 accept or ignore the flag, so it is safe on every supported Node.
-
-The second cause is `ignore-scripts=true` in your `~/.npmrc`. Set the
-`npm_config_ignore_scripts` environment variable to let this one command run its
-install scripts:
-
-```bash
-npm_config_ignore_scripts=false npx bb-app@latest
-```
-
-For a permanent install with the same setting, use:
-
-```bash
-npm_config_ignore_scripts=false npm install -g bb-app
-bb-app
-```
-
-The environment variable applies to that one command only. Keep
-`ignore-scripts=true` in your `~/.npmrc` if you want it for security.
-
-The same error has other causes. A Node.js major-version change after the
-install causes it. A copy of `node_modules` from a different operating system,
-CPU architecture, or libc variant also causes it. To recover, install the
-package again, or run `npm rebuild better-sqlite3`.
-
-## Acknowledgements
-
-<a href="https://blacksmith.sh"><img src="assets/blacksmith-ci.png" alt="CI powered by Blacksmith" width="400"></a>
+ThinkDeepWide is released under the [MIT License](LICENSE). Original work is copyright Michael Yong (`get-bb/bb`); ThinkDeepWide modifications are copyright ThinkDeepWide Contributors.

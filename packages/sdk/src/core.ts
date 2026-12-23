@@ -3,9 +3,17 @@ import {
   createEnvironmentsArea,
   type EnvironmentsArea,
 } from "./areas/environments.js";
+import {
+  createComputerUseArea,
+  type ComputerUseArea,
+} from "./areas/computer-use.js";
 import { createFilesArea, type FilesArea } from "./areas/files.js";
 import type { GuideArea } from "./areas/guide.js";
 import { createHostsArea, type HostsArea } from "./areas/hosts.js";
+import {
+  createSshConnectionsArea,
+  type SshConnectionsArea,
+} from "./areas/ssh-connections.js";
 import { createProjectsArea, type ProjectsArea } from "./areas/projects.js";
 import { createProvidersArea, type ProvidersArea } from "./areas/providers.js";
 import { createPluginsArea, type PluginsArea } from "./areas/plugins.js";
@@ -15,6 +23,7 @@ import { createStatusArea, type StatusArea } from "./areas/status.js";
 import { createSkillsArea, type SkillsArea } from "./areas/skills.js";
 import { createThemeArea, type ThemeArea } from "./areas/theme.js";
 import { createSystemArea, type SystemArea } from "./areas/system.js";
+import { createMcpArea, type McpArea } from "./areas/mcp.js";
 import { createTerminalsArea, type TerminalsArea } from "./areas/terminals.js";
 import { createThreadsArea, type ThreadsArea } from "./areas/threads.js";
 import {
@@ -35,9 +44,12 @@ export interface CreateBbSdkWithGuideArgs extends CreateBbSdkArgs {
 }
 
 export interface BbSdkAreas extends BbRealtime {
+  computerUse: ComputerUseArea;
   environments: EnvironmentsArea;
   files: FilesArea;
   hosts: HostsArea;
+  mcp: McpArea;
+  sshConnections: SshConnectionsArea;
   projects: ProjectsArea;
   plugins: PluginsArea;
   providers: ProvidersArea;
@@ -64,9 +76,12 @@ export function createBbSdk(
     transport: args.transport,
   });
   const areas: BbSdkAreas = {
+    computerUse: createComputerUseArea(sdkContext),
     environments: createEnvironmentsArea(sdkContext),
     files: createFilesArea(sdkContext),
     hosts: createHostsArea(sdkContext),
+    mcp: createMcpArea(sdkContext),
+    sshConnections: createSshConnectionsArea(sdkContext),
     subscribe(args) {
       return realtime.subscribe(args);
     },

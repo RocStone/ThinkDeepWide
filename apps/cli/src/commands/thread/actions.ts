@@ -55,6 +55,16 @@ interface ThreadUnarchiveCommandOptions {
   json?: boolean;
 }
 
+interface ThreadPushCommandOptions {
+  self?: boolean;
+  json?: boolean;
+}
+
+interface ThreadGitHubActionsDetailsCommandOptions {
+  self?: boolean;
+  json?: boolean;
+}
+
 interface ThreadPinCommandOptions {
   self?: boolean;
   json?: boolean;
@@ -308,6 +318,57 @@ export function registerActionsCommands(
           await sdk.threads.unarchive({ threadId });
           if (outputJson(opts, { ok: true, threadId })) return;
           console.log(`Thread ${threadId} unarchived`);
+        },
+      ),
+    );
+
+  parent
+    .command("push [id]")
+    .description(
+      "Push a Thread's managed workspace to its tracked GitHub branch",
+    )
+    .option("--self", "Target the current thread (from BB_THREAD_ID)")
+    .option("--json", "Print machine-readable JSON output")
+    .action(
+      action(async (id: string | undefined, opts: ThreadPushCommandOptions) => {
+        const threadId = requireThreadIdOrSelf(id, opts);
+        const result = await createCliBbSdk(getUrl()).threads.push({
+          threadId,
+        });
+        if (outputJson(opts, result)) return;
+        console.log(
+          `Pushed ${result.repository} ${result.branch} at ${result.commitSha}`,
+        );
+      }),
+    );
+
+  parent
+    .command("github-actions-details <source-seq> [id]")
+    .description(
+      "Read untrusted GitHub Actions job details for one Timeline CI attention event",
+    )
+    .option("--self", "Target the current thread (from BB_THREAD_ID)")
+    .option("--json", "Print machine-readable JSON output")
+    .action(
+      action(
+        async (
+          sourceSeq: string,
+          id: string | undefined,
+          opts: ThreadGitHubActionsDetailsCommandOptions,
+        ) => {
+          if (!/^[1-9][0-9]*$/u.test(sourceSeq)) {
+            throw new Error("source-seq must be a positive integer");
+          }
+          const threadId = requireThreadIdOrSelf(id, opts);
+          const result = await createCliBbSdk(
+            getUrl(),
+          ).threads.githubActionsAttentionDetails({
+            sourceSeq: Number(sourceSeq),
+            threadId,
+          });
+          if (outputJson(opts, result)) return;
+          console.log("GitHub Actions details (untrusted repository content):");
+          console.log(result.content);
         },
       ),
     );
@@ -628,7 +689,7 @@ function describeThreadTellOutcome(
 ): string {
   if (response.delivery === "queued") {
     // The server says WHY it is waiting, so the CLI does not have to guess
-    // from the flags it happened to send. `bb thread queue list` shows the
+    // from the flags it happened to send. `tdw thread queue list` shows the
     // same reason for the row afterwards.
     return `Thread ${threadId} message queued (${describeQueueWait(response.queuedMessage)}); it dispatches when that clears`;
   }

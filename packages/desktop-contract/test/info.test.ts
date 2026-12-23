@@ -40,6 +40,27 @@ describe("bbDesktopInfoSchema", () => {
     ).toBe(true);
   });
 
+  it("accepts only non-negative safe integer update cache sizes", () => {
+    expect(
+      bbDesktopInfoSchema.safeParse({
+        ...baseInfo,
+        cachedUpdateBytes: 1024,
+      }).success,
+    ).toBe(true);
+    expect(
+      bbDesktopInfoSchema.safeParse({
+        ...baseInfo,
+        cachedUpdateBytes: -1,
+      }).success,
+    ).toBe(false);
+    expect(
+      bbDesktopInfoSchema.safeParse({
+        ...baseInfo,
+        cachedUpdateBytes: 1.5,
+      }).success,
+    ).toBe(false);
+  });
+
   it("rejects win32", () => {
     expect(
       bbDesktopInfoSchema.safeParse({

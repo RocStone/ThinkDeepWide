@@ -164,7 +164,7 @@ async function tokenAuthProblem(
       status: 401,
       error:
         'missing or invalid plugin token — send it as the "x-bb-plugin-token" header ' +
-        "or ?token=; print it with `bb plugin token " +
+        "or ?token=; print it with `tdw plugin token " +
         `${id}\``,
     };
   }

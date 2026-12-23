@@ -1,6 +1,10 @@
 import { chmod, cp, readdir, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { build } from "esbuild";
+import {
+  javaScriptBuildOptions,
+  writeJavaScriptBuildManifest,
+} from "./javascript-build-profile.mjs";
 
 const NODE_ESM_REQUIRE_BANNER = [
   'import { createRequire as __createRequire } from "node:module";',
@@ -172,15 +176,20 @@ export async function pruneUnreferencedChunks({ chunkDir, entry }) {
 
 export async function buildNodeEsmEntry({
   cleanDist,
+  define = {},
   entryPoint,
   executable = false,
   external = [],
   outfile,
   packageRoot,
-  sourcemap = true,
+  sourcemap,
   splitting = false,
   target = "node22",
 }) {
+  const buildOptions = javaScriptBuildOptions();
+  if (buildOptions.minify && sourcemap) {
+    throw new Error("Release JavaScript builds cannot emit source maps");
+  }
   const split = splitting ? splitOutputOptions(outfile) : null;
   if (cleanDist) {
     await rm(path.join(packageRoot, "dist"), { force: true, recursive: true });
@@ -194,18 +203,19 @@ export async function buildNodeEsmEntry({
   }
 
   await build({
+    ...buildOptions,
     banner: {
       js: NODE_ESM_REQUIRE_BANNER,
     },
     bundle: true,
+    define,
     conditions: ["source"],
     entryPoints: [entryPoint],
     external: [...createNativeExternalPatterns(), ...external],
     format: "esm",
-    legalComments: "none",
     ...(split ? split.esbuild : { outfile }),
     platform: "node",
-    sourcemap,
+    ...(sourcemap === undefined ? {} : { sourcemap }),
     target,
   });
 
@@ -215,4 +225,7 @@ export async function buildNodeEsmEntry({
   if (executable) {
     await chmod(outfile, 0o755);
   }
+  await writeJavaScriptBuildManifest(
+    path.join(path.dirname(outfile), "javascript-build-profile.json"),
+  );
 }

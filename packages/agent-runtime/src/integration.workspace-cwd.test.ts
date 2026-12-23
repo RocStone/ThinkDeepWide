@@ -99,9 +99,8 @@ for (const providerId of providers) {
           true,
         );
       } finally {
-        await ctx.runtime.shutdown();
         rmSync(parentMarkerPath, { force: true });
-        cleanup(ctx);
+        await cleanup(ctx);
       }
     }, 65_000);
   });

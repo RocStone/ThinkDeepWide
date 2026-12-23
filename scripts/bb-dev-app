@@ -5,6 +5,12 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="${BB_DEV_REPO_ROOT:-$(dirname -- "${script_dir}")}"
 
 PATH="${PATH}:${HOME}/.local/bin"
+if [[ "${BB_DEV_SKIP_NODE_PIN:-}" != "1" ]]; then
+  pin_line="$("${script_dir}/dev-node" --print)"
+  pin_node="${pin_line##* }"
+  export PATH="$(cd -- "$(dirname -- "${pin_node}")" && pwd -P):${PATH}"
+  hash -r
+fi
 
 sanitize_label() {
   printf '%s\n' "$1" \
@@ -24,10 +30,12 @@ fi
 
 DEV_SESSION="bb-dev-app-${LAUNCHER_NAME}-dev"
 DESKTOP_SESSION="bb-dev-app-${LAUNCHER_NAME}-desktop"
-LOG_ROOT="${HOME}/.bb-dev/launchers/${LAUNCHER_NAME}"
+DEV_DATA_ROOT="${HOME}/.thinkdeepwide-dev"
+LOG_ROOT="${DEV_DATA_ROOT}/launchers/${LAUNCHER_NAME}"
 DEV_LOG="${LOG_ROOT}/dev.log"
 DESKTOP_LOG="${LOG_ROOT}/desktop.log"
 LAUNCHER_LOG="${LOG_ROOT}/launcher.log"
+DEV_DATA_DIR_FILE="${LOG_ROOT}/dev-data-dir"
 
 usage() {
   cat <<'EOF'
@@ -44,9 +52,16 @@ Usage:
       Switch this checkout to a local branch, or create it from origin/<branch>,
       then start the source dev server (and the desktop shell with --desktop).
 
-  scripts/bb-dev-app current [--open] [--desktop]
+  scripts/bb-dev-app current [--open] [--desktop] [--isolated-data]
       Start the source dev server for the current branch (and the desktop shell
-      with --desktop).
+      with --desktop). Always stops the existing instance first.
+      Session data is ~/.thinkdeepwide, same as the packaged app. --isolated-data
+      uses this checkout's ~/.thinkdeepwide-dev/<instance> directory instead.
+
+  scripts/bb-dev-app ensure [--open] [--desktop]
+      Start only the pieces that are not already running. If the desktop shell
+      is already up, reopen or focus its existing named app instead of launching
+      another one.
 
   scripts/bb-dev-app stop
       Stop the launcher-managed dev server and desktop shell.
@@ -55,7 +70,7 @@ Usage:
       Print branch, ports, process status, and useful URLs.
 
   scripts/bb-dev-app env
-      Print shell exports for using pnpm bb:dev against this dev instance.
+      Print shell exports for using pnpm tdw:dev against this dev instance.
 
   scripts/bb-dev-app logs [dev|desktop|launcher]
       Follow launcher logs. Defaults to the dev server log.
@@ -84,9 +99,9 @@ assert_desktop_node_runtime() {
 
   if ! node -e '
     const [major, minor] = process.versions.node.split(".").map(Number);
-    process.exit(major === 22 && minor >= 19 ? 0 : 1);
+    process.exit(major >= 26 ? 0 : 1);
   '; then
-    die "Desktop dev requires Node 22.19 or newer in the Node 22 line because Electron's postinstall runtime is not reliable on newer Node releases. Current Node is ${version} at ${exec_path}. Use the repository version from .nvmrc."
+    die "Desktop dev requires Node 26. Current Node is ${version} at ${exec_path}. Use scripts/dev-node or set BB_DEV_NODE_BIN_DIR."
   fi
 }
 
@@ -96,11 +111,52 @@ ensure_repo() {
   [[ -e "${REPO_ROOT}/.git" ]] || die "Repo not found: ${REPO_ROOT}"
 }
 
+load_persisted_data_dir() {
+  if [[ -n "${BB_DEV_DATA_DIR:-}" ]]; then
+    return
+  fi
+  if [[ "${BB_DEV_USE_ISOLATED_DATA:-}" == "1" ]]; then
+    return
+  fi
+  if [[ -f "${DEV_DATA_DIR_FILE}" ]]; then
+    local persisted
+    persisted="$(<"${DEV_DATA_DIR_FILE}")"
+    persisted="${persisted%%$'\n'}"
+    if [[ "${persisted}" == "isolated" ]]; then
+      export BB_DEV_USE_ISOLATED_DATA=1
+      return
+    fi
+    rm -f "${DEV_DATA_DIR_FILE}"
+  fi
+}
+
+apply_data_dir_flags() {
+  local production_data="$1"
+  local isolated_data="$2"
+  if [[ "${production_data}" == "1" && "${isolated_data}" == "1" ]]; then
+    die "Use either --production-data or --isolated-data, not both"
+  fi
+  mkdir -p "${LOG_ROOT}"
+  if [[ "${isolated_data}" == "1" ]]; then
+    printf '%s\n' "isolated" > "${DEV_DATA_DIR_FILE}"
+    export BB_DEV_USE_ISOLATED_DATA=1
+    unset BB_DEV_DATA_DIR
+    log "Using this checkout's isolated data directory"
+    return
+  fi
+  rm -f "${DEV_DATA_DIR_FILE}"
+  unset BB_DEV_USE_ISOLATED_DATA
+  unset BB_DEV_DATA_DIR
+  log "Using shared product session data"
+}
+
 load_config() {
+  load_persisted_data_dir
   local config
   config="$(
     node - "${REPO_ROOT}" <<'NODE'
 const crypto = require("node:crypto");
+const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
@@ -123,14 +179,33 @@ const sanitized =
     .replace(/^[._-]+|[._-]+$/gu, "") || "worktree";
 const offset = Number.parseInt(hash.slice(0, 8), 16) % 8000;
 const instanceId = `${sanitized}-${hash.slice(0, 12)}`;
-const dataDir = path.join(homeDir, ".bb-dev", instanceId);
+const rawOverride = process.env.BB_DEV_DATA_DIR?.trim();
+const expandHome = (value) => {
+  if (value === "~") return homeDir;
+  if (value.startsWith("~/")) return path.resolve(homeDir, value.slice(2));
+  return path.resolve(value);
+};
+const instanceRoot = path.join(homeDir, ".thinkdeepwide-dev", instanceId);
+const isolated = process.env.BB_DEV_USE_ISOLATED_DATA === "1";
+const currentDataDir = path.join(homeDir, ".thinkdeepwide");
+const dataDir =
+  rawOverride !== undefined && rawOverride.length > 0
+    ? expandHome(rawOverride)
+    : isolated
+      ? instanceRoot
+      : currentDataDir;
+const rawDesktopUserDataDir = process.env.BB_DESKTOP_USER_DATA_DIR?.trim();
+const desktopUserDataDir =
+  rawDesktopUserDataDir === undefined || rawDesktopUserDataDir.length === 0
+    ? path.join(instanceRoot, "desktop")
+    : path.resolve(repoRoot, "apps", "desktop", rawDesktopUserDataDir);
 const values = {
   BB_DEV_APP_PORT: 11000 + offset,
   BB_HOST_DAEMON_PORT: 27000 + offset,
   BB_SERVER_PORT: 19000 + offset,
   BB_SERVER_URL: `http://localhost:${19000 + offset}`,
   DATA_DIR: dataDir,
-  DESKTOP_USER_DATA_DIR: path.join(dataDir, "desktop"),
+  DESKTOP_USER_DATA_DIR: desktopUserDataDir,
   INSTANCE_ID: instanceId,
 };
 for (const [key, value] of Object.entries(values)) {
@@ -139,6 +214,7 @@ for (const [key, value] of Object.entries(values)) {
 NODE
   )"
   eval "${config}"
+  export BB_DESKTOP_USER_DATA_DIR="${DESKTOP_USER_DATA_DIR}"
 }
 
 screen_session_exists() {
@@ -169,12 +245,186 @@ port_listener_pids() {
   lsof -nP -tiTCP:"${port}" -sTCP:LISTEN 2>/dev/null | sort -u || true
 }
 
-desktop_pids() {
-  ps -axo pid=,command= \
-    | awk -v user_data="--user-data-dir=${DESKTOP_USER_DATA_DIR}" '
-        index($0, user_data) > 0 { print $1 }
+desktop_pids_for() {
+  local user_data="$1"
+  [[ -n "${user_data}" ]] || return 0
+  user_data="${user_data}" ps -axo pid=,command= \
+    | user_data="${user_data}" awk '
+        BEGIN { needle = "--user-data-dir=" ENVIRON["user_data"] }
+        index($0, needle) > 0 {
+          suffix = substr($0, index($0, needle) + length(needle))
+          if (suffix == "" || substr(suffix, 1, 1) == " ") print $1
+        }
       ' \
     | sort -u
+}
+
+desktop_pids() {
+  # Pass the path through the environment so this awk process does not match
+  # itself via `--user-data-dir=...` on its own command line.
+  {
+    desktop_pids_for "${DESKTOP_USER_DATA_DIR}"
+    if [[ -n "${DATA_DIR:-}" && "${DATA_DIR}/desktop" != "${DESKTOP_USER_DATA_DIR}" ]]; then
+      desktop_pids_for "${DATA_DIR}/desktop"
+    fi
+    if [[ -n "${INSTANCE_ID:-}" ]]; then
+      desktop_pids_for "${HOME}/.chattree-dev/${INSTANCE_ID}/desktop"
+      desktop_pids_for "${HOME}/.bb-dev/${INSTANCE_ID}/desktop"
+    fi
+  } | sort -u
+}
+
+desktop_main_pid() {
+  # awk exits after the first match; ignore the resulting SIGPIPE from `ps`.
+  user_data="${DESKTOP_USER_DATA_DIR}" ps -axo pid=,command= \
+    | user_data="${DESKTOP_USER_DATA_DIR}" awk '
+        BEGIN { needle = "--user-data-dir=" ENVIRON["user_data"] }
+        index($0, needle) > 0 &&
+        (substr($0, index($0, needle) + length(needle)) == "" ||
+          substr($0, index($0, needle) + length(needle), 1) == " ") &&
+        $0 ~ /\/Contents\/MacOS\/Electron / &&
+        $0 !~ /Helper/ {
+          print $1
+          exit
+        }
+      ' || true
+}
+
+desktop_main_command() {
+  # Re-read the exact process command so reopening can address the same named
+  # Electron bundle instead of guessing from the checkout or user-data path.
+  user_data="${DESKTOP_USER_DATA_DIR}" ps -axo pid=,command= \
+    | user_data="${DESKTOP_USER_DATA_DIR}" awk '
+        BEGIN { needle = "--user-data-dir=" ENVIRON["user_data"] }
+        index($0, needle) > 0 &&
+        (substr($0, index($0, needle) + length(needle)) == "" ||
+          substr($0, index($0, needle) + length(needle), 1) == " ") &&
+        $0 ~ /\/Contents\/MacOS\/Electron / &&
+        $0 !~ /Helper/ {
+          command = $0
+          sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "", command)
+          print command
+          exit
+        }
+      ' || true
+}
+
+desktop_app_bundle() {
+  local command bundle
+  command="$(desktop_main_command)"
+  [[ -n "${command}" ]] || return 1
+  bundle="$(sed -nE 's#^(.*\.app)/Contents/MacOS/Electron([[:space:]].*)?$#\1#p' <<<"${command}")"
+  [[ -n "${bundle}" ]] || return 1
+  printf '%s\n' "${bundle}"
+}
+
+port_is_listening() {
+  local pids
+  pids="$(port_listener_pids "$1")"
+  [[ -n "${pids}" ]]
+}
+
+dev_services_running() {
+  if screen_session_exists "${DEV_SESSION}"; then
+    return 0
+  fi
+  port_is_listening "${BB_DEV_APP_PORT}" &&
+    port_is_listening "${BB_SERVER_PORT}" &&
+    port_is_listening "${BB_HOST_DAEMON_PORT}"
+}
+
+desktop_app_running() {
+  if screen_session_exists "${DESKTOP_SESSION}"; then
+    return 0
+  fi
+  local pids
+  pids="$(desktop_pids)"
+  [[ -n "${pids}" ]]
+}
+
+activate_desktop_window() {
+  local pid
+  pid="$(desktop_main_pid)"
+  if [[ ! "${pid}" =~ ^[0-9]+$ ]]; then
+    return 0
+  fi
+  if command -v osascript >/dev/null 2>&1; then
+    osascript \
+      -e "tell application \"System Events\" to tell first process whose unix id is ${pid} to set frontmost to true" \
+      >/dev/null 2>&1 || true
+  fi
+}
+
+reopen_desktop_window() {
+  local bundle
+  if command -v open >/dev/null 2>&1 && bundle="$(desktop_app_bundle 2>/dev/null)"; then
+    # Passing the absolute Desktop entrypoint keeps a LaunchServices reopen
+    # on the same application code path as the original dev launch. The
+    # user-data directory routes it through Electron's single-instance lock.
+    if open -a "${bundle}" --args \
+      "--user-data-dir=${DESKTOP_USER_DATA_DIR}" \
+      "${REPO_ROOT}/apps/desktop" >/dev/null 2>&1; then
+      return 0
+    fi
+  fi
+  activate_desktop_window
+}
+
+with_ensure_lock() {
+  local lock_dir="${LOG_ROOT}/ensure.lock"
+  local recovery_lock="${LOG_ROOT}/ensure.recovery.lock"
+  local pid_file="${lock_dir}/pid"
+  local existing stale_lock
+  local recovery_wait_seconds=0
+  local recovery_wait_limit=3
+  mkdir -p "${LOG_ROOT}"
+  while ! mkdir "${lock_dir}" 2>/dev/null; do
+    existing="$(cat "${pid_file}" 2>/dev/null || true)"
+    if [[ "${existing}" =~ ^[0-9]+$ ]] && kill -0 "${existing}" 2>/dev/null; then
+      log "Another launch is already in progress (pid ${existing}); waiting"
+      while kill -0 "${existing}" 2>/dev/null; do
+        sleep 1
+      done
+      continue
+    fi
+    if ! mkdir "${recovery_lock}" 2>/dev/null; then
+      recovery_wait_seconds=$((recovery_wait_seconds + 1))
+      if (( recovery_wait_seconds >= recovery_wait_limit )); then
+        die "Timed out waiting for stale launcher lock recovery; inspect ${recovery_lock} before retrying"
+      fi
+      sleep 1
+      continue
+    fi
+    recovery_wait_seconds=0
+    # shellcheck disable=SC2064
+    trap 'rm -rf "'"${recovery_lock}"'"' EXIT
+    # The contender that acquired recovery_lock must re-read the owner. An
+    # earlier stale observation cannot authorize moving a replacement lock.
+    existing="$(cat "${pid_file}" 2>/dev/null || true)"
+    if [[ "${existing}" =~ ^[0-9]+$ ]] && kill -0 "${existing}" 2>/dev/null; then
+      rmdir "${recovery_lock}" 2>/dev/null || true
+      trap - EXIT
+      continue
+    fi
+    if [[ -z "${existing}" ]]; then
+      # The lock directory is created before its owner file. Let a concurrent
+      # creator finish that small critical section before treating it as stale.
+      sleep 1
+      existing="$(cat "${pid_file}" 2>/dev/null || true)"
+    fi
+    if ! [[ "${existing}" =~ ^[0-9]+$ ]] || ! kill -0 "${existing}" 2>/dev/null; then
+      stale_lock="${lock_dir}.stale-$$-${RANDOM}"
+      if mv "${lock_dir}" "${stale_lock}" 2>/dev/null; then
+        rm -rf "${stale_lock}" || true
+      fi
+    fi
+    rmdir "${recovery_lock}" 2>/dev/null || true
+    trap - EXIT
+  done
+  printf '%s\n' "$$" > "${pid_file}"
+  # shellcheck disable=SC2064
+  trap 'rm -rf "'"${lock_dir}"'"' EXIT
+  return 0
 }
 
 stop_dev_app() {
@@ -257,17 +507,49 @@ switch_to_branch() {
   fi
 }
 
+workspace_dependencies_current() {
+  local lock="${REPO_ROOT}/pnpm-lock.yaml"
+  local modules="${REPO_ROOT}/node_modules/.modules.yaml"
+  [[ -f "${lock}" && -f "${modules}" && ! "${lock}" -nt "${modules}" ]]
+}
+
+plugin_sdk_runtime_current() {
+  local dest="${REPO_ROOT}/packages/plugin-sdk/dist/index.js"
+  local src="${REPO_ROOT}/packages/plugin-sdk/src"
+  [[ -f "${dest}" ]] || return 1
+  if [[ -d "${src}" ]]; then
+    local newer
+    newer="$(find "${src}" -type f -newer "${dest}" -print -quit 2>/dev/null || true)"
+    [[ -z "${newer}" ]] || return 1
+  fi
+  return 0
+}
+
 ensure_dependencies() {
-  log "Installing workspace dependencies"
-  pnpm -C "${REPO_ROOT}" install --frozen-lockfile
+  if workspace_dependencies_current; then
+    log "Workspace dependencies already current"
+  else
+    log "Installing workspace dependencies"
+    if ! pnpm -C "${REPO_ROOT}" install --frozen-lockfile; then
+      if [[ -d "${REPO_ROOT}/node_modules" ]]; then
+        log "pnpm install --frozen-lockfile failed; continuing with existing node_modules"
+      else
+        die "Failed to install workspace dependencies"
+      fi
+    fi
+  fi
 
   log "Checking native Node modules"
   node "${REPO_ROOT}/scripts/ensure-native-modules.mjs"
 
   # Official catalog installs execute the packaged plugin SDK at runtime.
   # Build it before source dev starts so a clean worktree can install a plugin.
-  log "Building plugin SDK runtime"
-  pnpm -C "${REPO_ROOT}" exec turbo run build --filter=@get-bb/plugin-sdk
+  if plugin_sdk_runtime_current; then
+    log "Plugin SDK runtime already built"
+  else
+    log "Building plugin SDK runtime"
+    pnpm -C "${REPO_ROOT}" exec turbo run build --filter=@get-bb/plugin-sdk
+  fi
 
   if ! (cd "${REPO_ROOT}/apps/desktop" && node -e "require('electron')" >/dev/null 2>&1); then
     local electron_install
@@ -299,26 +581,69 @@ wait_for_log_pattern() {
   die "Timed out waiting for ${label}; see ${file}"
 }
 
+dev_data_dir_exports() {
+  local exports=""
+  if [[ -n "${BB_DEV_DATA_DIR:-}" ]]; then
+    printf -v exports '%sexport BB_DEV_DATA_DIR=%q; ' "${exports}" "${BB_DEV_DATA_DIR}"
+  fi
+  if [[ "${BB_DEV_USE_ISOLATED_DATA:-}" == "1" ]]; then
+    printf -v exports '%sexport BB_DEV_USE_ISOLATED_DATA=1; ' "${exports}"
+  fi
+  if [[ -n "${BB_DESKTOP_USER_DATA_DIR:-}" ]]; then
+    printf -v exports '%sexport BB_DESKTOP_USER_DATA_DIR=%q; ' "${exports}" "${BB_DESKTOP_USER_DATA_DIR}"
+  fi
+  printf '%s' "${exports}"
+}
+
 start_dev_server() {
-  local repo_root_q path_q dev_log_q
+  local repo_root_q path_q dev_log_q data_dir_exports
   printf -v repo_root_q '%q' "${REPO_ROOT}"
   printf -v path_q '%q' "${PATH}"
   printf -v dev_log_q '%q' "${DEV_LOG}"
+  data_dir_exports="$(dev_data_dir_exports)"
   log "Starting dev server session ${DEV_SESSION}"
   rm -f "${DEV_LOG}"
-  screen -dmS "${DEV_SESSION}" "${BASH}" -lc "cd ${repo_root_q} && export PATH=${path_q} && unset BB_THREAD_ID BB_ENVIRONMENT_ID BB_THREAD_STORAGE && exec pnpm dev > ${dev_log_q} 2>&1"
+  screen -dmS "${DEV_SESSION}" "${BASH}" -lc "cd ${repo_root_q} && export PATH=${path_q} && ${data_dir_exports}unset BB_THREAD_ID BB_ENVIRONMENT_ID BB_THREAD_STORAGE && exec pnpm dev > ${dev_log_q} 2>&1"
   wait_for_log_pattern "${DEV_LOG}" "Host daemon started" "dev server" 90
+  wait_for_app_shell
+}
+
+wait_for_app_shell() {
+  local url="http://127.0.0.1:${BB_DEV_APP_PORT}/"
+  local elapsed=0
+  local timeout_seconds=60
+  log "Waiting for application shell at ${url}"
+  while (( elapsed < timeout_seconds )); do
+    if curl -fsS --max-time 2 "${url}" 2>/dev/null | grep -q 'id="root"'; then
+      return 0
+    fi
+    sleep 1
+    elapsed=$((elapsed + 1))
+  done
+  die "Timed out waiting for application shell at ${url}; see ${DEV_LOG}"
+}
+
+desktop_dist_ready() {
+  [[ -f "${REPO_ROOT}/apps/desktop/dist/main.js" ]]
 }
 
 start_desktop() {
-  local repo_root_q path_q desktop_log_q
+  local repo_root_q path_q desktop_log_q desktop_cmd data_dir_exports
   printf -v repo_root_q '%q' "${REPO_ROOT}"
   printf -v path_q '%q' "${PATH}"
   printf -v desktop_log_q '%q' "${DESKTOP_LOG}"
+  data_dir_exports="$(dev_data_dir_exports)"
   log "Starting desktop session ${DESKTOP_SESSION}"
   rm -f "${DESKTOP_LOG}"
-  screen -dmS "${DESKTOP_SESSION}" "${BASH}" -lc "cd ${repo_root_q} && export PATH=${path_q} && unset BB_THREAD_ID BB_ENVIRONMENT_ID BB_THREAD_STORAGE && exec pnpm exec turbo run dev --filter=@bb/desktop > ${desktop_log_q} 2>&1"
-  wait_for_log_pattern "${DESKTOP_LOG}" "@bb/desktop: app http://localhost:${BB_DEV_APP_PORT}" "desktop app" 120
+  if desktop_dist_ready; then
+    log "Using existing Desktop Electron dist"
+    desktop_cmd="cd ${repo_root_q}/apps/desktop && exec node --conditions=source --import tsx scripts/run-electron-dev.mjs"
+  else
+    log "Building Desktop Electron shell"
+    desktop_cmd="exec pnpm exec turbo run dev --filter=@bb/desktop"
+  fi
+  screen -dmS "${DESKTOP_SESSION}" "${BASH}" -lc "cd ${repo_root_q} && export PATH=${path_q} && ${data_dir_exports}unset BB_THREAD_ID BB_ENVIRONMENT_ID BB_THREAD_STORAGE && ${desktop_cmd} > ${desktop_log_q} 2>&1"
+  wait_for_log_pattern "${DESKTOP_LOG}" "@bb/desktop: app" "desktop app" 120
 }
 
 open_app_url() {
@@ -335,12 +660,56 @@ open_app_url() {
 start_current() {
   local open_after_start="$1"
   local start_desktop_app="$2"
+  local production_data="$3"
+  local isolated_data="$4"
   [[ "${start_desktop_app}" == "1" ]] && assert_desktop_node_runtime
+  apply_data_dir_flags "${production_data}" "${isolated_data}"
   stop_dev_app
   ensure_dependencies
   load_config
   start_dev_server
   [[ "${start_desktop_app}" == "1" ]] && start_desktop
+  [[ "${open_after_start}" == "1" ]] && open_app_url
+  status
+}
+
+ensure_current() {
+  local open_after_start="$1"
+  local start_desktop_app="$2"
+  local production_data="$3"
+  local isolated_data="$4"
+  apply_data_dir_flags "${production_data}" "${isolated_data}"
+  load_config
+  with_ensure_lock
+
+  local need_start="0"
+  if ! dev_services_running; then
+    need_start="1"
+  fi
+  if [[ "${start_desktop_app}" == "1" ]] && ! desktop_app_running; then
+    need_start="1"
+  fi
+
+  if [[ "${need_start}" == "1" ]]; then
+    [[ "${start_desktop_app}" == "1" ]] && assert_desktop_node_runtime
+    ensure_dependencies
+  fi
+
+  if dev_services_running; then
+    log "Dev server already running"
+  else
+    start_dev_server
+  fi
+
+  if [[ "${start_desktop_app}" == "1" ]]; then
+    if desktop_app_running; then
+      log "Desktop already running"
+      reopen_desktop_window
+    else
+      start_desktop
+    fi
+  fi
+
   [[ "${open_after_start}" == "1" ]] && open_app_url
   status
 }
@@ -405,12 +774,16 @@ main() {
   (( $# > 0 )) && shift
   local open_after_start="0"
   local start_desktop_app="0"
+  local production_data="0"
+  local isolated_data="0"
   local positional=()
   local arg
   for arg in "$@"; do
     case "${arg}" in
       --open) open_after_start="1" ;;
       --desktop) start_desktop_app="1" ;;
+      --production-data) production_data="1" ;;
+      --isolated-data) isolated_data="1" ;;
       *) positional+=("${arg}") ;;
     esac
   done
@@ -418,14 +791,17 @@ main() {
   case "${command}" in
     main)
       switch_to_main
-      start_current "${open_after_start}" "${start_desktop_app}"
+      start_current "${open_after_start}" "${start_desktop_app}" "${production_data}" "${isolated_data}"
       ;;
     branch)
       switch_to_branch "${positional[0]:-}"
-      start_current "${open_after_start}" "${start_desktop_app}"
+      start_current "${open_after_start}" "${start_desktop_app}" "${production_data}" "${isolated_data}"
       ;;
     current)
-      start_current "${open_after_start}" "${start_desktop_app}"
+      start_current "${open_after_start}" "${start_desktop_app}" "${production_data}" "${isolated_data}"
+      ;;
+    ensure)
+      ensure_current "${open_after_start}" "${start_desktop_app}" "${production_data}" "${isolated_data}"
       ;;
     stop)
       stop_dev_app

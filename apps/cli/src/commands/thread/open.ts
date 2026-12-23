@@ -140,7 +140,7 @@ function resolveThreadOpenTarget(
       }
       if (explicitThreadId !== contextThreadId && !allowsExplicitThreadTarget) {
         throw new Error(
-          "BB_THREAD_ID is set, so bb thread open targets the current thread. Omit the thread ID.",
+          "BB_THREAD_ID is set, so tdw thread open targets the current thread. Omit the thread ID.",
         );
       }
       return {

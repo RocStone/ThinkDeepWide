@@ -10,6 +10,7 @@ import {
   type HostDaemonCommandExecutionRecord,
 } from "./command-result-side-effects.js";
 import { settleEnvironmentDestroyCommandResult } from "../services/environments/environment-cleanup-internal.js";
+import { settleComputerUseActionExecuteResult } from "../services/computer-use/computer-use-tool.js";
 import {
   settleEnvironmentProvisionCancelCommandResult,
   settleEnvironmentProvisionCommandResult,
@@ -42,6 +43,7 @@ type CommandResultSideEffectHandlers = {
 };
 
 const commandResultSideEffectHandlers: CommandResultSideEffectHandlers = {
+  "computer_use.action.execute": settleComputerUseActionExecuteResult,
   "environment.destroy": settleEnvironmentDestroyCommandResult,
   "environment.provision": settleEnvironmentProvisionCommandResult,
   "environment.provision.cancel": settleEnvironmentProvisionCancelCommandResult,

@@ -126,7 +126,7 @@ describe("useAutoLoadOlderRows", () => {
     expect(anchor.captureScrollAnchor).toHaveBeenCalledTimes(1);
   });
 
-  it("stays manual with no bottom anchor to keep the reading position", () => {
+  it("does not expose a normal manual path with no bottom anchor", () => {
     const onLoadOlderRows = vi.fn(() => Promise.resolve());
     const { result } = renderAutoLoad({ anchor: null, onLoadOlderRows });
 

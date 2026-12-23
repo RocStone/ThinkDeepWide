@@ -10,6 +10,7 @@ import {
   type UserQuestionPendingInteraction,
   isApprovalPendingInteraction,
   isApprovalPendingInteractionResolution,
+  isComputerUsePendingInteraction,
   isPluginExtensionInteractionResolution,
   isPluginExtensionPendingInteraction,
   isUserQuestionPendingInteraction,
@@ -314,6 +315,33 @@ export function validatePendingInteractionResolution(
   }
   if (isPluginExtensionPendingInteraction(interaction)) {
     validatePluginExtensionResolution(resolution);
+    return;
+  }
+  if (isComputerUsePendingInteraction(interaction)) {
+    if (!isApprovalPendingInteractionResolution(resolution)) {
+      throw new ApiError(
+        400,
+        "invalid_request",
+        "Computer Use approval resolution expected",
+      );
+    }
+    if (
+      resolution.decision !== "allow_once" &&
+      resolution.decision !== "deny"
+    ) {
+      throw new ApiError(
+        400,
+        "invalid_request",
+        `Approval decision '${resolution.decision}' is not available for interaction ${interaction.id}`,
+      );
+    }
+    if (!interaction.payload.availableDecisions.includes(resolution.decision)) {
+      throw new ApiError(
+        400,
+        "invalid_request",
+        `Approval decision '${resolution.decision}' is not available for interaction ${interaction.id}`,
+      );
+    }
     return;
   }
   if (!isApprovalPendingInteraction(interaction)) {

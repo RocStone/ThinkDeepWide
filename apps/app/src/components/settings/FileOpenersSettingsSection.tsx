@@ -19,15 +19,18 @@ import {
 } from "@/lib/file-opener-preference";
 import { usePluginSlots, type PluginFileOpenerSlot } from "@/lib/plugin-slots";
 import { cn } from "@bb/shared-ui/lib/utils";
+import { appSettingsMessage } from "@/lib/app-i18n";
+import { useAppLocale } from "@/lib/app-locale";
 
 const AUTOMATIC_FILE_OPENER_PREFERENCE = "__automatic__";
-const BUILTIN_LABEL = "Built-in preview";
+const BUILTIN_LABEL = "Built-in preview" as const;
 const DROPDOWN_TRIGGER_CLASS =
   "h-7 w-full justify-between border-border/60 bg-card px-2 text-xs sm:w-44";
 const DROPDOWN_CONTENT_CLASS =
   "min-w-[var(--radix-dropdown-menu-trigger-width)]";
 
 export function FileOpenersSettingsSection() {
+  const locale = useAppLocale();
   const { fileOpeners } = usePluginSlots();
   const [preference, setPreference] = useFileOpenerPreference();
 
@@ -41,8 +44,11 @@ export function FileOpenersSettingsSection() {
 
   return (
     <SettingsSection
-      title="File openers"
-      description="Automatically use matching plugins, or choose a viewer for each file type. Right-click a file link for a one-off choice."
+      title={appSettingsMessage(locale, "File openers")}
+      description={appSettingsMessage(
+        locale,
+        "Automatically use matching plugins, or choose a viewer for each file type. Right-click a file link for a one-off choice.",
+      )}
     >
       <div className="space-y-5">
         {extensions.map((extension) => (
@@ -84,15 +90,21 @@ function ExtensionOpenerControl({
   openers: PluginFileOpenerSlot[];
   preference: string;
 }) {
+  const locale = useAppLocale();
   const automaticOpener = openers[0];
   if (automaticOpener === undefined) return null;
 
   const options = [
     {
       key: AUTOMATIC_FILE_OPENER_PREFERENCE,
-      label: `Automatic (${automaticOpener.title})`,
+      label: appSettingsMessage(locale, "Automatic ({title})", {
+        title: automaticOpener.title,
+      }),
     },
-    { key: BUILT_IN_FILE_OPENER_PREFERENCE, label: BUILTIN_LABEL },
+    {
+      key: BUILT_IN_FILE_OPENER_PREFERENCE,
+      label: appSettingsMessage(locale, BUILTIN_LABEL),
+    },
     ...openers.map((opener) => ({
       key: buildFileOpenerRef(opener),
       label: `${opener.title} (${opener.pluginId})`,
@@ -103,14 +115,20 @@ function ExtensionOpenerControl({
   if (selected === undefined) return null;
 
   return (
-    <SettingsWithControl label={`.${extension} files`}>
+    <SettingsWithControl
+      label={appSettingsMessage(locale, ".{extension} files", { extension })}
+    >
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
             variant="outline"
             size="sm"
             className={DROPDOWN_TRIGGER_CLASS}
-            aria-label={`Default opener for .${extension} files`}
+            aria-label={appSettingsMessage(
+              locale,
+              "Default opener for .{extension} files",
+              { extension },
+            )}
           >
             <span className="min-w-0 truncate">{selected.label}</span>
             <Icon

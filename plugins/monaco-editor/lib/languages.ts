@@ -106,3 +106,7 @@ export function languageForPath(path: string): string {
   const extension = name.slice(dotIndex + 1).toLowerCase();
   return LANGUAGE_BY_EXTENSION[extension] ?? "plaintext";
 }
+
+export function isMarkdownPath(path: string): boolean {
+  return languageForPath(path) === "markdown";
+}

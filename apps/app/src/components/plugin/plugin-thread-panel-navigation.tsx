@@ -14,25 +14,51 @@ export type PluginThreadPanelOpenHandler = (
   },
 ) => boolean;
 
+export type PluginThreadSecondaryPanelOpenHandler = (
+  options: Parameters<
+    BbNavigate["experimental_openThreadSecondaryPanel"]
+  >[0] & {
+    pluginId: string;
+  },
+) => boolean;
+
+interface PluginThreadPanelNavigation {
+  openThreadPanel: PluginThreadPanelOpenHandler;
+  openThreadSecondaryPanel?: PluginThreadSecondaryPanelOpenHandler;
+}
+
 const PluginThreadPanelNavigationContext =
-  createContext<PluginThreadPanelOpenHandler | null>(null);
+  createContext<PluginThreadPanelNavigation | null>(null);
 
 export function PluginThreadPanelNavigationProvider({
   children,
   openThreadPanel,
+  openThreadSecondaryPanel,
 }: {
   children: ReactNode;
   openThreadPanel: PluginThreadPanelOpenHandler;
+  openThreadSecondaryPanel?: PluginThreadSecondaryPanelOpenHandler;
 }) {
   return (
-    <PluginThreadPanelNavigationContext.Provider value={openThreadPanel}>
+    <PluginThreadPanelNavigationContext.Provider
+      value={{ openThreadPanel, openThreadSecondaryPanel }}
+    >
       {children}
     </PluginThreadPanelNavigationContext.Provider>
   );
 }
 
 export function usePluginThreadPanelOpenHandler(): PluginThreadPanelOpenHandler | null {
-  return useContext(PluginThreadPanelNavigationContext);
+  return (
+    useContext(PluginThreadPanelNavigationContext)?.openThreadPanel ?? null
+  );
+}
+
+export function usePluginThreadSecondaryPanelOpenHandler(): PluginThreadSecondaryPanelOpenHandler | null {
+  return (
+    useContext(PluginThreadPanelNavigationContext)?.openThreadSecondaryPanel ??
+    null
+  );
 }
 
 const focusedOpeners = new Map<symbol, PluginThreadPanelOpenHandler>();

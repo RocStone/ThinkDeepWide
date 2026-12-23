@@ -8,7 +8,7 @@ description: Conventions for working in this repository — commit style, branch
 Search the bundled docs before guessing:
 
 ```
-bb docs search "conventional commits"
+tdw docs search "conventional commits"
 ```
 
 - Commits follow conventional-commit style (`feat(scope): summary`).

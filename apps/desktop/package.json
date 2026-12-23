@@ -1,20 +1,20 @@
 {
   "name": "@bb/desktop",
-  "version": "0.42.0",
+  "version": "0.42.6",
   "private": true,
-  "description": "macOS and Linux Electron shell for bb",
+  "description": "Electron shell for bb on macOS, Linux and Windows",
   "main": "dist/main.js",
   "os": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
     "clean": "rimraf dist release",
-    "desktop:build": "pnpm run build && node scripts/run-electron-builder.mjs --mac --arm64 --publish always",
+    "desktop:build": "pnpm run build && node scripts/run-electron-builder.mjs --mac --arm64 --publish never",
     "desktop:build:linux": "pnpm run build && node scripts/run-electron-builder.mjs --linux --x64 --publish never",
-    "desktop:version-feed": "tsx scripts/generate-version-feed.mts",
-    "dev": "pnpm run prepare-runtime && pnpm run build && node --conditions=source --import tsx scripts/run-electron-dev.mjs",
+    "dev": "pnpm run prepare-runtime && pnpm run build --development && node --conditions=source --import tsx scripts/run-electron-dev.mjs",
     "dist": "pnpm run prepare-runtime && pnpm run desktop:build",
     "dist:linux": "pnpm run prepare-runtime && pnpm run desktop:build:linux",
     "package": "pnpm run prepare-runtime && pnpm run build && node scripts/run-electron-builder.mjs --mac --dir --arm64",
@@ -25,14 +25,20 @@
     "start": "pnpm run package && node scripts/run-packaged-app.mjs",
     "start:linux": "pnpm run package:linux && node scripts/run-packaged-app.mjs",
     "test": "vitest run --config vitest.config.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "package:win": "pnpm run prepare-runtime && pnpm run build && node scripts/run-electron-builder.mjs --win --dir --x64 --publish never",
+    "start:win": "pnpm run package:win && node scripts/run-packaged-app.mjs"
   },
   "dependencies": {
     "@bb/connect-client": "workspace:*",
     "bb-app": "workspace:*",
     "electron-updater": "^6.8.3",
     "semver": "^7.7.0",
-    "zod": "^4.3.6"
+    "zod": "^4.3.6",
+    "yaml": "^2.8.2"
+  },
+  "optionalDependencies": {
+    "@parcel/watcher-darwin-arm64": "2.5.6"
   },
   "devDependencies": {
     "@bb/config": "workspace:*",
@@ -40,7 +46,7 @@
     "@bb/domain": "workspace:*",
     "@bb/server-contract": "workspace:*",
     "@bb/tsconfig": "workspace:*",
-    "@types/node": "^24.9.0",
+    "@types/node": "^26.0.0",
     "@types/semver": "^7.7.0",
     "electron": "41.7.0",
     "electron-builder": "^26.15.7",
@@ -50,7 +56,6 @@
     "tsx": "^4.23.1",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-7": "npm:typescript@^7.0.2",
-    "vitest": "^4.1.1",
-    "yaml": "^2.8.2"
+    "vitest": "^4.1.1"
   }
 }

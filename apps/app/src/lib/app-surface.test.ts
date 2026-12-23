@@ -6,7 +6,11 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBbDesktopApi } from "@/test/bb-desktop-test-utils";
 import { resetNativeShellForTests } from "@/lib/native-shell";
-import { appSurfaceRequestInit, getAppSurface } from "./app-surface";
+import {
+  appSurfaceRequestInit,
+  getAppSurface,
+  fetchWithAppSurface,
+} from "./app-surface";
 
 const mobileHandshake: NativeShellHandshake = {
   bridgeVersion: 1,
@@ -56,6 +60,30 @@ describe("app surface request metadata", () => {
     expect(new Headers(init.headers).get(APP_SURFACE_HEADER_NAME)).toBe(
       "desktop",
     );
+  });
+
+  it("forwards desktop API fetch directly without commercial send proofs and preserves authentication", async () => {
+    const origin = "https://server.example.test";
+    const url = origin + "/api/v1/threads/thread-1/send";
+    const body = '{ "input": "Hello world" }';
+    vi.stubGlobal("window", {
+      location: { origin },
+      bbDesktop: createBbDesktopApi(desktopInfo),
+    });
+    const send = vi.fn<typeof fetch>(async () => Response.json({ ok: true }));
+    vi.stubGlobal("fetch", send);
+    await fetchWithAppSurface(
+      new Request(url, {
+        method: "POST",
+        body,
+        headers: { authorization: "Bearer synthetic" },
+      }),
+    );
+    const request = new Request(...send.mock.calls[0]!);
+    expect(request.headers.get(APP_SURFACE_HEADER_NAME)).toBe("desktop");
+    expect(request.headers.get("authorization")).toBe("Bearer synthetic");
+    expect(request.headers.get("X-ThinkDeepWide-Send-Proof")).toBeNull();
+    expect(await request.text()).toBe(body);
   });
 
   it("marks requests from the bb mobile shell as mobile", () => {

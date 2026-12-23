@@ -1,0 +1,170 @@
+{
+  "date": "2026-09-06",
+  "sourceBaseline": "9b5b4466f",
+  "environment": {
+    "mode": "Vite development",
+    "browser": "isolated headless Google Chrome via CDP",
+    "viewportCssPx": [
+      1400,
+      751
+    ],
+    "deviceScaleFactor": 1.2,
+    "domElements": 18296,
+    "treeNodes": 9,
+    "browserVersion": "Chrome/152.0.7977.83"
+  },
+  "input": {
+    "drags": 6,
+    "roundTrips": 3,
+    "distanceCssPxPerDrag": 140,
+    "movesPerDrag": 20,
+    "requestedDelayBetweenMovesMs": 16
+  },
+  "notes": [
+    "Totals are main renderer trace event durations, not elapsed time; categories may be nested and must not be summed into total latency.",
+    "rAF collection in final/focus-profile began after a one-second tracing warmup, unlike initial baseline; use phase totals for causal comparison.",
+    "Same real existing conversation was used. Raw traces contain local product context and are excluded from version control.",
+    "No official-production or native Electron presented-frame acceptance was completed."
+  ],
+  "runs": [
+    {
+      "label": "baseline",
+      "mainRendererTotalMs": {
+        "Layout": 4927.843,
+        "UpdateLayoutTree": 3159.22,
+        "PrePaint": 1710.153,
+        "Paint": 680.521
+      },
+      "mainRendererLongTasks": {
+        "count": 118,
+        "maxMs": 245.493
+      }
+    },
+    {
+      "label": "optimized-first",
+      "mainRendererTotalMs": {
+        "Layout": 794.475,
+        "UpdateLayoutTree": 757.913,
+        "PrePaint": 178.351,
+        "Paint": 318.426
+      },
+      "mainRendererLongTasks": {
+        "count": 4,
+        "maxMs": 242.014
+      }
+    },
+    {
+      "label": "optimized-width-context",
+      "mainRendererTotalMs": {
+        "Layout": 879.587,
+        "UpdateLayoutTree": 817.02,
+        "PrePaint": 193.215,
+        "Paint": 332.457
+      },
+      "mainRendererLongTasks": {
+        "count": 6,
+        "maxMs": 186.863
+      }
+    },
+    {
+      "label": "optimized-local-width-vars",
+      "mainRendererTotalMs": {
+        "Layout": 833.251,
+        "UpdateLayoutTree": 409.009,
+        "PrePaint": 184.44,
+        "Paint": 337.606
+      },
+      "mainRendererLongTasks": {
+        "count": 3,
+        "maxMs": 191.642
+      }
+    },
+    {
+      "label": "final",
+      "mainRendererTotalMs": {
+        "Layout": 755.525,
+        "UpdateLayoutTree": 230.613,
+        "PrePaint": 172.135,
+        "Paint": 302.561
+      },
+      "mainRendererLongTasks": {
+        "count": 1,
+        "maxMs": 185.96
+      }
+    },
+    {
+      "label": "final-warm",
+      "mainRendererTotalMs": {
+        "Layout": 732.845,
+        "UpdateLayoutTree": 251.287,
+        "PrePaint": 168.017,
+        "Paint": 296.629
+      },
+      "mainRendererLongTasks": {
+        "count": 2,
+        "maxMs": 231.351
+      }
+    },
+    {
+      "label": "focus-profile",
+      "mainRendererTotalMs": {
+        "Layout": 847.549,
+        "UpdateLayoutTree": 258.37,
+        "PrePaint": 189.095,
+        "Paint": 327.481
+      },
+      "mainRendererLongTasks": {
+        "count": 0,
+        "maxMs": null
+      }
+    }
+  ],
+  "rafSummaryMs": {
+    "baseline": {
+      "p95": 166.6,
+      "max": 333.4
+    },
+    "final": {
+      "p95": 16.7,
+      "max": 183.3
+    },
+    "focus-profile": {
+      "p95": 16.8,
+      "max": 33.4,
+      "sampleCount": 270
+    }
+  },
+  "finalIframeRuns": {
+    "browser": "Codex in-app Chromium 152 same-origin iframe",
+    "viewportCssPx": [
+      1400,
+      750.5
+    ],
+    "deviceScaleFactor": 1,
+    "receivedMovesPerDrag": 8,
+    "rafP95Ms": [
+      100,
+      33.8,
+      50,
+      33.5,
+      99.9,
+      34.1
+    ],
+    "longTaskCount": [
+      3,
+      2,
+      3,
+      3,
+      3,
+      3
+    ],
+    "longTaskMaxMs": [
+      230.1,
+      134.8,
+      96,
+      92,
+      101,
+      106
+    ]
+  }
+}

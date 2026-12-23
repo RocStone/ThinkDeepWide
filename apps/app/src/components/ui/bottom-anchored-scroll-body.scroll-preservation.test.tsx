@@ -213,6 +213,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  delete document.documentElement.dataset.filmMode;
   const store = getDefaultStore();
   for (const threadId of ["thread-a", "thread-b"]) {
     store.set(threadTimelineScrollAnchorAtomFamily(threadId), null);
@@ -222,6 +223,24 @@ afterEach(() => {
 });
 
 describe("BottomAnchoredScrollBody scroll preservation", () => {
+  it("does not let a local film surface's composer reclaim the scroll bottom", () => {
+    document.documentElement.dataset.filmMode = "thinkdeepwide-sample";
+    const { getByRole, scrollArea } = renderTimeline({
+      threadId: "thread-a",
+      rowIds: ["row-a"],
+      showScrollToBottomControl: true,
+    });
+    setScrollMetrics(scrollArea, {
+      scrollHeight: 500,
+      clientHeight: 100,
+      scrollTop: 142,
+    });
+
+    fireEvent.click(getByRole("button", { name: "Bottom" }));
+
+    expect(scrollArea.scrollTop).toBe(142);
+  });
+
   it("shows the thread scrollbar only while scroll events are active", () => {
     vi.useFakeTimers();
     const { scrollArea } = renderTimeline({

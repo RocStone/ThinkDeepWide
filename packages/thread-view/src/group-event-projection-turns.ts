@@ -72,6 +72,159 @@ export function getOrderedThreadEvents(
     : Array.from(events).sort((a, b) => a.meta.seq - b.meta.seq);
 }
 
+function turnIdForSyntheticDisconnectCompletion(
+  event: ThreadEvent,
+): string | null {
+  if (
+    event.type !== "turn/completed" ||
+    event.status !== "interrupted" ||
+    event.scope.kind !== "turn"
+  ) {
+    return null;
+  }
+  return event.scope.turnId;
+}
+
+function isSyntheticDisconnectErrorForTurn(
+  event: ThreadEvent,
+  turnId: string,
+): boolean {
+  return (
+    event.type === "system/error" &&
+    event.code === "thread_command_failed" &&
+    event.scope.kind === "turn" &&
+    event.scope.turnId === turnId
+  );
+}
+
+function isSyntheticHostRestartInterruption(event: ThreadEvent): boolean {
+  return (
+    event.type === "system/thread/interrupted" &&
+    event.reason === "host-daemon-restarted" &&
+    event.cause === "host-connection-lost" &&
+    event.scope.kind === "thread"
+  );
+}
+
+function isSuccessfulCompletionForTurn(
+  event: ThreadEvent,
+  turnId: string,
+): boolean {
+  return (
+    event.type === "turn/completed" &&
+    event.status === "completed" &&
+    event.scope.kind === "turn" &&
+    event.scope.turnId === turnId
+  );
+}
+
+function isTurnCompletionForTurn(
+  event: ThreadEvent,
+  turnId: string,
+): event is TurnCompletedEvent {
+  return (
+    event.type === "turn/completed" &&
+    event.scope.kind === "turn" &&
+    event.scope.turnId === turnId
+  );
+}
+
+function rootTurnId(event: ThreadEvent): string | null {
+  if (
+    event.type !== "turn/started" ||
+    event.scope.kind !== "turn" ||
+    event.parentToolCallId
+  ) {
+    return null;
+  }
+  return event.scope.turnId;
+}
+
+function isDifferentRootTurnStarted(
+  event: ThreadEvent,
+  turnId: string,
+): boolean {
+  const rootTurn = rootTurnId(event);
+  return rootTurn !== null && rootTurn !== turnId;
+}
+
+/**
+ * The server can persist a synthetic disconnect failure before a reconnected
+ * Host replays the provider's actual successful completion. That failure is
+ * exactly three consecutive events: an interrupted Turn completion, a
+ * same-Turn `thread_command_failed` error, and a thread-scoped
+ * `host-daemon-restarted` interruption. When the original Turn later really
+ * completes before any same-thread blocking event, omit only this stale triple
+ * before the projection state machine consumes it. Events after that
+ * completion belong to a later lifecycle and must not change the historical
+ * projection.
+ */
+export function filterRecoveredSyntheticDisconnectEvents(
+  events: readonly ThreadEventWithMeta[],
+): ThreadEventWithMeta[] {
+  const excludedIndexes = new Set<number>();
+
+  for (let index = 0; index + 2 < events.length; index += 1) {
+    const completion = events[index];
+    const error = events[index + 1];
+    const interruption = events[index + 2];
+    if (!completion || !error || !interruption) {
+      continue;
+    }
+
+    const turnId = turnIdForSyntheticDisconnectCompletion(completion.event);
+    if (
+      turnId === null ||
+      completion.meta.seq + 1 !== error.meta.seq ||
+      error.meta.seq + 1 !== interruption.meta.seq ||
+      completion.event.threadId !== error.event.threadId ||
+      completion.event.threadId !== interruption.event.threadId ||
+      !isSyntheticDisconnectErrorForTurn(error.event, turnId) ||
+      !isSyntheticHostRestartInterruption(interruption.event)
+    ) {
+      continue;
+    }
+
+    let recoveredBeforeBlockingEvent = false;
+    for (
+      let laterIndex = index + 3;
+      laterIndex < events.length;
+      laterIndex += 1
+    ) {
+      const later = events[laterIndex];
+      if (!later) {
+        continue;
+      }
+      if (later.event.threadId !== completion.event.threadId) {
+        continue;
+      }
+      if (isDifferentRootTurnStarted(later.event, turnId)) {
+        break;
+      }
+      if (
+        later.event.type === "system/error" ||
+        later.event.type === "system/thread/interrupted"
+      ) {
+        break;
+      }
+      if (isTurnCompletionForTurn(later.event, turnId)) {
+        if (isSuccessfulCompletionForTurn(later.event, turnId)) {
+          recoveredBeforeBlockingEvent = true;
+        }
+        break;
+      }
+    }
+
+    if (recoveredBeforeBlockingEvent) {
+      excludedIndexes.add(index);
+      excludedIndexes.add(index + 1);
+      excludedIndexes.add(index + 2);
+    }
+  }
+
+  return events.filter((_, index) => !excludedIndexes.has(index));
+}
+
 function toEventProjectionTurnStatus(
   status: TurnCompletedEvent["status"],
 ): EventProjectionTurnStatus {

@@ -103,3 +103,15 @@ export function useDeleteSkill(projectId: string) {
     },
   });
 }
+
+export function useInstallRegistrySkill(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    meta: { errorMessage: "Failed to install skill." },
+    mutationFn: (registrySkillId: string) =>
+      sdk.skills.registry.install({ registrySkillId }),
+    onSuccess: () => {
+      invalidateProjectSkillsMutationQueries({ projectId, queryClient });
+    },
+  });
+}

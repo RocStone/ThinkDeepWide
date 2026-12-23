@@ -94,6 +94,7 @@ const threadIdentityNotificationParamsSchema = z
   .object({
     threadId: z.string().min(1),
     providerThreadId: z.string().min(1),
+    providerSessionId: z.string().min(1).optional(),
     sessionRestorable: z.boolean().optional(),
   })
   .passthrough();
@@ -212,6 +213,22 @@ export function createBridgeProtocolAdapter(
                 : {}),
             },
           };
+        case "provider/mcp/list":
+        case "provider/mcp/oauth/login":
+        case "provider/mcp/oauth/cancel":
+        case "provider/mcp/oauth/wait":
+        case "provider/mcp/reload":
+          return gate("mcpManagement", {
+            kind: "request",
+            method: command.type,
+            params: {
+              ...command.params,
+              providerId: options.id,
+              ...(options.staticProviderOptions !== undefined
+                ? { providerOptions: options.staticProviderOptions }
+                : {}),
+            },
+          });
         case "provider/health":
           return {
             kind: "request",
@@ -436,6 +453,15 @@ export function createBridgeProtocolAdapter(
               providerThreadId: command.providerThreadId,
             },
           });
+        case "thread/delete":
+          return gate("threadArchive", {
+            kind: "request",
+            method: BRIDGE_REQUEST_METHODS.threadDelete,
+            params: {
+              threadId: command.threadId,
+              providerThreadId: command.providerThreadId,
+            },
+          });
         case "thread/unarchive":
           return gate("threadArchive", {
             kind: "request",
@@ -452,6 +478,19 @@ export function createBridgeProtocolAdapter(
             params: {
               threadId: command.threadId,
               providerThreadId: command.providerThreadId,
+            },
+          });
+        case "thread/goal/set":
+          return gate("threadGoalSet", {
+            kind: "request",
+            method: BRIDGE_REQUEST_METHODS.threadGoalSet,
+            params: {
+              threadId: command.threadId,
+              providerThreadId: command.providerThreadId,
+              ...(command.objective !== undefined
+                ? { objective: command.objective }
+                : {}),
+              status: command.status,
             },
           });
       }
@@ -534,6 +573,9 @@ export function createBridgeProtocolAdapter(
             type: "thread/identity",
             threadId: parsed.data.threadId,
             providerThreadId: parsed.data.providerThreadId,
+            ...(parsed.data.providerSessionId !== undefined
+              ? { providerSessionId: parsed.data.providerSessionId }
+              : {}),
             scope: { kind: "thread" },
           },
         ];

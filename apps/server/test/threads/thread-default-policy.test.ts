@@ -102,7 +102,7 @@ describe("resolveCreateThreadExecutionDefaults", () => {
       "acp-cursor",
       "acp-opencode",
       "acp-omp",
-      "acp-grok",
+      "grok",
       "acp-hermes-agent",
     ]);
     expect(
@@ -180,7 +180,9 @@ describe("resolveCreateThreadExecutionDefaults", () => {
         requestedProviderId: "codex",
         storedDefaults: null,
       }),
-    ).toThrow(/Codex is unavailable because its provider plugin failed/u);
+    ).toThrow(
+      /Modified Codex is unavailable because its provider plugin failed/u,
+    );
   });
 });
 

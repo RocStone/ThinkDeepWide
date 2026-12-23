@@ -11,10 +11,14 @@ import {
   upsertProjectExecutionDefaults,
 } from "@bb/db";
 import { defaultExperiments, threadSchema } from "@bb/domain";
-import { sidebarBootstrapResponseSchema } from "@bb/server-contract";
+import {
+  projectWithThreadsResponseSchema,
+  sidebarBootstrapResponseSchema,
+} from "@bb/server-contract";
 import { waitForQueuedCommand } from "../helpers/commands.js";
 import { availableModelFixture } from "../helpers/available-models.js";
 import { registerProviderHostRpcResponder } from "../helpers/host-rpc.js";
+import { registerFirstPartyProviders } from "../helpers/provider-registry.js";
 import { readJson } from "../helpers/json.js";
 import {
   seedEnvironment,
@@ -673,6 +677,112 @@ describe("public thread default routes", () => {
         }),
       ).toBeNull();
     });
+  });
+
+  it("keeps stored project defaults readable while no provider is available", async () => {
+    await withTestHarness(
+      { seedFirstPartyProviders: false },
+      async (harness) => {
+        await registerFirstPartyProviders(harness.deps.providerRegistry, {
+          unavailablePluginIds: [
+            "provider-codex",
+            "provider-claude-code",
+            "provider-pi",
+            "provider-acp",
+          ],
+        });
+        const { host } = seedHostSession(harness.deps);
+        const { project: savedProject } = seedProjectWithSource(harness.deps, {
+          hostId: host.id,
+          path: "/tmp/thread-defaults-provider-unavailable-saved",
+        });
+        const { project: emptyProject } = seedProjectWithSource(harness.deps, {
+          hostId: host.id,
+          path: "/tmp/thread-defaults-provider-unavailable-empty",
+        });
+        const environment = seedEnvironment(harness.deps, {
+          hostId: host.id,
+          projectId: savedProject.id,
+          path: "/tmp/thread-defaults-provider-unavailable-saved",
+        });
+        const savedDefaults = {
+          providerId: "codex",
+          model: "gpt-5",
+          serviceTier: "fast" as const,
+          reasoningLevel: "high" as const,
+          permissionMode: "accept-edits" as const,
+        };
+        upsertProjectExecutionDefaults(harness.db, {
+          projectId: savedProject.id,
+          ...savedDefaults,
+        });
+
+        const sidebarResponse = await harness.app.request(
+          "/api/v1/sidebar-bootstrap",
+        );
+        expect(sidebarResponse.status).toBe(200);
+        const sidebar = sidebarBootstrapResponseSchema.parse(
+          await readJson(sidebarResponse),
+        );
+        expect(
+          sidebar.projects.find((project) => project.id === savedProject.id),
+        ).toMatchObject({ defaultExecutionOptions: savedDefaults });
+        expect(
+          sidebar.projects.find((project) => project.id === emptyProject.id),
+        ).toMatchObject({ defaultExecutionOptions: null });
+
+        const projectsResponse = await harness.app.request(
+          "/api/v1/projects?include=threads",
+        );
+        expect(projectsResponse.status).toBe(200);
+        const projects = projectWithThreadsResponseSchema
+          .array()
+          .parse(await readJson(projectsResponse));
+        expect(
+          projects.find((project) => project.id === savedProject.id),
+        ).toMatchObject({ defaultExecutionOptions: savedDefaults });
+        expect(
+          projects.find((project) => project.id === emptyProject.id),
+        ).toMatchObject({ defaultExecutionOptions: null });
+
+        const savedDefaultsResponse = await harness.app.request(
+          `/api/v1/projects/${savedProject.id}/default-execution-options`,
+        );
+        expect(savedDefaultsResponse.status).toBe(200);
+        await expect(readJson(savedDefaultsResponse)).resolves.toEqual(
+          savedDefaults,
+        );
+
+        const emptyDefaultsResponse = await harness.app.request(
+          `/api/v1/projects/${emptyProject.id}/default-execution-options`,
+        );
+        expect(emptyDefaultsResponse.status).toBe(200);
+        await expect(readJson(emptyDefaultsResponse)).resolves.toBeNull();
+
+        const createResponse = await harness.app.request("/api/v1/threads", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            origin: "app",
+            projectId: savedProject.id,
+            providerId: "codex",
+            model: "gpt-5",
+            input: [{ type: "text", text: "Reject unavailable provider" }],
+            environment: {
+              type: "reuse",
+              environmentId: environment.id,
+            },
+          }),
+        });
+        expect(createResponse.status).toBe(409);
+        await expect(readJson(createResponse)).resolves.toMatchObject({
+          code: "provider_unavailable",
+        });
+        expect(
+          listThreads(harness.db, { projectId: savedProject.id }),
+        ).toHaveLength(0);
+      },
+    );
   });
 
   it("excludes side-chat threads from sidebar bootstrap", async () => {

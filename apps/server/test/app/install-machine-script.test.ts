@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -14,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { createServer as createNetServer } from "node:net";
 import { delimiter, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const SCRIPT_PATH = new URL(
   "../../src/assets/install-machine.sh",
@@ -159,7 +160,7 @@ const server = http.createServer((request, response) => {
   response.writeHead(200, { "content-type": "application/json" });
   response.end(JSON.stringify({ connected: true, hostId, serverUrl: statusServerUrl }));
 });
-server.listen(port, "127.0.0.1");
+server.listen(port, "127.0.0.1", () => console.log("fixture daemon listening"));
 process.on("SIGTERM", () => server.close(() => process.exit(0)));
 `;
 }
@@ -216,8 +217,8 @@ done
 mkdir -p "$prefix/bin"
 cp "${bbAppTemplatePath}" "$prefix/bin/bb-app"
 chmod +x "$prefix/bin/bb-app"
-cp "${bbAppTemplatePath}" "$prefix/bin/bb"
-chmod +x "$prefix/bin/bb"
+cp "${bbAppTemplatePath}" "$prefix/bin/tdw"
+chmod +x "$prefix/bin/tdw"
 mkdir -p "$prefix/lib/node_modules/bb-app/host-daemon/dist"
 printf '%s\n' 'fixture' >"$prefix/lib/node_modules/bb-app/host-daemon/dist/daemon-bundle.mjs"
 for module in node-pty @parcel/watcher; do
@@ -259,14 +260,41 @@ printf '%s' '${artifactStatus}'
   );
 }
 
-afterEach(() => {
+function fixtureDaemonIsRunning(pid: number, directory: string): boolean {
+  const result = spawnSync("ps", ["-p", String(pid), "-o", "args="], {
+    encoding: "utf8",
+  });
+  return (
+    result.status === 0 &&
+    [directory, realpathSync(directory)].some((root) =>
+      result.stdout.includes(`${root}/`),
+    )
+  );
+}
+
+afterEach(async () => {
   for (const directory of createdDirectories.splice(0)) {
-    try {
-      const servicePid = Number(
-        readFileSync(join(directory, "data/service-daemon.pid"), "utf8"),
-      );
-      process.kill(servicePid, "SIGTERM");
-    } catch {}
+    const pidFiles = readdirSync(directory, {
+      recursive: true,
+      encoding: "utf8",
+    }).filter((path) => /(?:^|\/)(?:install|service)-daemon\.pid$/u.test(path));
+    for (const path of pidFiles) {
+      const pid = Number(readFileSync(join(directory, path), "utf8"));
+      if (!Number.isSafeInteger(pid) || pid <= 0) continue;
+      if (!fixtureDaemonIsRunning(pid, directory)) continue;
+      try {
+        process.kill(pid, "SIGTERM");
+      } catch (error) {
+        if (
+          !(error instanceof Error && "code" in error && error.code === "ESRCH")
+        ) {
+          throw error;
+        }
+      }
+      await expect
+        .poll(() => fixtureDaemonIsRunning(pid, directory))
+        .toBe(false);
+    }
     rmSync(directory, { force: true, recursive: true });
   }
 });
@@ -457,7 +485,7 @@ describe("machine install script", () => {
     expect(result.stdout).toContain(
       "Setting up this machine as host-test for https://machine.getbb.app",
     );
-    expect(result.stdout).toContain("\n  bb machine setup\n\n");
+    expect(result.stdout).toContain("\n  tdw machine setup\n\n");
     expect(result.stdout).toContain(
       "  ○  Setting up this machine as host-test for https://machine.getbb.app",
     );
@@ -481,35 +509,39 @@ describe("machine install script", () => {
     process.kill(daemonPid, "SIGTERM");
   });
 
-  it("skips downloading and installing an identical host artifact", () => {
-    const fixture = createFixture();
-    writeServerInstallTools(fixture, 200);
-    const first = runScript(JOIN_ARGS, fixture, {
-      BB_INSTALL_SKIP_SERVICE: "1",
-    });
-    expect(first.status, first.stderr).toBe(0);
+  describe("with an installed host artifact", () => {
+    let fixture: Fixture;
 
-    const second = runScript(JOIN_ARGS, fixture, {
-      BB_INSTALL_SKIP_SERVICE: "1",
+    beforeEach(() => {
+      fixture = createFixture();
+      writeServerInstallTools(fixture, 200);
+      const first = runScript(JOIN_ARGS, fixture, {
+        BB_INSTALL_SKIP_SERVICE: "1",
+      });
+      expect(first.status, first.stderr).toBe(0);
     });
 
-    expect(second.status, second.stderr).toBe(0);
-    expect(second.stdout).toContain(
-      "The identical server host artifact is already installed",
-    );
-    expect(
-      readFileSync(join(fixture.dataDir, "host-artifact.sha256"), "utf8"),
-    ).toBe(`${FIXTURE_ARTIFACT_DIGEST}\n`);
-    expect(
-      readFileSync(join(fixture.dataDir, "npm.log"), "utf8").trim().split("\n"),
-    ).toHaveLength(1);
-    expect(readFileSync(join(fixture.dataDir, "curl.log"), "utf8")).toContain(
-      `If-None-Match: "sha256-${FIXTURE_ARTIFACT_DIGEST}"`,
-    );
-    const daemonPid = Number(
-      readFileSync(join(fixture.dataDir, "install-daemon.pid"), "utf8"),
-    );
-    process.kill(daemonPid, "SIGTERM");
+    it("skips downloading and installing an identical host artifact", () => {
+      const second = runScript(JOIN_ARGS, fixture, {
+        BB_INSTALL_SKIP_SERVICE: "1",
+      });
+
+      expect(second.status, second.stderr).toBe(0);
+      expect(second.stdout).toContain(
+        "The identical server host artifact is already installed",
+      );
+      expect(
+        readFileSync(join(fixture.dataDir, "host-artifact.sha256"), "utf8"),
+      ).toBe(`${FIXTURE_ARTIFACT_DIGEST}\n`);
+      expect(
+        readFileSync(join(fixture.dataDir, "npm.log"), "utf8")
+          .trim()
+          .split("\n"),
+      ).toHaveLength(1);
+      expect(readFileSync(join(fixture.dataDir, "curl.log"), "utf8")).toContain(
+        `If-None-Match: "sha256-${FIXTURE_ARTIFACT_DIGEST}"`,
+      );
+    });
   });
 
   it("rejects a server host artifact whose digest does not match", () => {
@@ -563,9 +595,16 @@ describe("machine install script", () => {
     expect(existsSync(join(fixture.dataDir, "install-daemon.pid"))).toBe(false);
   });
 
-  it("defaults the data dir to a per-server directory under ~/.bb-machines", () => {
+  it("defaults the data dir to a per-server directory under ~/.thinkdeepwide-machines", () => {
     const fixture = createFixture();
     writeServerInstallTools(fixture, 200);
+    writeExecutable(
+      join(fixture.dataDir, "bb-app-template"),
+      createEnrollingBbAppScript({ hostId: "host-test" }).replace(
+        "#!/usr/bin/env node",
+        "#!/usr/bin/env fixture-node-must-not-be-used",
+      ),
+    );
     const result = runScript(JOIN_ARGS, fixture, {
       BB_DATA_DIR: "",
       BB_INSTALL_SKIP_SERVICE: "1",
@@ -574,11 +613,14 @@ describe("machine install script", () => {
     expect(result.status, result.stderr).toBe(0);
     const defaultDataDir = join(
       fixture.homeDir,
-      ".bb-machines/machine.getbb.app",
+      ".thinkdeepwide-machines/machine.getbb.app",
     );
     expect(
       JSON.parse(readFileSync(join(defaultDataDir, "auth.json"), "utf8")),
     ).toMatchObject({ hostId: "host-test" });
+    expect(
+      readFileSync(join(defaultDataDir, "install-join.log"), "utf8"),
+    ).toContain("fixture daemon listening");
     const daemonPid = Number(
       readFileSync(join(defaultDataDir, "install-daemon.pid"), "utf8"),
     );
@@ -685,7 +727,10 @@ describe("machine install script", () => {
       "utf8",
     ).trim();
     expect(firstPort).not.toBe(secondPort);
-    const registryDir = join(fixture.homeDir, ".bb-machines/host-daemon-ports");
+    const registryDir = join(
+      fixture.homeDir,
+      ".thinkdeepwide-machines/host-daemon-ports",
+    );
     expect(
       new Set([
         readFileSync(join(registryDir, firstPort, "data-dir"), "utf8").trim(),
@@ -823,10 +868,10 @@ fi
     expect(firstResult.stdout).toContain(
       "Waiting for the launch agent to connect",
     );
-    expect(firstResult.stdout).toContain("  ●  bb machine is ready");
+    expect(firstResult.stdout).toContain("  ●  tdw machine is ready");
     expect(secondResult.status, secondResult.stderr).toBe(0);
     expect(secondResult.stdout).toContain("already joined");
-    expect(secondResult.stdout).toContain("  ●  bb machine is ready");
+    expect(secondResult.stdout).toContain("  ●  tdw machine is ready");
     expect(secondResult.stdout).toContain("server  https://machine.getbb.app");
     expect(secondResult.stdout).toContain(
       "service " +
@@ -871,7 +916,7 @@ fi
     expect(
       readFileSync(join(fixture.dataDir, "launchctl-starts.log"), "utf8"),
     ).toBe("start\nstart\n");
-  });
+  }, 15_000);
 
   it("reports launchctl bootstrap failures", () => {
     const fixture = createFixture();

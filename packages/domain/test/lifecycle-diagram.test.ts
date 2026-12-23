@@ -64,7 +64,7 @@ describe("renderLifecycleMermaid", () => {
   });
 });
 
-describe("docs/lifecycle-diagrams.md", () => {
+describe("docs/architecture/lifecycle-diagrams.md", () => {
   it("stays in sync with the lifecycle tables", async () => {
     const document = `${[
       "<!-- GENERATED FILE — do not edit by hand.",
@@ -113,7 +113,7 @@ describe("docs/lifecycle-diagrams.md", () => {
     ].join("\n")}\n`;
 
     await expect(document).toMatchFileSnapshot(
-      "../../../docs/lifecycle-diagrams.md",
+      "../../../docs/architecture/lifecycle-diagrams.md",
     );
   });
 });

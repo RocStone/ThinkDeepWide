@@ -3,6 +3,8 @@ import {
   CURSOR_ACP_DIALECT,
   GENERIC_ACP_DIALECT,
   GROK_ACP_DIALECT,
+  GROK_VENDOR_SESSION_FORK,
+  GROK_VENDOR_SESSION_FORK_METHOD,
   OMP_ACP_DIALECT,
   OPENCODE_ACP_DIALECT,
   resolveAcpDialect,
@@ -27,6 +29,11 @@ describe("resolveAcpDialect", () => {
     expect(resolveAcpDialect({ command: "/usr/local/bin/grok" })).toBe(
       GROK_ACP_DIALECT,
     );
+    expect(
+      resolveAcpDialect({
+        command: "/opt/engines/xai-grok-pager",
+      }),
+    ).toBe(GROK_ACP_DIALECT);
     expect(resolveAcpDialect({ command: "cursor-agent" })).toBe(
       CURSOR_ACP_DIALECT,
     );
@@ -333,5 +340,61 @@ describe("grok dialect", () => {
     ).toEqual({ name: "deploy_thing" });
     expect(identity(undefined)).toBeUndefined();
     expect(identity({ "other.vendor/tool": { name: "x" } })).toBeUndefined();
+  });
+
+  it("forks through vendor _x.ai/session/fork, not ACP session/fork", () => {
+    expect(GROK_ACP_DIALECT.vendorSessionFork).toBe(GROK_VENDOR_SESSION_FORK);
+    expect(CURSOR_ACP_DIALECT.vendorSessionFork).toBeUndefined();
+    expect(GENERIC_ACP_DIALECT.vendorSessionFork).toBeUndefined();
+    expect(OMP_ACP_DIALECT.vendorSessionFork).toBeUndefined();
+    expect(OPENCODE_ACP_DIALECT.vendorSessionFork).toBeUndefined();
+    expect(GROK_VENDOR_SESSION_FORK).toEqual({
+      supportsCheckpoints: true,
+      jsonRpcMethod: `_${GROK_VENDOR_SESSION_FORK_METHOD}`,
+      method: GROK_VENDOR_SESSION_FORK_METHOD,
+      buildParams: expect.any(Function),
+      parseNewSessionId: expect.any(Function),
+    });
+    expect(
+      GROK_VENDOR_SESSION_FORK.buildParams({
+        sourceSessionId: "parent-session",
+        cwd: "/workspace",
+      }),
+    ).toEqual({
+      sourceSessionId: "parent-session",
+      sourceCwd: "/workspace",
+      newCwd: "/workspace",
+      sessionKind: "fork",
+    });
+    expect(
+      GROK_VENDOR_SESSION_FORK.parseNewSessionId({
+        newSessionId: "child-session",
+        parentSessionId: "parent-session",
+      }),
+    ).toBe("child-session");
+    expect(
+      GROK_VENDOR_SESSION_FORK.parseNewSessionId({
+        result: { newSessionId: "wrapped-child" },
+      }),
+    ).toBe("wrapped-child");
+    expect(GROK_VENDOR_SESSION_FORK.parseNewSessionId({})).toBeUndefined();
+    expect(GROK_VENDOR_SESSION_FORK.parseNewSessionId("nope")).toBeUndefined();
+  });
+
+  it("maps an exact Grok prompt checkpoint to an inclusive native fork cutoff", () => {
+    const checkpoint = GROK_ACP_DIALECT.checkpointFromUpdate?.({
+      sessionUpdate: "user_message_chunk",
+      _meta: { promptIndex: 0 },
+    });
+    expect(checkpoint).toBe("grok-prompt-index:0");
+    expect(GROK_VENDOR_SESSION_FORK.buildParams({
+      sourceSessionId: "parent", cwd: "/workspace", sourceCheckpointId: checkpoint,
+    })).toMatchObject({ targetPromptIndex: 0 });
+    expect(() => GROK_VENDOR_SESSION_FORK.buildParams({
+      sourceSessionId: "parent", cwd: "/workspace", sourceCheckpointId: "message-7",
+    })).toThrow("Invalid Grok prompt checkpoint");
+    expect(GROK_ACP_DIALECT.checkpointFromUpdate?.({
+      sessionUpdate: "user_message_chunk", _meta: { promptIndex: -1 },
+    })).toBeUndefined();
   });
 });

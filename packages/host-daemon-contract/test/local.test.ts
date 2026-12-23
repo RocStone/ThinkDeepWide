@@ -13,13 +13,19 @@ import {
 
 describe("hostPlatformSchema", () => {
   it("accepts the supported platform values", () => {
-    for (const value of ["darwin", "linux", "wsl", "unknown"] as const) {
+    for (const value of [
+      "darwin",
+      "linux",
+      "win32",
+      "wsl",
+      "unknown",
+    ] as const) {
       expect(hostPlatformSchema.parse(value)).toBe(value);
     }
   });
 
   it("rejects other strings", () => {
-    expect(() => hostPlatformSchema.parse("win32")).toThrow();
+    expect(() => hostPlatformSchema.parse("windows")).toThrow();
     expect(() => hostPlatformSchema.parse("")).toThrow();
   });
 });
@@ -48,6 +54,53 @@ describe("statusResponseSchema", () => {
         platform: "darwin",
       }),
     ).toMatchObject({ platform: "darwin" });
+  });
+
+  it("accepts the optional self-contained runtime identity", () => {
+    expect(
+      statusResponseSchema.parse({
+        hostId: "host_1",
+        connected: true,
+        protocolVersion: HOST_DAEMON_PROTOCOL_VERSION,
+        serverUrl: "http://localhost:3334",
+        supportsNativeFolderPicker: false,
+        platform: "linux",
+        bundleRuntime: {
+          releaseId: "release-1",
+          candidateId: "00000000-0000-4000-8000-000000000001",
+          hostVersion: "1.2.3-alpha.1+build.7",
+          bundleSha256: "a".repeat(64),
+          launchNonce: "b".repeat(64),
+          nodePath: "/srv/host-runtime/runtime/bin/node",
+          daemonPath: "/srv/host-runtime/host/daemon-bundle.mjs",
+        },
+      }),
+    ).toMatchObject({
+      bundleRuntime: { releaseId: "release-1" },
+    });
+  });
+
+  it("rejects identity fields outside the frozen shape", () => {
+    expect(() =>
+      statusResponseSchema.parse({
+        hostId: "host_1",
+        connected: true,
+        protocolVersion: HOST_DAEMON_PROTOCOL_VERSION,
+        serverUrl: "http://localhost:3334",
+        supportsNativeFolderPicker: false,
+        platform: "linux",
+        bundleRuntime: {
+          releaseId: "release-1",
+          candidateId: "00000000-0000-4000-8000-000000000001",
+          hostVersion: "1.2.3",
+          bundleSha256: "a".repeat(64),
+          launchNonce: "b".repeat(64),
+          nodePath: "/srv/host-runtime/runtime/bin/node",
+          daemonPath: "/srv/host-runtime/host/daemon-bundle.mjs",
+          source: "caller",
+        },
+      }),
+    ).toThrow();
   });
 });
 
@@ -114,6 +167,7 @@ describe("provider CLI schemas", () => {
           },
           needsUpdate: false,
           versionUnsupported: false,
+          codexRuntime: null,
         },
         "claude-code": {
           displayName: "Claude Code",
@@ -133,6 +187,7 @@ describe("provider CLI schemas", () => {
           },
           needsUpdate: true,
           versionUnsupported: false,
+          codexRuntime: null,
         },
         "acp-cursor": {
           displayName: "Cursor",
@@ -153,6 +208,7 @@ describe("provider CLI schemas", () => {
           },
           needsUpdate: false,
           versionUnsupported: false,
+          codexRuntime: null,
         },
       })["claude-code"].needsUpdate,
     ).toBe(true);
@@ -177,6 +233,7 @@ describe("provider CLI schemas", () => {
           },
           needsUpdate: false,
           versionUnsupported: true,
+          codexRuntime: null,
         },
         "claude-code": {
           displayName: "Claude Code",
@@ -197,6 +254,7 @@ describe("provider CLI schemas", () => {
           },
           needsUpdate: false,
           versionUnsupported: false,
+          codexRuntime: null,
         },
         "acp-cursor": {
           displayName: "Cursor",
@@ -212,6 +270,7 @@ describe("provider CLI schemas", () => {
           installAction: null,
           needsUpdate: false,
           versionUnsupported: false,
+          codexRuntime: null,
         },
       })["claude-code"].installAction,
     ).toMatchObject({ kind: "install" });
