@@ -22,7 +22,7 @@ it("limits concurrent Turbo test tasks to the CI runner CPU count", () => {
   );
   const testStep = /- name: Test\n\s+run: ([^\n]+)/u.exec(workflow)?.[1];
 
-  expect(testStep).toContain("--concurrency=4");
+  expect(testStep).toContain("--concurrency=2");
 });
 
 it("rejects a pnpm version that disagrees with the root manifest", () => {
