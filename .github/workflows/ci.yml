@@ -88,10 +88,36 @@ jobs:
       - name: Ensure Electron binary is installed
         if: matrix.shard == 'packages'
         run: |
-          env | grep -i electron || true
-          if ! (cd apps/desktop && node -e 'console.log(require("electron"))'); then
-            echo "Electron missing; installing with ELECTRON_SKIP_BINARY_DOWNLOAD unset..."
-            (cd apps/desktop && env -u ELECTRON_SKIP_BINARY_DOWNLOAD node node_modules/electron/install.js)
+          if ! (cd apps/desktop && node -e 'const fs = require("node:fs"); const p = require("electron"); if (!fs.existsSync(p)) process.exit(1);' >/dev/null 2>&1); then
+            echo "Electron binary missing (extract-zip silently exits on Node 26); downloading via @electron/get and extracting with unzip..."
+            node -e '
+              const { execFileSync } = require("node:child_process");
+              const fs = require("node:fs");
+              const path = require("node:path");
+              const electronDir = path.dirname(require.resolve("./apps/desktop/node_modules/electron/package.json"));
+              const { version } = require(path.join(electronDir, "package.json"));
+              const { downloadArtifact } = require(require.resolve("@electron/get", { paths: [electronDir] }));
+              downloadArtifact({
+                version,
+                artifactName: "electron",
+                platform: process.platform,
+                arch: process.arch,
+                checksums: require(path.join(electronDir, "checksums.json")),
+              }).then((zipPath) => {
+                const distDir = path.join(electronDir, "dist");
+                fs.rmSync(distDir, { recursive: true, force: true });
+                fs.mkdirSync(distDir, { recursive: true });
+                execFileSync("unzip", ["-oq", zipPath, "-d", distDir], { stdio: "inherit" });
+                const srcDts = path.join(distDir, "electron.d.ts");
+                if (fs.existsSync(srcDts)) {
+                  fs.renameSync(srcDts, path.join(electronDir, "electron.d.ts"));
+                }
+                fs.writeFileSync(path.join(electronDir, "path.txt"), "electron");
+              }).catch((err) => {
+                console.error(err);
+                process.exit(1);
+              });
+            '
           fi
           (cd apps/desktop && node -e 'const fs = require("node:fs"); const p = require("electron"); console.log("Electron verified:", p, "exists:", fs.existsSync(p)); if (!fs.existsSync(p)) process.exit(1);')
 
