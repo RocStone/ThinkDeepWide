@@ -276,7 +276,7 @@ export function createCodexAccountHost(): {
       const parsed = codexAccountUpdatedSchema.safeParse(params);
       if (
         parsed.success &&
-        activeLogin !== null &&
+        (activeLogin !== null || loginStarting) &&
         parsed.data.reason !== "workspaceRoutingReady"
       ) {
         void emitSignal(context, "account/updated", parsed.data);
