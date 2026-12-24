@@ -471,7 +471,7 @@ export function SkillsLibrary() {
     (skill: RegistrySkill) => {
       installRegistrySkill.mutate(skill.id);
     },
-    [installRegistrySkill.mutate],
+    [installRegistrySkill],
   );
   const registryDetail = registryDetailQuery.data ?? null;
   const selectedLocalRegistrySkill = selectedRegistrySkill

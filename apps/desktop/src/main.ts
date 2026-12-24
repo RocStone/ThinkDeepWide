@@ -1857,6 +1857,11 @@ async function startOwnedRuntime(
     if (quitting || currentRuntime !== runtime) {
       return;
     }
+    console.error(
+      "[desktop] owned runtime exited:",
+      formatExitResult(exit),
+      bbProcess.logs.text(),
+    );
     setCurrentRuntime(null);
     void loadStartupError({
       details: `The Electron-owned bb-app process stopped with ${formatExitResult(

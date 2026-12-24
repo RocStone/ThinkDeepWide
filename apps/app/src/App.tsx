@@ -1,7 +1,3 @@
-import {
-  TUTORIAL_ENABLED,
-  TutorialDialog,
-} from "./components/tutorial/Tutorial";
 import { lazy, Suspense, useEffect } from "react";
 import {
   Navigate,
@@ -62,10 +58,14 @@ import {
 import { AppCommandProvider } from "./components/commands/AppCommandProvider";
 import { useKeepAliveBackgroundLocation } from "./components/layout/keep-alive-route-layers";
 import { useAppSettingsRouteMemory } from "./hooks/useAppSettingsRouteMemory";
-import { SettingsView } from "./views/SettingsView";
 import { ProviderCliInstallLogDialogHost } from "./components/provider-cli/provider-cli-install";
 import { RouteLoadingSkeleton } from "./components/ui/route-loading-skeleton";
 
+const SettingsView = lazy(() =>
+  import("./views/SettingsView").then((m) => ({
+    default: m.SettingsView,
+  })),
+);
 const ToolsView = lazy(() =>
   import("./views/ToolsView").then((m) => ({
     default: m.ToolsView,
@@ -238,7 +238,6 @@ function AppRoutes() {
         </Suspense>
       }
     >
-      {TUTORIAL_ENABLED && <TutorialDialog />}
       <Suspense fallback={null}>
         <Routes location={workspaceLocation}>
           <Route

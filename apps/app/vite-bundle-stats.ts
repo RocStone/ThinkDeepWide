@@ -45,9 +45,16 @@ export function computeBundleStats(
   chunks: readonly BundleStatsChunkInput[],
   measuredRouteClosures: Record<string, string>,
   warn: (message: string) => void,
+  rootDir: string = appDir,
 ): BundleStats | null {
   const byFileName = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
-  const entry = chunks.find((chunk) => chunk.isEntry);
+  const entry =
+    chunks.find((chunk) => chunk.isEntry) ??
+    chunks.find((chunk) =>
+      chunk.moduleIds.some(
+        (id) => id.endsWith("/index.html") || id.endsWith("/src/main.tsx"),
+      ),
+    );
   if (entry === undefined) return null;
 
   const staticClosure = (
@@ -104,7 +111,7 @@ export function computeBundleStats(
       facade:
         chunk.facadeModuleId === null
           ? null
-          : relative(appDir, chunk.facadeModuleId).split(sep).join("/"),
+          : relative(rootDir, chunk.facadeModuleId).split(sep).join("/"),
     });
   }
 
@@ -136,9 +143,13 @@ export function computeBundleStats(
 }
 
 export function bundleStats(): Plugin {
+  let rootDir = appDir;
   return {
     name: "bb:bundle-stats",
     apply: "build",
+    configResolved(config) {
+      rootDir = config.root;
+    },
     async writeBundle(_options, bundle) {
       const chunks: BundleStatsChunkInput[] = [];
       for (const output of Object.values(bundle)) {
@@ -156,9 +167,10 @@ export function bundleStats(): Plugin {
         chunks,
         MEASURED_ROUTE_CLOSURES,
         (message) => this.warn(message),
+        rootDir,
       );
       if (stats === null) return;
-      const target = resolve(appDir, "bundle-stats.json");
+      const target = resolve(rootDir, "bundle-stats.json");
       await mkdir(dirname(target), { recursive: true });
       await writeFile(target, `${JSON.stringify(stats, null, 2)}\n`);
     },

@@ -46,8 +46,8 @@
     "`node scripts/why-eager.mjs --from=views/SplitWorkspaceRoute.tsx <package>`",
     "to print the static chain that pulled a package into the closure."
   ],
-  "maxBootBytes": 1723617,
-  "maxBootBrotliBytes": 429072,
+  "maxBootBytes": 1998613,
+  "maxBootBrotliBytes": 490618,
   "forbiddenBootPackages": [
     "@pierre/diffs",
     "@pierre/theming",

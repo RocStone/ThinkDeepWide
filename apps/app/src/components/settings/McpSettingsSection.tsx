@@ -285,7 +285,7 @@ export function McpSettingsSection({
       );
       setThreadId(null);
     }
-  }, [threadId, threadOptions]);
+  }, [hostId, providerId, threadId, threadOptions]);
 
   const mcpQuery = useMcpList({
     hostId,

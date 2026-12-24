@@ -188,16 +188,16 @@ export function useThreadTimelineController({
       enabled: enabled && conversationSelection !== null,
     })),
   });
-  const selectionTimelinesByIdentity = new Map<
-    string,
-    ThreadTimelineResponse
-  >();
-  for (const [index, identity] of snapshotIdentities.entries()) {
-    const timeline = selectionSnapshotQueries[index]?.data;
-    if (timeline !== undefined) {
-      selectionTimelinesByIdentity.set(snapshotIdentityKey(identity), timeline);
+  const selectionTimelinesByIdentity = useMemo(() => {
+    const map = new Map<string, ThreadTimelineResponse>();
+    for (const [index, identity] of snapshotIdentities.entries()) {
+      const timeline = selectionSnapshotQueries[index]?.data;
+      if (timeline !== undefined) {
+        map.set(snapshotIdentityKey(identity), timeline);
+      }
     }
-  }
+    return map;
+  }, [selectionSnapshotQueries, snapshotIdentities]);
   const selectionKey = conversationSelectionSurfaceKey(conversationSelection);
   const baseSurfaceKey =
     conversationSelection === null
@@ -308,6 +308,7 @@ export function useThreadTimelineController({
   }, [
     conversationSelection,
     selectionSnapshotQueries,
+    selectionTimelinesByIdentity,
     snapshotIdentities,
     surfaceKey,
   ]);
@@ -574,6 +575,7 @@ export function useThreadTimelineController({
     nextOlderCursor,
     queryClient,
     selectionOlderTarget,
+    selectionTimelinesByIdentity,
     surfaceKey,
     threadId,
   ]);

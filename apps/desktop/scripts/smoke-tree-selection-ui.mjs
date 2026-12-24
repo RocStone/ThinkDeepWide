@@ -619,7 +619,7 @@ export async function treeSelectionUi({ owner, root, serverUrl, checks }) {
           id: node.threadId,
           project_id: fixture.projectId,
           environment_id: fixture.environmentId,
-          provider_id: "codex",
+          provider_id: process.env.BB_SMOKE_PROVIDER_ID ?? "default",
           model_override: "gpt-5",
           reasoning_level_override: "medium",
           title: `Formal QA ${node.branch} thread`,

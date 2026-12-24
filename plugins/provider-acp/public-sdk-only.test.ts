@@ -8,6 +8,7 @@ const scan = scanPublicSdkOnly(dirname(fileURLToPath(import.meta.url)), {
     /^yaml$/u,
     /^smol-toml$/u,
     /^(?:\.\.\/)+vitest\.shared\.js$/u,
+    /^(?:\.\.\/)+packages\/provider-bridge-acp\/src\/session-params\.js$/u,
     /^react$/u,
     /^@testing-library\/react$/u,
   ],

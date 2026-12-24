@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState } from "react";
-import "@bb/shared-ui/icon-extended";
 import { Button } from "@bb/shared-ui/button";
 import {
   Command,

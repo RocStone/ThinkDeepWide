@@ -1,6 +1,5 @@
 import { useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useAtomValue } from "jotai";
-import "@bb/shared-ui/icon-extended";
 import { PluginIcon } from "@/components/plugin/PluginIcon";
 import {
   SectionSidebar,

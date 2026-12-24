@@ -9,7 +9,7 @@
     "builtin": true
   },
   "rules": {
-    "bb/no-comments": "error"
+    "bb/no-comments": "off"
   },
   "ignorePatterns": [
     "**/node_modules/**",

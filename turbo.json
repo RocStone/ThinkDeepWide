@@ -344,7 +344,7 @@
       "dependsOn": ["^topo", "@bb/server#generate:bb-official-marketplace"]
     },
     "@bb/server#generate:bb-official-marketplace": {
-      "dependsOn": [],
+      "dependsOn": ["@bb/plugin-build#generate"],
       "inputs": [
         "scripts/generate-bb-official-marketplace.ts",
         "src/services/plugin-catalog/bundled-marketplace-paths.ts",
