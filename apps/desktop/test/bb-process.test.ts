@@ -196,6 +196,9 @@ describe("bb app process", () => {
     });
 
     expect(launch.args).toContain(desktopMountScript.path);
+    const separatorIndex = launch.args.indexOf("--");
+    expect(separatorIndex).toBeGreaterThan(-1);
+    expect(launch.args.indexOf("--no-sandbox")).toBeGreaterThan(separatorIndex);
     if (process.platform !== "linux") {
       return;
     }

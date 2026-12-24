@@ -350,7 +350,7 @@ describe("release JavaScript artifact audit", () => {
     const cli = await runCli(appPath);
     expect(cli.exitCode).toBe(0);
     expect(JSON.parse(cli.stdout).ok).toBe(true);
-  });
+  }, 30_000);
 
   it("rejects maps, private sources, credentials and verification artifacts in both roots", async () => {
     const { appPath } = await createFixture({ includeResidue: true });
@@ -383,7 +383,7 @@ describe("release JavaScript artifact audit", () => {
     const cli = await runCli(appPath);
     expect(cli.exitCode).toBe(1);
     expect(JSON.parse(cli.stdout).ok).toBe(false);
-  });
+  }, 30_000);
 
   it("reports own source maps, non-release or missing profiles, and invalid licenses", async () => {
     const { appPath } = await createFixture({

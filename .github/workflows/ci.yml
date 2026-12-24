@@ -85,6 +85,13 @@ jobs:
           pnpm-version: ${{ env.PNPM_VERSION }}
           cache-prefix: test-${{ matrix.shard }}
 
+      - name: Ensure Electron binary is installed
+        if: matrix.shard == 'packages'
+        run: |
+          if ! node -e 'require("./apps/desktop/node_modules/electron")' >/dev/null 2>&1; then
+            node apps/desktop/node_modules/electron/install.js
+          fi
+
       - name: Test
         run: pnpm exec turbo run test ${{ matrix.filter }} --cache-dir=.turbo/cache --output-logs=new-only --concurrency=4 ${{ matrix.args }}
 
