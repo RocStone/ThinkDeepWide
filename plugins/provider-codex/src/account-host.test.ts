@@ -213,11 +213,15 @@ describe("Codex account host", () => {
         { type: "chatgpt" },
         hostContext,
       );
-      await new Promise((resolve) => setTimeout(resolve, 30));
-      expect(emitted).toContainEqual({
-        signal: "account/updated",
-        payload: { authMode: "chatgpt", planType: "plus", reason: null },
-      });
+      await vi.waitFor(
+        () => {
+          expect(emitted).toContainEqual({
+            signal: "account/updated",
+            payload: { authMode: "chatgpt", planType: "plus", reason: null },
+          });
+        },
+        { timeout: 2_000 },
+      );
     } finally {
       await accountHost.dispose();
     }

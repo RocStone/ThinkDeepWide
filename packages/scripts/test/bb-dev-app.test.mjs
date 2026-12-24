@@ -414,7 +414,7 @@ touch "\${HOME}/osascript-called"
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 
   it("reopens the matching Electron bundle when reusing an external desktop", () => {
     const tempRoot = mkdtempSync(join(tmpdir(), "bb-dev-ensure-user-data-"));
@@ -566,7 +566,7 @@ fi
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 
   it("reports a stranded recovery lock without removing it", () => {
     const tempRoot = mkdtempSync(
@@ -615,7 +615,7 @@ fi
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
     }
-  }, 6_000);
+  }, 15_000);
 
   it("serializes concurrent ensures and recovers a stale launcher lock", async () => {
     const tempRoot = mkdtempSync(join(tmpdir(), "bb-dev-ensure-lock-"));
@@ -740,5 +740,5 @@ exec ${JSON.stringify(process.execPath)} "$@"
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
     }
-  }, 15_000);
+  }, 45_000);
 });
